@@ -4,6 +4,7 @@ package cli_test
 
 import (
 	"bytes"
+	"io"
 	"io/fs"
 	"path"
 	"testing"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/OrbintSoft/emergup/internal/cli"
 	"github.com/OrbintSoft/emergup/internal/config"
+	"github.com/OrbintSoft/emergup/internal/runner"
+	"github.com/OrbintSoft/emergup/internal/runner/runnertest"
 	"github.com/OrbintSoft/emergup/internal/version"
 )
 
@@ -30,13 +33,29 @@ func run(t *testing.T, invokedAs string, args ...string) (int, string, string) {
 	return runOn(t, fstest.MapFS{}, invokedAs, args...)
 }
 
-// runOn is run on a system whose root file system is root.
+// runOn is run on a system whose root file system is root, for an
+// ordinary user without Claude Code.
 func runOn(t *testing.T, root fs.FS, invokedAs string, args ...string) (int, string, string) {
+	t.Helper()
+
+	return runOnSystem(t, root, system{euid: userID}, invokedAs, args...)
+}
+
+// runOnSystem is runOn on sys, where no command is run.
+func runOnSystem(t *testing.T, root fs.FS, sys system, invokedAs string, args ...string) (int, string, string) {
 	t.Helper()
 
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Main(t.Context(), cli.Env{Stdout: &stdout, Stderr: &stderr, Root: root}, invokedAs, args)
+	env := cli.Env{
+		Stdout: &stdout, Stderr: &stderr, Root: root, System: sys,
+		NewRunner: func(io.Writer) runner.Runner {
+			t.Error("a command was run")
+
+			return &runnertest.Fake{}
+		},
+	}
+	code := cli.Main(t.Context(), env, invokedAs, args)
 
 	return code, stdout.String(), stderr.String()
 }
@@ -71,6 +90,7 @@ func TestHelp(t *testing.T) {
 			assert.Contains(t, stdout, "--force-sync")
 			assert.Contains(t, stdout, "config check")
 			assert.Contains(t, stdout, "config show")
+			assert.Contains(t, stdout, "config ai")
 			assert.Empty(t, stderr)
 		})
 	}
@@ -143,6 +163,55 @@ func TestConfigCheckListsTheFilesRead(t *testing.T) {
 	assert.Equal(t, "Read /etc/emergup/config.toml\nRead /etc/emergup/config.d/10.toml\n"+
 		"The configuration is valid.\n", stdout)
 	assert.Empty(t, stderr)
+}
+
+func TestConfigCheckMentionsConfigAIWhenClaudeCodeIsInstalled(t *testing.T) {
+	t.Parallel()
+
+	withClaudeCode := system{programs: []string{claudeCode}, euid: userID}
+
+	code, stdout, stderr := runOnSystem(t, fstest.MapFS{}, withClaudeCode, "emergup", cmdConfig, "check")
+	assert.Equal(t, 0, code)
+	assert.Equal(t, "No configuration file: the generic defaults apply.\nThe configuration is valid.\n"+
+		"claude is installed: emergup config ai turns AI assistance on with it.\n", stdout)
+	assert.Empty(t, stderr)
+
+	withItsProgram := system{programs: []string{otherClaude}, euid: userID}
+	configured := fstest.MapFS{config.MainFile: claudeCommandFile(otherClaude)}
+
+	_, stdout, _ = runOnSystem(t, configured, withItsProgram, "emergup-dev", cmdConfig, "check")
+	assert.Contains(t, stdout, "\nclaude-dev is installed: emergup-dev config ai turns AI assistance on with it.\n",
+		"the program of the configuration, and emergup by the name it was invoked as")
+}
+
+func TestConfigCheckDoesNotMentionConfigAI(t *testing.T) {
+	t.Parallel()
+
+	withClaudeCode := system{programs: []string{claudeCode}, euid: userID}
+
+	tests := []struct {
+		name string
+		root fstest.MapFS
+		sys  system
+	}{
+		{"without Claude Code", fstest.MapFS{}, system{euid: userID}},
+		{"with a backend set", fstest.MapFS{dropIn("10.toml"): file("[ai]\nbackend = \"none\"\n")}, withClaudeCode},
+		{"as root", fstest.MapFS{}, system{programs: []string{claudeCode}, euid: 0}},
+		{
+			"with Claude Code under another program",
+			fstest.MapFS{config.MainFile: file("[ai.claude-code]\ncommand = [\"claude-dev\"]\n")},
+			withClaudeCode,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			code, stdout, _ := runOnSystem(t, tt.root, tt.sys, "emergup", cmdConfig, "check")
+			assert.Equal(t, 0, code)
+			assert.NotContains(t, stdout, "config ai")
+		})
+	}
 }
 
 func TestConfigCheckReportsEachProblem(t *testing.T) {

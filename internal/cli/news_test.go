@@ -110,7 +110,7 @@ func TestNewsQuitsLeavingThemUnread(t *testing.T) {
 func TestNewsExitsWith130WhenItIsStopped(t *testing.T) {
 	t.Parallel()
 
-	for name, keys := range map[string][]rune{"Ctrl-C": {ui.KeyInterrupt}, "the end of the input": nil} {
+	for name, keys := range stopKeys() {
 		sess, _ := newNewsSession(t, keys...)
 
 		code, stdout, _ := sess.run(t, commandNews)

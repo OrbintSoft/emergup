@@ -46,6 +46,17 @@ func TestLoadReadsTheClaudeCodeBackend(t *testing.T) {
 	assert.Equal(t, []string{claude, "--model", "sonnet"}, cfg.AI.ClaudeCode.Command)
 }
 
+func TestTheAIDropInTurnsClaudeCodeOn(t *testing.T) {
+	t.Parallel()
+
+	cfg, origins, err := Inspect(t.Context(), fstest.MapFS{AIDropIn: file(AIDropInText)})
+	require.NoError(t, err)
+	assert.Equal(t, BackendClaudeCode, cfg.AI.Backend)
+	assert.Equal(t, map[string]string{keyBackend: "/etc/emergup/config.d/50-ai.toml"}, origins.keys,
+		"it sets the backend alone: Claude Code's command stays the default")
+	assert.Contains(t, AIDropInText, "[ai.claude-code] command", "it says where the command is changed")
+}
+
 func TestLoadReadsTheCommandBackend(t *testing.T) {
 	t.Parallel()
 

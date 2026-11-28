@@ -35,9 +35,17 @@ type call struct {
 func withClaudeCode(ctr *container) {
 	ctr.t.Helper()
 
+	installClaudeCode(ctr)
+	ctr.dropIns("ai-claude-code")
+}
+
+// installClaudeCode installs the Claude Code of the tests, on the PATH of
+// every user.
+func installClaudeCode(ctr *container) {
+	ctr.t.Helper()
+
 	ctr.install("testdata/claude-script/claude.sh", "/usr/local/bin/claude")
 	ctr.root("chmod", "0755", "/usr/local/bin/claude")
-	ctr.dropIns("ai-claude-code")
 }
 
 // claudeCallsOf returns the calls of the Claude Code of the tests, in order.

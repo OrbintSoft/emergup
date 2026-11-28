@@ -60,6 +60,7 @@ commands:
     --all          list every news item, those read too, and ask nothing
   config check   validate the configuration files and report each problem
   config show    print the configuration in effect and where each value comes from
+  config ai      turn AI assistance on with Claude Code, once you confirm the file it writes
   version        print the emergup version (also --version)
   help           show this help (also -h, --help)
 `
@@ -91,6 +92,17 @@ type Env struct {
 	// OpenReport makes the directory of a failure report at path, which
 	// must not exist yet, and opens it; nil means report.OpenDir.
 	OpenReport func(path string) (ReportDir, error)
+	// Temp writes the temporary files that a command run as root reads.
+	Temp TempFiles
+}
+
+// TempFiles writes the temporary files that a command run as root reads.
+type TempFiles interface {
+	// Write writes content to a new temporary file, which only the
+	// invoking user and root can read, and returns its absolute path.
+	Write(content string) (string, error)
+	// Remove removes the file at path.
+	Remove(path string) error
 }
 
 // ReportDir is the directory of a failure report, open to write its files.
@@ -552,17 +564,27 @@ func parseNewsOptions(stderr io.Writer, prog string, args []string) (bool, bool)
 	return all, true
 }
 
-// configCommand runs `config check` or `config show`.
+// configCommand runs a subcommand of `config`: ai, check or show.
 func configCommand(ctx context.Context, env Env, prog string, args []string) int {
 	if len(args) == 0 {
-		_, _ = fmt.Fprintf(env.Stderr, "%s config: missing subcommand, expected check or show\n\n", prog)
+		_, _ = fmt.Fprintf(env.Stderr, "%s config: missing subcommand, expected ai, check or show\n\n", prog)
 		printUsage(env.Stderr, prog)
 
 		return exitUsage
 	}
 
 	subcommand, rest := args[0], args[1:]
-	if subcommand != "check" && subcommand != "show" {
+
+	var run func(ctx context.Context, env Env, prog string) int
+
+	switch subcommand {
+	case "ai":
+		run = configAI
+	case "check":
+		run = configCheck
+	case "show":
+		run = configShow
+	default:
 		_, _ = fmt.Fprintf(env.Stderr, "%s config: unknown subcommand %q\n\n", prog, subcommand)
 		printUsage(env.Stderr, prog)
 
@@ -573,20 +595,15 @@ func configCommand(ctx context.Context, env Env, prog string, args []string) int
 		return unexpectedArgument(env.Stderr, prog, "config "+subcommand, rest[0])
 	}
 
+	return run(ctx, env, prog)
+}
+
+// configCheck runs `config check`: the files read, or each problem; and
+// `config ai`, when it would turn AI assistance on.
+func configCheck(ctx context.Context, env Env, prog string) int {
 	cfg, origins, err := config.Inspect(ctx, env.Root)
 	if err != nil {
 		return reportProblems(env.Stderr, err)
-	}
-
-	if subcommand == "show" {
-		err := config.WriteTOML(env.Stdout, cfg, origins)
-		if err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "%s config show: %v\n", prog, err)
-
-			return exitProblem
-		}
-
-		return exitOK
 	}
 
 	if len(origins.Files) == 0 {
@@ -598,6 +615,27 @@ func configCommand(ctx context.Context, env Env, prog string, args []string) int
 	}
 
 	_, _ = fmt.Fprintln(env.Stdout, "The configuration is valid.")
+
+	if program, offered := claudeCodeToTurnOn(env, cfg, origins); offered {
+		_, _ = fmt.Fprintf(env.Stdout, "%s is installed: %s config ai turns AI assistance on with it.\n", program, prog)
+	}
+
+	return exitOK
+}
+
+// configShow runs `config show`: the configuration in effect, and where
+// each value comes from.
+func configShow(ctx context.Context, env Env, prog string) int {
+	cfg, origins, err := config.Inspect(ctx, env.Root)
+	if err != nil {
+		return reportProblems(env.Stderr, err)
+	}
+
+	if err := config.WriteTOML(env.Stdout, cfg, origins); err != nil {
+		_, _ = fmt.Fprintf(env.Stderr, "%s config show: %v\n", prog, err)
+
+		return exitProblem
+	}
 
 	return exitOK
 }

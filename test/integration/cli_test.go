@@ -57,7 +57,7 @@ func TestCLI2_ABadCommandLinePrintsTheUsageOnStandardError(t *testing.T) {
 		{args: []string{"bogus"}, message: `emergup: unknown command "bogus"`},
 		{args: []string{"version", "extra"}, message: `emergup version: unexpected argument "extra"`},
 		{args: []string{"run", "--bogus"}, message: `emergup run: unknown option "--bogus"`},
-		{args: []string{"config"}, message: "emergup config: missing subcommand, expected check or show"},
+		{args: []string{"config"}, message: "emergup config: missing subcommand, expected ai, check or show"},
 	} {
 		stderr := usage
 		if bad.message != "" {
