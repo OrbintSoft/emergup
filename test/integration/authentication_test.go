@@ -15,7 +15,7 @@ import (
 // check-as-root among them.
 const (
 	notAuthentic    = " did not run: sudo could not authenticate you (sudo -v exited with status 1)"
-	tryAgainAsk     = "==> Try again? [Y/n/?] "
+	typeAgainAsk    = "==> Type the sudo password again to go on? [Y/n/?] "
 	checkProgram    = "/usr/local/bin/emergup-test-hook"
 	rootCheckLine   = "==> hook backup (before the run), as root: " + checkProgram + " need:" + backupFile + "\n"
 	checkNotRun     = "==> " + checkProgram + notAuthentic + "\n"
@@ -50,9 +50,9 @@ func withRootCheck(ctr *container) {
 }
 
 // PRIV-6, HOOK-2: when sudo -v fails, a check run as root has not run:
-// emergup says so and asks whether to try again, which Enter does; given
-// up, the check offers no remedy, although sudo exits with the status its
-// remedy is for, and Enter aborts the run.
+// emergup says so and asks whether to type the password again, which
+// Enter does; given up, the check offers no remedy, although sudo exits
+// with the status its remedy is for, and Enter aborts the run.
 func TestPRIV6_ACheckThatSudoCouldNotRunOffersNoRemedy(t *testing.T) {
 	t.Parallel()
 
@@ -62,7 +62,7 @@ func TestPRIV6_ACheckThatSudoCouldNotRunOffersNoRemedy(t *testing.T) {
 	got := ctr.emergupInput("\nn\n\n", "run")
 	require.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
 	assertInOrder(t, got.stdout,
-		rootCheckLine+checkNotRun+tryAgainAsk+"try again\n"+checkNotRun+tryAgainAsk+"give up\n"+
+		rootCheckLine+checkNotRun+typeAgainAsk+"type it again\n"+checkNotRun+typeAgainAsk+"give up\n"+
 			rootCheckFailed+noRemedy+abortAsk+"abort the run\n",
 		"==> The run failed after ")
 	assert.Contains(t, got.stderr, "sudo: a password is required\n", "sudo says why, as it would on a terminal")
@@ -70,8 +70,8 @@ func TestPRIV6_ACheckThatSudoCouldNotRunOffersNoRemedy(t *testing.T) {
 	assert.Equal(t, []string{ranLast}, places(ctr.hooksRan()), "the check never ran; the hook after the run did")
 }
 
-// PRIV-6: --yes does not try again; the end of the input at the question
-// stops the run.
+// PRIV-6: --yes does not ask for the password again; the end of the input
+// at the question stops the run.
 func TestPRIV6_WithYesOrNoAnswerSudoIsNotTriedAgain(t *testing.T) {
 	t.Parallel()
 
@@ -81,11 +81,11 @@ func TestPRIV6_WithYesOrNoAnswerSudoIsNotTriedAgain(t *testing.T) {
 	yes := ctr.emergup("run", "--yes")
 	require.Equal(t, 1, yes.code, "the exit status, with the output:\n%s%s", yes.stdout, yes.stderr)
 	assert.Contains(t, yes.stdout, rootCheckLine+rootCheckFailed+noRemedy+abortAsk+"abort the run (--yes)\n")
-	assert.NotContains(t, yes.stdout, tryAgainAsk)
+	assert.NotContains(t, yes.stdout, typeAgainAsk)
 
 	stopped := ctr.emergupInput("", "run")
 	require.Equal(t, stoppedRun, stopped.code, "the exit status, with the output:\n%s%s", stopped.stdout, stopped.stderr)
-	assert.Contains(t, stopped.stdout, checkNotRun+tryAgainAsk)
+	assert.Contains(t, stopped.stdout, checkNotRun+typeAgainAsk)
 	assert.Contains(t, stopped.stdout, "==> The run was stopped after ")
 	assert.NotContains(t, stopped.stdout, rootCheckFailed, "stopped, not failed")
 }
@@ -103,7 +103,7 @@ func TestPRIV6_WithoutValidateSudoFailsAsTheCommand(t *testing.T) {
 	require.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
 	assert.Contains(t, got.stdout, rootCheckLine+"==> hook backup (before the run) failed: exit status 1\n"+
 		remedyAsk+"abort the run\n")
-	assert.NotContains(t, got.stdout, tryAgainAsk)
+	assert.NotContains(t, got.stdout, typeAgainAsk)
 }
 
 // PRIV-6: `emergup news` reads the items as root only once sudo -v has
@@ -118,7 +118,7 @@ func TestPRIV6_NewsReadsThemOnlyOnceSudoAuthenticates(t *testing.T) {
 
 	gaveUp := ctr.emergupInput("r\nn\n", "news")
 	require.Equal(t, 1, gaveUp.code, "the exit status, with the output:\n%s%s", gaveUp.stdout, gaveUp.stderr)
-	assert.Contains(t, gaveUp.stdout, "==> eselect"+notAuthentic+"\n"+tryAgainAsk+"give up\n")
+	assert.Contains(t, gaveUp.stdout, "==> eselect"+notAuthentic+"\n"+typeAgainAsk+"give up\n")
 	assert.Equal(t, newsItem, ctr.newsList("unread"), "still unread")
 
 	stopped := ctr.emergupInput("r\n", "news")
@@ -139,7 +139,7 @@ func TestPRIV6_ConfigAIWritesOnlyOnceSudoAuthenticates(t *testing.T) {
 	got := ctr.emergupInput("y\nn\n", "config", "ai")
 	require.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
 	assert.Contains(t, got.stdout, "==> Write it? [Y/n/?] write it\n==> install"+notAuthentic+"\n"+
-		tryAgainAsk+"give up\n==> could not write "+aiDropIn+": install"+notAuthentic+"\n")
+		typeAgainAsk+"give up\n==> could not write "+aiDropIn+": install"+notAuthentic+"\n")
 	assert.False(t, ctr.exists(aiDropIn), "nothing written")
 
 	left := ctr.exec(root, "", "find", "/tmp", "-maxdepth", "1", "-regex", `/tmp/emergup-[0-9]+`)
