@@ -3,7 +3,9 @@
 #
 # The AI of the integration tests, a command backend. It saves the request
 # it reads on its standard input to /tmp/emergup-test-ai-request, after a
-# first line naming the user it runs as, and answers with two fixed lines.
+# first line naming the user it runs as, and answers with two fixed lines;
+# a request for commands it answers with the proposal of the tests instead,
+# when a test has installed it.
 
 set -euo pipefail
 
@@ -11,6 +13,13 @@ set -euo pipefail
 	printf 'user=%s\n' "$(id -un)"
 	cat
 } >/tmp/emergup-test-ai-request
+
+proposal=/usr/local/share/emergup-test/proposal.json
+
+if [[ -e "$proposal" ]] && grep -q '^Answer with one JSON object and nothing else' /tmp/emergup-test-ai-request; then
+	cat "$proposal"
+	exit 0
+fi
 
 echo "The compile phase of emergup-test/upgrade-1.2 dies: this version does not build."
 echo "This answer comes from the AI of the integration tests."

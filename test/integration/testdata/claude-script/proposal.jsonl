@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"@SESSION@"}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"A piece of the proposal, never shown."}},"session_id":"@SESSION@"}
+{"type":"result","subtype":"success","is_error":false,"result":"{\"commands\": [{\"command\": [\"touch\", \"/tmp/emergup-test-claude-action\"], \"root\": false, \"why\": \"Marks that the command Claude Code proposed ran.\"}], \"notes\": \"\"}","session_id":"@SESSION@"}

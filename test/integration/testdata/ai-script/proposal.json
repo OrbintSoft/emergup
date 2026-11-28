@@ -1,0 +1,15 @@
+{
+  "commands": [
+    {
+      "command": ["touch", "/var/tmp/emergup-test-news-root"],
+      "root": true,
+      "why": "Marks, as root, that the news item of the test repository was acted on."
+    },
+    {
+      "command": ["touch", "/tmp/emergup-test-news-user"],
+      "root": false,
+      "why": "Marks, as the invoking user, that the news item was acted on."
+    }
+  ],
+  "notes": "Nothing to do after the update: the news item of the test repository asks for nothing."
+}

@@ -35,9 +35,9 @@ func (l *logWriter) printf(format string, args ...any) {
 	_, _ = fmt.Fprintf(l, format, args...)
 }
 
-// commandLine writes args as a shell would need them, so that a command in
-// the log can be copied and run again.
-func commandLine(args []string) string {
+// CommandLine writes args as a shell would need them, so that a command in
+// the log, or shown to the user, can be copied and run again.
+func CommandLine(args []string) string {
 	quoted := make([]string, len(args))
 	for i, arg := range args {
 		quoted[i] = shellQuote(arg)

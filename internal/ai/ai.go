@@ -25,6 +25,12 @@ var explainFailure string
 //go:embed explain-news.txt
 var explainNews string
 
+// proposeNews is what emergup asks of the AI about the news items just
+// read: the commands they need.
+//
+//go:embed propose-news.txt
+var proposeNews string
+
 // Part is one part of a request: what it is, and its text.
 type Part struct {
 	Title string
@@ -65,6 +71,13 @@ func ExplainNews(parts ...Part) Request {
 	return Request{Instructions: explainNews, Parts: parts}
 }
 
+// ProposeNews returns the request for the commands the news items just
+// read need before the update, from parts, a part for each item, and the
+// profile of the system.
+func ProposeNews(parts ...Part) Request {
+	return Request{Instructions: proposeNews, Parts: parts}
+}
+
 // Backend answers requests.
 type Backend interface {
 	// Name names it to the user, as the question before a request does.
@@ -72,6 +85,9 @@ type Backend interface {
 	// Explain sends request in conversation, and shows the answer, and
 	// keeps it in the log, as it arrives.
 	Explain(ctx context.Context, conversation *Conversation, request Request) error
+	// Answer sends request in conversation and returns the answer, which
+	// it shows to nobody.
+	Answer(ctx context.Context, conversation *Conversation, request Request) (string, error)
 }
 
 // Conversation is the conversation of one question, which its AI actions

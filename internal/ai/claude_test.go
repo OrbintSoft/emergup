@@ -126,6 +126,43 @@ func TestClaudeCodeExplainsInASessionOfItsOwn(t *testing.T) {
 	assert.Equal(t, []string{failure().Text(), failure().Text()}, fake.Inputs(), "the request on its standard input")
 }
 
+func TestClaudeCodeAnswersWithoutShowingIt(t *testing.T) {
+	t.Parallel()
+
+	var fake runnertest.Fake
+
+	conversation := ai.NewConversation()
+	fake.Script(
+		answered(events(conversation.ID, "The answer, ", "whole.")),
+		answered(events(conversation.ID, "Again.")),
+	)
+
+	backend, out := claude(&fake)
+
+	answer, err := backend.Answer(t.Context(), conversation, failure())
+	require.NoError(t, err)
+	assert.Equal(t, "The answer, whole.", answer, "the text of the result")
+	assert.True(t, conversation.Started)
+	assert.Empty(t, out.String(), "nothing shown")
+
+	answer, err = backend.Answer(t.Context(), conversation, failure())
+	require.NoError(t, err)
+	assert.Equal(t, "Again.", answer)
+
+	request := []string{
+		program, safeMode, "-p", "--output-format", "stream-json", "--include-partial-messages",
+		"--verbose", "--tools", "",
+	}
+
+	commands := fake.Commands()
+	require.Len(t, commands, 2)
+	assert.Equal(t, append(request, startSession, conversation.ID), commands[0].Args, "as Explain's request")
+	assert.Equal(t, append(request, resume, conversation.ID), commands[1].Args)
+	assert.False(t, commands[0].Root)
+	assert.Equal(t, stateDir, commands[0].Dir)
+	assert.Equal(t, []string{failure().Text(), failure().Text()}, fake.Inputs())
+}
+
 func TestClaudeCodeSaysWhenThereIsNoAnswer(t *testing.T) {
 	t.Parallel()
 
@@ -157,13 +194,20 @@ func TestClaudeCodeSaysWhenThereIsNoAnswer(t *testing.T) {
 
 			var fake runnertest.Fake
 
-			fake.Script(tt.answer)
+			fake.Script(tt.answer, tt.answer)
 
 			backend, _ := claude(&fake)
 			conversation := ai.NewConversation()
 
 			require.EqualError(t, backend.Explain(t.Context(), conversation, failure()), tt.want)
 			assert.Equal(t, tt.started, conversation.Started, "started once Claude Code has said its session")
+
+			answered := ai.NewConversation()
+
+			answer, err := backend.Answer(t.Context(), answered, failure())
+			require.EqualError(t, err, tt.want, "Answer fails as Explain does")
+			assert.Empty(t, answer)
+			assert.Equal(t, tt.started, answered.Started)
 		})
 	}
 }

@@ -71,6 +71,18 @@ func TestExplainingTheNewsHasItsInstructions(t *testing.T) {
 	assert.Equal(t, []ai.Part{item}, request.Parts)
 }
 
+func TestProposingForTheNewsHasItsInstructions(t *testing.T) {
+	t.Parallel()
+
+	item := ai.Part{Title: "The news item 2026-09-01-foo", Text: "Title: Foo moves\n"}
+
+	request := ai.ProposeNews(item)
+	assert.Contains(t, request.Instructions, "emergup asks you for the commands these items ask the user to\nrun now")
+	assert.Contains(t, request.Instructions, "Answer with one JSON object and nothing else")
+	assert.Contains(t, request.Instructions, "without a shell")
+	assert.Equal(t, []ai.Part{item}, request.Parts)
+}
+
 func TestTheCommandBackendSendsTheRequestOnItsStandardInput(t *testing.T) {
 	t.Parallel()
 
@@ -120,6 +132,37 @@ func TestTheCommandBackendSaysWhenThereIsNoAnswer(t *testing.T) {
 			require.EqualError(t, err, tt.want)
 		})
 	}
+}
+
+func TestTheCommandBackendAnswersWithoutShowingIt(t *testing.T) {
+	t.Parallel()
+
+	var fake runnertest.Fake
+
+	fake.Script(
+		runnertest.Answer{Result: runner.Result{Output: []byte("The answer, whole.\n")}},
+		runnertest.Answer{Result: runner.Result{ExitCode: 3}},
+		runnertest.Answer{Result: runner.Result{ExitCode: -1}, Err: errBroken},
+	)
+
+	backend := ai.Command{Runner: &fake, Args: []string{askAI}}
+
+	answer, err := backend.Answer(t.Context(), ai.NewConversation(), failure())
+	require.NoError(t, err)
+	assert.Equal(t, "The answer, whole.\n", answer)
+
+	commands := fake.Commands()
+	require.Len(t, commands, 1)
+	assert.Equal(t, []string{askAI}, commands[0].Args)
+	assert.Equal(t, runner.Capture, commands[0].Mode, "the answer is read, not shown")
+	assert.False(t, commands[0].Root, "a backend never runs as root")
+	assert.Equal(t, []string{failure().Text()}, fake.Inputs())
+
+	_, err = backend.Answer(t.Context(), ai.NewConversation(), failure())
+	require.EqualError(t, err, "no answer from ask-ai: it exited with status 3")
+
+	_, err = backend.Answer(t.Context(), ai.NewConversation(), failure())
+	require.EqualError(t, err, "no answer from ask-ai: exec format error")
 }
 
 func TestTheProfileIsTheLineOfEmergeVersion(t *testing.T) {

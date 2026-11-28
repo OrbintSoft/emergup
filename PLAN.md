@@ -98,7 +98,11 @@ split into sub-steps in a gitignored `<activity>-steps.md`.
   the test repository's layout.conf and ebuilds) in every integration test,
   and its news item, a GLEP 42 text file, in the news tests. The
   instructions emergup sends to an AI are plain text files embedded in the
-  binary, prose with no linter; the unit tests read them.
+  binary, prose with no linter; the unit tests read them. The proposals
+  the fake AI and the fake Claude Code of the integration tests answer
+  with (JSON, and Claude Code's events, one JSON object a line) have no
+  linter either: emergup's strict reading of a proposal reads them in the
+  AI-7 tests, which a broken one fails.
   pkgcheck is not used on the synthetic ebuilds: it needs the Gentoo tree and
   judges ebuilds meant for a real repository. The two C sources of the test
   library and program have no linter either: a few lines each, compiled by
@@ -958,7 +962,7 @@ check before the run (6.2, 6.4).
         the file `install` copies. In the tests, the fake `claude` answers
         `auth status`, logged out when a marker file exists. AI-11 is
         done.
-- [ ] **9.4** The news: explain them, and take the actions they ask for
+- [x] **9.4** The news: explain them, and take the actions they ask for
       (AI-3, AI-7), in two items.
 - [x] **9.4a** Explain the news (AI-3): `e`, and `c` with Claude Code, at
       the questions about unread news, in a run and in `emergup news`; the
@@ -977,11 +981,37 @@ check before the run (6.2, 6.4).
         assistant only at its question, and with Claude Code makes the
         state directory, checked as a run does (`rundir.Store.StateDir`).
         AI-3 is done; AI-8 stays partial until the investigation.
-- [ ] **9.4b** The actions the news ask for (AI-7): `d` at the question
-      after reading them. To decide first: the form in which the backend
-      gives the commands, so that emergup shows and confirms them one at a
-      time; who says whether one runs as root; what a command that fails
-      does to the others. FEATURES first.
+- [x] **9.4b** The actions the news ask for (AI-7): `d` at the question
+      after reading them. Decided with the maintainer on 2026-11-28:
+      - `d`, `e` and `c` at "Go on with the run?" after reading (NEWS-1),
+        one conversation; not in `emergup news`, which asks nothing after
+        reading.
+      - The answer is one JSON object, as the instructions ask: a list of
+        commands, each its arguments (no shell: what runs is what is
+        shown), whether it needs root and why, and notes for what is done
+        by hand or after the update. An answer that is not that object is
+        shown as it came, and nothing runs.
+      - The AI says which command needs root; the confirmation shows it,
+        and the command runs through the elevation; the user can skip it,
+        not change it.
+      - The whole list first, then each command with no usual answer
+        (`r` runs, `s` skips, `a` skips the rest); a command that fails is
+        said, and the next is asked about; then the run's question again.
+      - The backends get a way to return the answer without showing it,
+        in the question's conversation; the confirmed commands are run by
+        a piece 9.5 reuses for AI-4's fix.
+      - Built: `Backend.Answer` (the command backend captures its output;
+        Claude Code sends Explain's request and returns the text of its
+        result, the pieces shown to nobody); `ai.ParseProposal`, strict:
+        one JSON object, alone or in one fence, its fields only, a program
+        a name or an absolute path; `internal/ai/propose-news.txt`; the
+        `d` action of `ai.Assistant` (`ai.Proposing`), and
+        `ai.RunProposal`, which shows the list and the notes and asks about
+        each command with `Menu.Choose`; the news step's question after
+        reading offers `e`, `c` and `d`, the commands run by the step's
+        runner, elevated as its own. `runner.CommandLine` shows a command
+        as the log does. AI-7 is done; AI-8 stays partial until the
+        investigation.
 - [ ] **9.5** A failed step: explain and investigate it, and apply the fix
       proposed after confirmation; the investigation's read-only commands in
       the configuration, with generic defaults (AI-4).

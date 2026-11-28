@@ -90,7 +90,7 @@ func (f *failureReport) helps(assistant *ai.Assistant) func(step pipeline.Step, 
 	return func(step pipeline.Step, stepReport pipeline.StepReport) []ai.Help {
 		return assistant.Helps("the failure", func(context.Context) ai.Request {
 			return ai.ExplainFailure(f.material(step, stepReport)...)
-		})
+		}, nil)
 	}
 }
 

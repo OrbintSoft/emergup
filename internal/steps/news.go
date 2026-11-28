@@ -104,7 +104,7 @@ func (n newsStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome {
 	read := ui.Action{Key: 'r', Name: "read them"}
 	leave := ui.Action{Key: 's', Name: "go on, leaving them unread"}
 
-	helps := newsHelps(n.assistant, items)
+	helps := newsHelps(n.assistant, items, nil)
 	if outcome, goOn := confirm(ctx, env, "Read them?", read, leave, newsLeftUnread, helps); !goOn {
 		return outcome
 	}
@@ -113,7 +113,7 @@ func (n newsStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome {
 		return outcome
 	}
 
-	return goOnAfterReading(ctx, env)
+	return goOnAfterReading(ctx, env, newsHelps(n.assistant, items, env.Runner))
 }
 
 // newsNeedsRoot reports whether reading the items needs root: marking them
@@ -144,15 +144,27 @@ func showNews(env pipeline.Env, items []newsItem) {
 	}
 }
 
-// newsHelps returns the AI actions of assistant at a question about the
-// unread items: none when no item has a text to send.
-func newsHelps(assistant *ai.Assistant, items []newsItem) []ai.Help {
+// newsHelps returns the AI actions of assistant at a question about items:
+// none when no item has a text to send. With commands, d asks for the
+// commands the items need before the update, and commands runs those the
+// user confirms.
+func newsHelps(assistant *ai.Assistant, items []newsItem, commands runner.Runner) []ai.Help {
 	parts := newsMaterial(items)
 	if len(parts) == 0 {
 		return nil
 	}
 
-	return assistant.Helps("the news items", func(context.Context) ai.Request { return ai.ExplainNews(parts...) })
+	var proposing *ai.Proposing
+	if commands != nil {
+		proposing = &ai.Proposing{
+			Name:    "propose the commands the news items ask for",
+			Request: func(context.Context) ai.Request { return ai.ProposeNews(parts...) },
+			Runner:  commands,
+		}
+	}
+
+	return assistant.Helps("the news items", func(context.Context) ai.Request { return ai.ExplainNews(parts...) },
+		proposing)
 }
 
 // newsMaterial returns what an explanation of items is about: the text of
@@ -188,13 +200,15 @@ func readNews(ctx context.Context, env pipeline.Env, step config.Step, root bool
 }
 
 // goOnAfterReading asks whether to go on with the run, once the items are
-// read: a news item may ask for actions before the update, which the user
-// takes at the question. Ctrl-C and the end of the input stop the run.
-func goOnAfterReading(ctx context.Context, env pipeline.Env) pipeline.Outcome {
+// read, with the AI actions of helps: a news item may ask for actions
+// before the update, which the user takes at the question. After an AI
+// action the question is asked again. Ctrl-C and the end of the input
+// stop the run.
+func goOnAfterReading(ctx context.Context, env pipeline.Env, helps []ai.Help) pipeline.Outcome {
 	goOn := ui.Action{Key: 'y', Name: "go on with the run"}
 	abort := ui.Action{Key: 'a', Name: "abort the run"}
 
-	action, err := env.Menu.Ask(ctx, "Go on with the run?", goOn, abort)
+	action, err := ai.Offer(ctx, env.Printer, env.Menu.Ask, "Go on with the run?", []ui.Action{goOn, abort}, helps)
 
 	switch {
 	case errors.Is(err, ui.ErrAborted), err == nil && action == abort:
