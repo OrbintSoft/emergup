@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Also kept out of the update, a package no longer in the tree, which
+# emerge cannot check for an update.
+
+[steps.update]
+exclude = ["emergup-test/gone"]

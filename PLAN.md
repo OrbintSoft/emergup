@@ -277,7 +277,7 @@ split into sub-steps in a gitignored `<activity>-steps.md`.
         oldest. `--pretend` creates none; without a usable state directory
         the run does not start.
 
-## Phase 4 — Built-in steps: parity with the old script (MVP)  `[~]`
+## Phase 4 — Built-in steps: parity with the old script (MVP)  `[x]`
 
 - [x] **4.1** Sync (`emerge --sync <repo>...`, configurable), per repository: a
       repository synced within the minimum interval is skipped, unless it is
@@ -397,13 +397,26 @@ split into sub-steps in a gitignored `<activity>-steps.md`.
       - `BDEPEND` must name the go line of go.mod as it is written
         (`>=dev-lang/go-1.26.0:=`): go-module's EAPI 9 check dies otherwise,
         so a release that moves the go line moves it in the ebuild too.
-- [ ] **4.10** An excluded package that emerge cannot resolve does not hide
+- [x] **4.10** An excluded package that emerge cannot resolve does not hide
       the others (EXC-2). Seen in a run: every ebuild of one excluded
       package was masked, so the one `emerge --pretend` of the check exited
       with status 1, and no excluded package was checked. Such a package is
-      named as not checked, with why, and the others are still checked:
-      each on its own, or the check again without it, to be decided.
-      FEATURES first.
+      named as not checked, with why, and the others are still checked.
+      - The check is still one `emerge --pretend`, as fast as before when
+        it succeeds. When it exits with a status other than 0, each
+        excluded package is checked on its own: those with an update are
+        listed as before, and those whose check fails get the note
+        "excluded packages that emerge could not check for an update:",
+        a row each. Why is in the log, where emerge says it: on its
+        standard output for a package whose every ebuild is masked, on
+        its standard error for one no longer in the tree.
+      - A check that cannot start at all, emerge missing, stays the one
+        note "could not check the excluded packages for an update".
+      - Built: the update step checks the excluded packages together, then
+        each on its own when that fails, a lone one not a second time. In
+        the integration tests, a package excluded that is not in the tree
+        is named, and the other one's update is listed. EXC-2 is done
+        again.
 
 ## Phase 5 — Docker integration tests  `[x]`
 

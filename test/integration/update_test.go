@@ -80,3 +80,22 @@ func TestEXC2_TheExcludedPackagesWithAnUpdateAreListed(t *testing.T) {
 	assert.Contains(t, unchanged, "==> update skipped: nothing to update\n")
 	assert.Contains(t, unchanged, held, "with nothing to update")
 }
+
+// EXC-2: an excluded package that emerge cannot check, as it is no longer
+// in the tree, is named as not checked, and the others are checked all
+// the same.
+func TestEXC2_AnExcludedPackageEmergeCannotCheckDoesNotHideTheOthers(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	withHeld(ctr)
+	ctr.dropIns("exclude-gone")
+
+	got := ctr.emergup("run", "--yes")
+	assert.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assertInOrder(t, got.stdout, "==> update succeeded in ",
+		"\n==> excluded packages that emerge could not check for an update:\n    emergup-test/gone\n"+
+			"==> 1 excluded package has an update:\n    emergup-test/held-1.1\n")
+	assert.NotContains(t, got.stdout, "could not check the excluded packages")
+	assert.Contains(t, got.stderr, `there are no ebuilds to satisfy "emergup-test/gone"`, "emerge says why")
+}
