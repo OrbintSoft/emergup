@@ -67,7 +67,7 @@ func TestNewsListsTheUnreadItemsAndReadsThemThroughTheElevation(t *testing.T) {
 	assert.Equal(t, 0, code)
 	assert.Empty(t, stderr)
 	assert.Equal(t, unreadRow+readQuestion+"read them\n", stdout)
-	assert.Equal(t, []runner.Command{listRepositories, readNews(sudo)}, sess.runner.Commands())
+	assert.Equal(t, []runner.Command{listRepositories, sudoValidate, readNews(sudo)}, sess.runner.Commands())
 	assert.Empty(t, sess.runs.log.String(), "no run directory, no log")
 }
 
@@ -175,7 +175,7 @@ func TestNewsFollowsTheConfiguration(t *testing.T) {
 
 	code, stdout, _ := sess.run(t, commandNews)
 	assert.Equal(t, 0, code, stdout)
-	assert.Equal(t, []runner.Command{listRepositories, {
+	assert.Equal(t, []runner.Command{listRepositories, sudoValidate, {
 		Args: []string{sudo, "--preserve-env=EDITOR", eselect, "news", "read", "--raw", "new"},
 		Mode: runner.Stream, Root: true,
 	}}, sess.runner.Commands(), "the step's command, kept variables too, though the step is off for runs")

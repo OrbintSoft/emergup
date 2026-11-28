@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# sudo runs each command as root without authenticating the user first.
+
+[elevation]
+validate = false

@@ -78,16 +78,17 @@ func (t *temps) Remove(path string) error {
 }
 
 // claudeSystem is a runner.Runner for a system with Claude Code: claude auth
-// status --json writes status and exits with statusCode; install copies
-// the temporary file it is given into root, unless it exits with
-// installCode. It records every command.
+// status --json writes status and exits with statusCode; sudo -v exits
+// with validateCode; install copies the temporary file it is given into
+// root, unless it exits with installCode. It records every command.
 type claudeSystem struct {
-	recorded    runnertest.Fake
-	status      string
-	statusCode  int
-	installCode int
-	root        fstest.MapFS
-	temps       *temps
+	recorded     runnertest.Fake
+	status       string
+	statusCode   int
+	validateCode int
+	installCode  int
+	root         fstest.MapFS
+	temps        *temps
 }
 
 func (w *claudeSystem) Run(ctx context.Context, cmd runner.Command) (runner.Result, error) {
@@ -99,6 +100,8 @@ func (w *claudeSystem) Run(ctx context.Context, cmd runner.Command) (runner.Resu
 	}
 
 	switch {
+	case slices.Equal(cmd.Args, sudoValidate.Args):
+		return runner.Result{ExitCode: w.validateCode}, nil
 	case slices.Contains(cmd.Args, "auth"):
 		_, _ = io.WriteString(cmd.Into, w.status)
 
@@ -183,8 +186,8 @@ func TestConfigAIWritesTheDropInThroughTheElevation(t *testing.T) {
 	assert.Equal(t, 0, code, stdout)
 	assert.Empty(t, stderr)
 	assert.Equal(t, ready+shownDropIn()+writeQuestion+"write it\n"+aiIsOn, stdout)
-	assert.Equal(t, []runner.Command{authStatus, installDropIn}, sess.runner.recorded.Commands(),
-		"Claude Code asked as the user, the file put in place as root")
+	assert.Equal(t, []runner.Command{authStatus, sudoValidate, installDropIn}, sess.runner.recorded.Commands(),
+		"Claude Code asked as the user, the file put in place as root once sudo -v has authenticated the user")
 	assert.Equal(t, config.AIDropInText, string(sess.root[config.AIDropIn].Data))
 	assert.Equal(t, []string{tempFile}, sess.temps.removed, "the temporary file is removed")
 }

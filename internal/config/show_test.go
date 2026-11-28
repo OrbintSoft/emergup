@@ -126,7 +126,8 @@ func TestWriteTOMLWritesTheDefaults(t *testing.T) {
 
 	out := shown(t, Default(), Origins{})
 
-	assert.Contains(t, out, "[elevation]\nmethod = \"auto\"  # default\nkeep-env = []  # default\n\n[steps.sync]\n")
+	assert.Contains(t, out, "[elevation]\nmethod = \"auto\"  # default\nvalidate = true  # default\n"+
+		"keep-env = []  # default\n\n[steps.sync]\n")
 	assert.Contains(t, out, "[steps.sync]\nenabled = true  # default\ncommand = [\"emerge\", \"--sync\"]  # default\n"+
 		"min-interval = \"24h\"  # default\nalways-sync = []  # default\n\n[steps.news]\n"+
 		"enabled = true  # default\ncommand = [\"eselect\", \"news\", \"read\", \"new\"]  # default\n\n"+

@@ -68,6 +68,10 @@ type Runs struct {
 // Elevation says how a command that needs root is run.
 type Elevation struct {
 	Method ElevationMethod `toml:"method"`
+	// Validate makes sudo authenticate the invoking user, with sudo -v,
+	// before each command run as root, so that a failed authentication is
+	// not taken for the command's failure.
+	Validate bool `toml:"validate"`
 	// KeepEnv names the variables of the invoking user's environment that
 	// the commands run as root keep, which the elevation would reset.
 	KeepEnv Entries `toml:"keep-env"`
@@ -282,7 +286,7 @@ const defaultKeep = 10
 // that every terminal's theme sets, so they suit light and dark themes.
 func Default() Config {
 	return Config{
-		Elevation: Elevation{Method: ElevationAuto, KeepEnv: Entries{}},
+		Elevation: Elevation{Method: ElevationAuto, Validate: true, KeepEnv: Entries{}},
 		Steps: Steps{
 			Sync: Sync{
 				Step:        Step{Enabled: true, Command: []string{emerge, "--sync"}},

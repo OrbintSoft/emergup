@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The check of the check drop-in runs as root, as the check of a backup
+# tool may need to, and its remedy fixes only exit status 1.
+
+[hooks.backup]
+elevated = true
+remedy-status = [1]

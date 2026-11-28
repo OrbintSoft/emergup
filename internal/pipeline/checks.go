@@ -59,7 +59,7 @@ func runCheck(ctx context.Context, env Env, hook Hook, extra []string, report *R
 		env.Printer.Failure(hookFailure(hook, reason))
 
 		offers := len(hook.Remedy) > 0
-		if why := remedyWithheld(env, hook, end.status); offers && why != "" {
+		if why := remedyWithheld(env, hook, end); offers && why != "" {
 			env.Printer.Notice(fmt.Sprintf("the remedy of hook %s %s", hook.Name, why))
 
 			offers = false
@@ -128,13 +128,16 @@ func askCheck(ctx context.Context, env Env, offers bool) (rune, Result) {
 }
 
 // remedyWithheld says why the check hook does not offer its remedy when its
-// command fails with status, 0 for a failure without an exit status, or ""
-// when it offers it: the check lists the statuses its remedy is for, and
-// this is not one of them, or its remedy runs only when someone answers the
-// questions, and the run answers them by itself.
-func remedyWithheld(env Env, hook Hook, status int) string {
+// command ended as end says, or "" when it offers it: the check did not run,
+// as the elevation could not authenticate the user, or it lists the
+// statuses its remedy is for, and the failure is not one of them, or its
+// remedy runs only when someone answers the questions, and the run answers
+// them by itself.
+func remedyWithheld(env Env, hook Hook, end hookEnd) string {
 	switch {
-	case len(hook.RemedyStatus) > 0 && !slices.Contains(hook.RemedyStatus, status):
+	case end.unauthenticated:
+		return "is not offered: the check did not run"
+	case len(hook.RemedyStatus) > 0 && !slices.Contains(hook.RemedyStatus, end.status):
 		return "is only for exit status " + statusList(hook.RemedyStatus)
 	case hook.RemedyInteractiveOnly && env.Menu.Yes:
 		return "runs " + whenAttended

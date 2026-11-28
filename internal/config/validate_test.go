@@ -94,6 +94,10 @@ func TestLoadReportsWhereEachProblemIs(t *testing.T) {
 			2, 11, "steps.depclean.enabled", "expected true or false, found a string",
 		},
 		{
+			"string for validate", "[elevation]\nvalidate = \"no\"\n",
+			2, 12, "elevation.validate", "expected true or false, found a string",
+		},
+		{
 			"list for a string", "[steps.update]\ntarget = [\"@world\"]\n",
 			2, 10, "steps.update.target", "expected a string, found a list",
 		},

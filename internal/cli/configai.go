@@ -31,6 +31,11 @@ var (
 // writing config.AIDropIn as root, once the user confirms. A backend set in
 // a file is left as it is.
 func configAI(ctx context.Context, env Env, prog string) int {
+	// The user can stop it at the question after a failed sudo -v, below
+	// the write.
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+
 	cfg, origins, err := config.Inspect(ctx, env.Root)
 	if err != nil {
 		return reportProblems(env.Stderr, err)
@@ -55,7 +60,9 @@ func configAI(ctx context.Context, env Env, prog string) int {
 		return status
 	}
 
-	if err := installAIDropIn(ctx, env, printer, program); err != nil {
+	root := rootCommands{program: program, keep: nil, validate: cfg.Elevation.Validate, stop: stop}
+
+	if err := installAIDropIn(ctx, env, printer, root); err != nil {
 		if ctx.Err() != nil {
 			return exitStopped
 		}
@@ -153,11 +160,11 @@ func askToWriteAIDropIn(ctx context.Context, env Env, printer ui.Printer, progra
 	return exitOK, true
 }
 
-// installAIDropIn writes the drop-in as root, through program: install
-// copies it from a temporary file of the invoking user's, root's and
-// readable by every user, and makes the directory when it is missing.
-// The temporary file is removed after.
-func installAIDropIn(ctx context.Context, env Env, printer ui.Printer, program string) error {
+// installAIDropIn writes the drop-in as root, as root says: install copies
+// it from a temporary file of the invoking user's, root's and readable by
+// every user, and makes the directory when it is missing. The temporary
+// file is removed after.
+func installAIDropIn(ctx context.Context, env Env, printer ui.Printer, root rootCommands) error {
 	temp, err := env.Temp.Write(config.AIDropInText)
 	if err != nil {
 		return fmt.Errorf("%w %s: %w", errNotWritten, aiDropIn, err)
@@ -169,7 +176,7 @@ func installAIDropIn(ctx context.Context, env Env, printer ui.Printer, program s
 		}
 	}()
 
-	elevated := elevation.Runner{Next: env.NewRunner(nil), Program: program, Keep: nil, LookupEnv: env.System.LookupEnv}
+	elevated := root.runner(env, env.NewRunner(nil), ui.Menu{Printer: printer, Keyboard: env.Keyboard, Yes: false})
 
 	result, err := elevated.Run(ctx, runner.Command{
 		Args: []string{"install", "-D", "-m", "0644", temp, aiDropIn}, Mode: runner.Stream, Root: true,

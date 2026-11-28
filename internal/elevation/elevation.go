@@ -19,6 +19,16 @@ import (
 	"github.com/OrbintSoft/emergup/internal/runner"
 )
 
+// ErrNotAuthenticated is the error of a command run as root that did not
+// run, as sudo -v, which authenticates the invoking user first, failed.
+var ErrNotAuthenticated = errors.New("did not run: sudo could not authenticate you")
+
+// How sudo -v failed.
+var (
+	errExited   = errors.New("exited with status")
+	errSignaled = errors.New("was ended by a signal")
+)
+
 // Errors of Resolve.
 var (
 	errNoTool       = errors.New("no elevation tool found: install sudo, doas or run0, or run emergup as root")
@@ -108,7 +118,8 @@ func Resolve(method config.ElevationMethod, system System) (string, error) {
 }
 
 // Runner runs the commands marked Root through Program, and every command
-// through Next.
+// through Next. With Validate and sudo, sudo -v authenticates the invoking
+// user before each command run as root.
 type Runner struct {
 	Next runner.Runner
 	// Program is sudo, doas or run0, as Resolve returns it; "" runs every
@@ -120,15 +131,69 @@ type Runner struct {
 	// LookupEnv looks a variable of emergup's environment up, as
 	// System.LookupEnv does; run0 needs it.
 	LookupEnv func(name string) (string, bool)
+	// Validate, with sudo, runs sudo -v before each command run as root, so
+	// that a failed authentication is not taken for the command's failure:
+	// the command does not run then.
+	Validate bool
+	// Retry, when sudo -v failed, says whether to run it again; failure is
+	// the error of the command that did not run. nil never runs it again.
+	Retry func(ctx context.Context, failure error) bool
 }
 
-// Run implements runner.Runner.
+// Run implements runner.Runner. A command run as root that Program
+// could not authenticate the user for does not run: its error is
+// ErrNotAuthenticated.
 func (r Runner) Run(ctx context.Context, cmd runner.Command) (runner.Result, error) {
 	if cmd.Root && r.Program != "" {
+		if err := r.authenticate(ctx, cmd.Args[0]); err != nil {
+			return runner.Result{ExitCode: 0, Output: nil, Duration: 0}, err
+		}
+
 		cmd.Args = slices.Concat([]string{r.Program}, r.keeping(cmd.Env), cmd.Args)
 	}
 
 	return r.Next.Run(ctx, cmd) //nolint:wrapcheck // a transparent wrapper: the error is the command's own
+}
+
+// authenticate runs sudo -v, when the Runner validates through sudo, until
+// it succeeds or Retry says not to run it again; the error is then that of
+// program, which does not run. Once ctx has ended it is not run again.
+func (r Runner) authenticate(ctx context.Context, program string) error {
+	if !r.Validate || r.Program != config.ElevationSudo.String() {
+		return nil
+	}
+
+	for {
+		failure := r.validate(ctx)
+		if failure == nil {
+			return nil
+		}
+
+		err := fmt.Errorf("%s %w (%w)", program, ErrNotAuthenticated, failure)
+		if ctx.Err() != nil || r.Retry == nil || !r.Retry(ctx, err) {
+			return err
+		}
+	}
+}
+
+// validate runs sudo -v as a command of its own, shown, since sudo asks
+// for the password there, and returns how it failed, if it did.
+func (r Runner) validate(ctx context.Context) error {
+	result, err := r.Next.Run(ctx, runner.Command{
+		Args: []string{r.Program, "-v"}, Mode: runner.Stream, Root: false,
+		Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",
+	})
+
+	switch {
+	case err != nil:
+		return fmt.Errorf("%s -v: %w", r.Program, err)
+	case result.ExitCode < 0:
+		return fmt.Errorf("%s -v %w", r.Program, errSignaled)
+	case result.ExitCode != 0:
+		return fmt.Errorf("%s -v %w %d", r.Program, errExited, result.ExitCode)
+	}
+
+	return nil
 }
 
 // keeping returns the options of Program with which a command run as root,

@@ -4,10 +4,12 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/OrbintSoft/emergup/internal/elevation"
 	"github.com/OrbintSoft/emergup/internal/runner"
 	"github.com/OrbintSoft/emergup/internal/ui"
 )
@@ -174,10 +176,13 @@ const whenAttended = "only when someone answers the questions"
 
 // hookEnd is how the command of a hook ended: why it failed, "" when it did
 // not, and its exit status, 0 when it succeeded or ended without one, as a
-// command that cannot start or that a signal ends.
+// command that cannot start or that a signal ends. unauthenticated reports
+// that it did not run as root, as the elevation could not authenticate the
+// user.
 type hookEnd struct {
-	reason string
-	status int
+	reason          string
+	status          int
+	unauthenticated bool
 }
 
 // runHookCommand writes the line of hook and runs its command, and returns
@@ -205,16 +210,25 @@ func runAsHook(ctx context.Context, env Env, hook Hook, args []string, root bool
 
 	switch {
 	case ctx.Err() != nil:
-		return hookEnd{reason: "", status: 0}, true
+		return endedWith("", 0), true
 	case err != nil:
-		return hookEnd{reason: err.Error(), status: 0}, false
+		end := endedWith(err.Error(), 0)
+		end.unauthenticated = errors.Is(err, elevation.ErrNotAuthenticated)
+
+		return end, false
 	case result.ExitCode == 0:
-		return hookEnd{reason: "", status: 0}, false
+		return endedWith("", 0), false
 	case result.ExitCode < 0:
-		return hookEnd{reason: "ended by a signal", status: 0}, false
+		return endedWith("ended by a signal", 0), false
 	}
 
-	return hookEnd{reason: fmt.Sprintf("exit status %d", result.ExitCode), status: result.ExitCode}, false
+	return endedWith(fmt.Sprintf("exit status %d", result.ExitCode), result.ExitCode), false
+}
+
+// endedWith is the end of a command that ran, or could not start: why it
+// failed, "" when it did not, and its exit status.
+func endedWith(reason string, status int) hookEnd {
+	return hookEnd{reason: reason, status: status, unauthenticated: false}
 }
 
 // hookLine says which hook runs, where and what: "hook snapshot (before

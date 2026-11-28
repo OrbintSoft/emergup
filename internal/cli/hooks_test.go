@@ -75,12 +75,13 @@ func TestRunElevatesAHookConfiguredToBe(t *testing.T) {
 		stdout)
 
 	commands := sess.runner.Commands()
-	require.NotEmpty(t, commands)
+	require.GreaterOrEqual(t, len(commands), 2)
+	assert.Equal(t, sudoValidate, commands[0], "sudo -v first")
 	assert.Equal(t, []string{
 		sudo, "--preserve-env=EMERGUP_RUN_DIR,EMERGUP_LOG,EMERGUP_HOOK,EMERGUP_WHEN,EMERGUP_STEP",
 		"/usr/local/bin/snapshot",
-	}, commands[0].Args, "through the elevation method, keeping the variables of the hook")
-	assert.True(t, commands[0].Root)
+	}, commands[1].Args, "through the elevation method, keeping the variables of the hook")
+	assert.True(t, commands[1].Root)
 }
 
 func TestRunPretendShowsTheHooksAndRunsNone(t *testing.T) {

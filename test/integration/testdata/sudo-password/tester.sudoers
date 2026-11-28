@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# tester, who has no password, needs one for every command run through
+# sudo: with no terminal to read it on, sudo fails at once with exit
+# status 1, as when nobody types the password in time.
+Defaults:tester lecture=never
+tester ALL=(ALL:ALL) ALL

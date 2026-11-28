@@ -78,6 +78,12 @@ var queryProtected = runner.Command{
 	Args: []string{portageq, "envvar", "CONFIG_PROTECT", "CONFIG_PROTECT_MASK"}, Mode: runner.Capture, Root: false,
 }
 
+// sudoValidate is the command with which sudo authenticates the user,
+// before each command run as root.
+//
+//nolint:gochecknoglobals // The command several tests expect.
+var sudoValidate = runner.Command{Args: []string{sudo, "-v"}, Mode: runner.Stream, Root: false}
+
 // listPreserved is the command that lists the preserved libraries,
 // through sudo.
 //
@@ -366,11 +372,11 @@ func TestRunWithYesGoesThroughEveryStep(t *testing.T) {
 				"    update             skipped       <1s  nothing to update\n")
 			assert.True(t, strings.HasSuffix(stdout, finished+logLine), stdout)
 			assert.Equal(t, []runner.Command{
-				listRepositories, listRepositories, updatePretend, queryVDB, listPreserved, queryProtected,
-				depcleanPretend,
+				listRepositories, listRepositories, updatePretend, queryVDB, sudoValidate, listPreserved,
+				queryProtected, depcleanPretend,
 			}, sess.runner.Commands(),
-				"the queries, the sync's and the news', and the pretends, unprivileged but for the preserved libraries; "+
-					"with nothing to do, nothing more")
+				"the queries, the sync's and the news', and the pretends, unprivileged but for the preserved libraries, "+
+					"once sudo -v has authenticated the user; with nothing to do, nothing more")
 		})
 	}
 }
@@ -717,6 +723,7 @@ func TestRunUpdatesOnceTheUserConfirms(t *testing.T) {
 		Root: true,
 	}
 	commands := sess.runner.Commands()
-	require.GreaterOrEqual(t, len(commands), 3)
-	assert.Equal(t, []runner.Command{listRepositories, listRepositories, updatePretend, elevated}, commands[:4])
+	require.GreaterOrEqual(t, len(commands), 5)
+	assert.Equal(t, []runner.Command{listRepositories, listRepositories, updatePretend, sudoValidate, elevated},
+		commands[:5])
 }

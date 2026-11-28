@@ -93,7 +93,8 @@ split into sub-steps in a gitignored `<activity>-steps.md`.
   hand. hadolint lints the Dockerfile of the integration image (`make
   lint-docker`), run from its pinned image. The other files of that image
   have no linter: `visudo --check` checks the sudoers file when the image is
-  built, and Portage reads the Portage files (make.conf, repos.conf, the set,
+  built, and the one of the integration tests when a test installs it, and
+  Portage reads the Portage files (make.conf, repos.conf, the set,
   the test repository's layout.conf and ebuilds) in every integration test,
   and its news item, a GLEP 42 text file, in the news tests. The
   instructions emergup sends to an AI are plain text files embedded in the
@@ -626,15 +627,36 @@ check before the run (6.2, 6.4).
       - `emergup run --pretend` runs nothing: it says that the step would
         run `smart-live-rebuild --pretend`, then emerge with the packages
         it lists.
-- [ ] **6.8** An elevation that fails is not the failure of its command
-      (HOOK-2, PRIV-*). Seen in a run: a remedy longer than sudo's cached
+- [x] **6.8** An elevation that fails is not the failure of its command
+      (PRIV-6, HOOK-2). Seen in a run: a remedy longer than sudo's cached
       credentials, then the check again, whose password nobody typed in
       time; sudo's exit status 1, which the check lists as one its remedy
       fixes, was taken for the check's, and the remedy offered again.
-      With sudo, emergup would validate first, `sudo -v` as a command of
-      its own, so that a password not given is said as such (the command
-      did not run) and asked about: try again, go on, abort. doas and run0
-      have no such validation: to be decided. FEATURES first.
+      - With sudo, `sudo -v` runs before each command run as root, as a
+        command of its own. When it fails the command did not run, and
+        emergup asks "Try again? [Y/n/?]": Enter tries again, and sudo asks
+        for the password once more. Otherwise, and under `--yes`, the
+        command counts as one that could not start; a check does not offer
+        its remedy for it, whatever exit statuses it lists, so Enter
+        aborts there.
+      - `[elevation] validate`, true by default, turns it off: for sudoers
+        rules with `NOPASSWD` for some commands only, besides a rule for
+        `ALL` with a password, which `sudo -v` asks for (an unattended run
+        would fail), or for `timestamp_timeout=0` (two passwords each
+        time).
+      - doas and run0 cannot authenticate without running a command:
+        nothing changes for them, and PRIV-6 says so.
+      - Not done: keeping sudo's credentials alive in the background for
+        the whole run, which would leave root without a password for
+        hours.
+      - Built: `elevation.Runner` runs `sudo -v` and asks its `Retry`,
+        failing with `elevation.ErrNotAuthenticated`; the pipeline's check
+        withholds its remedy for it; the cli asks "Try again?", and the end
+        of the input there cancels the command's context, as Ctrl-C would.
+        `emergup news` now says it is stopped, not failed, when it is
+        stopped during the read. In the tests, a sudoers rule that needs a
+        password, which no terminal reads. PRIV-6 is done, HOOK-2 done
+        again.
 - [ ] **6.9** After a remedy that succeeded, a check that fails again does
       not offer the remedy as the usual action (HOOK-2): a new action
       checks again without it, and Enter takes that one, so that a long

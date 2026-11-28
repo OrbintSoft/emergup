@@ -3,6 +3,7 @@
 package pipeline_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/OrbintSoft/emergup/internal/elevation"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
 	"github.com/OrbintSoft/emergup/internal/runner/runnertest"
@@ -315,6 +317,35 @@ func TestACheckOffersItsRemedyOnlyForItsStatuses(t *testing.T) {
 			assert.Equal(t, []pipeline.FailedHook{
 				{Name: backupName, Place: runPlace, Reason: tt.failed, WentOn: false},
 			}, report.FailedHooks)
+		})
+	}
+}
+
+// notAuthenticated is the error of the check backup run as root, when sudo
+// could not authenticate the user to run it.
+func notAuthenticated() error {
+	return fmt.Errorf("run-backup %w (sudo -v exited with status 1)", elevation.ErrNotAuthenticated)
+}
+
+func TestACheckThatDidNotRunAsRootOffersNoRemedy(t *testing.T) {
+	t.Parallel()
+
+	for name, backup := range map[string]pipeline.Hook{"for any failure": check(true), "for some statuses": checkFor()} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t, ui.KeyEnter)
+			rig.hooks = []pipeline.Hook{backup}
+			rig.runner.Script(runnertest.Answer{Err: notAuthenticated()})
+
+			sync := rig.step(syncStep, time.Second, pipeline.Success())
+			report := rig.run(t.Context(), sync)
+
+			assert.Contains(t, rig.out.String(), "==> hook backup (before the run) failed: "+notAuthenticated().Error()+"\n"+
+				"==> the remedy of hook backup is not offered: the check did not run\n"+abortAsk+abortTheRun+"\n")
+			assert.Equal(t, ran(backupName), rig.programs(), "no remedy")
+			assert.False(t, sync.ran)
+			assert.Equal(t, pipeline.RunFailed, report.Result)
 		})
 	}
 }
