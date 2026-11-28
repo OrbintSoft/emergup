@@ -206,8 +206,9 @@ func pretend(ctx context.Context, env Env, cfg config.Config, printer ui.Printer
 		printer.Notice(err.Error() + "; a run would stop before its first step")
 	}
 
-	// --pretend runs nothing as root, so there is nothing to keep.
-	stepsEnv := newStepsEnv(env, printer, program, nil, nil, false)
+	// --pretend runs nothing as root, so there is nothing to keep, nor to
+	// authenticate for.
+	stepsEnv := newStepsEnv(env, printer, throughAlone(program), nil, false)
 	stepsEnv.Hooks = steps.Hooks(cfg.Hooks)
 
 	sayWhatDoasMustKeep(printer, program, cfg.Elevation.KeepEnv, stepsEnv.Hooks)
@@ -218,6 +219,11 @@ func pretend(ctx context.Context, env Env, cfg config.Config, printer ui.Printer
 // runSteps runs the built-in steps while it holds the lock, with a log in
 // a run directory of their own.
 func runSteps(ctx context.Context, env Env, cfg config.Config, printer ui.Printer, options runOptions) int {
+	// The user can stop the run at the question after a failed sudo -v,
+	// below the steps.
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+
 	release, err := env.Lock.Lock(ctx)
 	if err != nil {
 		printer.Failure(err.Error())
@@ -260,7 +266,8 @@ func runSteps(ctx context.Context, env Env, cfg config.Config, printer ui.Printe
 		return exitProblem
 	}
 
-	stepsEnv := newStepsEnv(env, printer, program, cfg.Elevation.KeepEnv, run.Log, options.yes)
+	root := rootCommands{program: program, keep: cfg.Elevation.KeepEnv, validate: cfg.Elevation.Validate, stop: stop}
+	stepsEnv := newStepsEnv(env, printer, root, run.Log, options.yes)
 	stepsEnv.Hooks = steps.Hooks(cfg.Hooks)
 	stepsEnv.HookEnv = pipeline.RunDirEnv(run.Dir, run.LogPath)
 
@@ -394,16 +401,16 @@ func stepsOf(cfg config.Config, options runOptions) []pipeline.Step {
 	return steps.All(cfg, steps.Options{ForceSync: options.forceSync})
 }
 
-// newStepsEnv returns what the steps work with: commands elevated with
-// program, keeping the variables keep, and copied to log, nil for none, and
-// printer for the lines and the questions; the caller adds the hooks.
-func newStepsEnv(env Env, printer ui.Printer, program string, keep []string, log io.Writer, yes bool) pipeline.Env {
+// newStepsEnv returns what the steps work with: commands run as root
+// says, copied to log, nil for none, and printer for the lines and the
+// questions; the caller adds the hooks.
+func newStepsEnv(env Env, printer ui.Printer, root rootCommands, log io.Writer, yes bool) pipeline.Env {
+	menu := ui.Menu{Printer: printer, Keyboard: env.Keyboard, Yes: yes}
+
 	return pipeline.Env{
-		Runner: elevation.Runner{
-			Next: env.NewRunner(log), Program: program, Keep: keep, LookupEnv: env.System.LookupEnv,
-		},
+		Runner:    root.runner(env, env.NewRunner(log), menu),
 		Printer:   printer,
-		Menu:      ui.Menu{Printer: printer, Keyboard: env.Keyboard, Yes: yes},
+		Menu:      menu,
 		Now:       env.now(),
 		Root:      env.Root,
 		LookPath:  env.System.LookPath,
@@ -497,17 +504,28 @@ func newsCommand(ctx context.Context, env Env, prog string, args []string) int {
 		printer.Notice(runningAsRoot)
 	}
 
+	// The user can stop it at the question after a failed sudo -v, below
+	// the step.
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+
 	// Only the read can need root, and it runs through the elevated runner:
 	// the commands of this environment run as they are.
-	stepsEnv := newStepsEnv(env, printer, "", nil, nil, false)
+	stepsEnv := newStepsEnv(env, printer, throughAlone(""), nil, false)
 
 	outcome := steps.News(ctx, stepsEnv, steps.NewsOptions{
 		Config: cfg.Steps.News,
 		All:    all,
 		Elevated: func() (runner.Runner, error) {
-			return newsElevation(env, printer, cfg.Elevation)
+			return newsElevation(env, stepsEnv.Menu, cfg.Elevation, stop)
 		},
 	})
+
+	// Ended once `news` is stopped, at a question or by a signal, the read
+	// is stopped, not failed, as a step of a run is.
+	if ctx.Err() != nil && outcome.Status != pipeline.Succeeded {
+		outcome.Status = pipeline.Stopped
+	}
 
 	switch outcome.Status {
 	case pipeline.Skipped:
@@ -524,21 +542,23 @@ func newsCommand(ctx context.Context, env Env, prog string, args []string) int {
 	return exitOK
 }
 
-// newsElevation returns the runner of the read of the news as root, through
-// the method of settings, or why there is none. `news` asks for it only
-// when the read needs root, so that a user who needs none can read without
-// an elevation tool.
-func newsElevation(env Env, printer ui.Printer, settings config.Elevation) (elevation.Runner, error) {
+// newsElevation returns the runner of the read of the news as root, as
+// settings say, or why there is none; menu asks the questions, and stop
+// ends `news`. `news` asks for it only when the read needs root, so that a
+// user who needs none can read without an elevation tool.
+func newsElevation(
+	env Env, menu ui.Menu, settings config.Elevation, stop context.CancelFunc,
+) (elevation.Runner, error) {
 	program, err := elevation.Resolve(settings.Method, env.System)
 	if err != nil {
 		return elevation.Runner{}, fmt.Errorf("marking them read needs root: %w", err)
 	}
 
-	sayWhatDoasMustKeep(printer, program, settings.KeepEnv, nil)
+	sayWhatDoasMustKeep(menu.Printer, program, settings.KeepEnv, nil)
 
-	return elevation.Runner{
-		Next: env.NewRunner(nil), Program: program, Keep: settings.KeepEnv, LookupEnv: env.System.LookupEnv,
-	}, nil
+	root := rootCommands{program: program, keep: settings.KeepEnv, validate: settings.Validate, stop: stop}
+
+	return root.runner(env, env.NewRunner(nil), menu), nil
 }
 
 // parseNewsOptions reads the options of `news` and reports whether --all is

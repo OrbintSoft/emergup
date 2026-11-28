@@ -25,6 +25,13 @@
 # How a command that needs root is run: "auto" uses the first of sudo, doas
 # and run0 that is installed; "sudo", "doas" or "run0" forces one.
 #method = "auto"
+# With sudo, authenticate with sudo -v before each command run as root, so
+# that a password not typed in time or refused is said as such, and asked
+# about, rather than taken for the failure of the command. Turn it off when
+# your sudoers rules need no password for emergup's commands but one for
+# others, which sudo -v would then ask for, or when sudo asks for it every
+# time (timestamp_timeout=0). doas and run0 have no such authentication.
+#validate = true
 # The variables of your environment that the commands run as root keep,
 # which the elevation would reset, such as EDITOR for dispatch-conf. sudo
 # keeps them with --preserve-env, which its rule must allow: a rule for ALL

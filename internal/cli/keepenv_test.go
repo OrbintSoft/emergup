@@ -43,11 +43,12 @@ func TestRunKeepsTheVariablesOfKeepEnvThroughSudo(t *testing.T) {
 	assert.Equal(t, 0, code)
 
 	commands := sess.runner.Commands()
-	require.NotEmpty(t, commands)
+	require.GreaterOrEqual(t, len(commands), 2)
+	assert.Equal(t, sudoValidate, commands[0], "sudo -v keeps nothing")
 	assert.Equal(t, []string{
 		sudo, "--preserve-env=EDITOR,VISUAL,EMERGUP_RUN_DIR,EMERGUP_LOG,EMERGUP_HOOK,EMERGUP_WHEN,EMERGUP_STEP",
 		"/usr/local/bin/snapshot",
-	}, commands[0].Args)
+	}, commands[1].Args)
 }
 
 func TestRunGivesRun0TheValuesOfTheVariablesToKeep(t *testing.T) {

@@ -36,6 +36,11 @@ func worldUpdate() []string {
 	return []string{"emerge", "--update", "@world"}
 }
 
+// archQuery is a command run as the user that reads a Portage variable.
+func archQuery() runner.Command {
+	return runner.Command{Args: []string{"portageq", "envvar", "ARCH"}, Mode: runner.Capture}
+}
+
 // fakeSystem is a System with the given effective user id, on which only the
 // installed programs are found.
 type fakeSystem struct {
@@ -122,7 +127,7 @@ func TestRunnerElevatesOnlyTheCommandsThatNeedRoot(t *testing.T) {
 	elevated := elevation.Runner{Next: &fake, Program: sudo, Keep: nil, LookupEnv: nil}
 
 	update := runner.Command{Args: worldUpdate(), Mode: runner.Stream, Root: true}
-	query := runner.Command{Args: []string{"portageq", "envvar", "ARCH"}, Mode: runner.Capture}
+	query := archQuery()
 
 	_, err := elevated.Run(t.Context(), update)
 	require.NoError(t, err)
@@ -228,7 +233,8 @@ func TestACommandAsTheUserKeepsItsEnvironmentAsItIs(t *testing.T) {
 	var fake runnertest.Fake
 
 	elevated := elevation.Runner{Next: &fake, Program: sudo, Keep: []string{editor}, LookupEnv: environment}
-	query := runner.Command{Args: []string{"portageq", "envvar", "ARCH"}, Mode: runner.Capture, Env: []string{hookIs}}
+	query := archQuery()
+	query.Env = []string{hookIs}
 
 	_, err := elevated.Run(t.Context(), query)
 	require.NoError(t, err)
