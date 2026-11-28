@@ -18,7 +18,7 @@ import (
 
 // The lines of a sudo -v that fails before a command run as root.
 const (
-	tryAgain       = "==> Try again? [Y/n/?] "
+	typeAgain      = "==> Type the sudo password again to go on? [Y/n/?] "
 	notAuthentic   = " did not run: sudo could not authenticate you (sudo -v exited with status 1)"
 	snapshotFailed = "==> hook snapshot (before the run) failed: " + snapshotProgram + notAuthentic + "\n"
 	snapshotLine   = "==> hook snapshot (before the run), as root: " + snapshotProgram + "\n"
@@ -60,8 +60,8 @@ func TestRunAsksWhetherToAuthenticateAgain(t *testing.T) {
 	assert.Equal(t, 1, code)
 
 	failure := "==> " + snapshotProgram + notAuthentic + "\n"
-	assert.True(t, strings.HasPrefix(stdout, snapshotLine+failure+tryAgain+"try again\n"+failure+tryAgain+"give up\n"+
-		snapshotFailed), stdout)
+	assert.True(t, strings.HasPrefix(stdout, snapshotLine+failure+typeAgain+"type it again\n"+
+		failure+typeAgain+"give up\n"+snapshotFailed), stdout)
 	assert.Equal(t, []runner.Command{sudoValidate, sudoValidate}, sess.runner.Commands(),
 		"sudo -v again after Enter, and the hook never")
 }
@@ -119,7 +119,7 @@ func TestNewsAsksWhetherToAuthenticateAgain(t *testing.T) {
 
 	code, stdout, _ := sess.run(t, commandNews)
 	assert.Equal(t, 1, code)
-	assert.Contains(t, stdout, readQuestion+"read them\n==> eselect"+notAuthentic+"\n"+tryAgain+"give up\n")
+	assert.Contains(t, stdout, readQuestion+"read them\n==> eselect"+notAuthentic+"\n"+typeAgain+"give up\n")
 	assert.Equal(t, []runner.Command{listRepositories, sudoValidate}, sess.runner.Commands())
 }
 
@@ -135,7 +135,7 @@ func TestNewsStopsAtTheQuestionAfterAFailedAuthentication(t *testing.T) {
 
 			code, stdout, _ := sess.run(t, commandNews)
 			assert.Equal(t, 130, code)
-			assert.Contains(t, stdout, tryAgain)
+			assert.Contains(t, stdout, typeAgain)
 			assert.Equal(t, 1, strings.Count(stdout, "eselect"+notAuthentic), "stopped, not failed: "+stdout)
 		})
 	}
@@ -150,7 +150,7 @@ func TestConfigAIAsksWhetherToAuthenticateAgain(t *testing.T) {
 	code, stdout, _ := sess.run(t)
 	assert.Equal(t, 1, code)
 	assert.True(t, strings.HasSuffix(stdout, writeQuestion+"write it\n==> install"+notAuthentic+"\n"+
-		tryAgain+"give up\n==> could not write "+aiDropIn+": install"+notAuthentic+"\n"), stdout)
+		typeAgain+"give up\n==> could not write "+aiDropIn+": install"+notAuthentic+"\n"), stdout)
 	assert.Equal(t, []runner.Command{authStatus, sudoValidate}, sess.runner.recorded.Commands())
 	assert.NotContains(t, sess.root, config.AIDropIn)
 	assert.Equal(t, []string{tempFile}, sess.temps.removed, "the temporary file is removed all the same")
@@ -168,7 +168,7 @@ func TestConfigAIStopsAtTheQuestionAfterAFailedAuthentication(t *testing.T) {
 
 			code, stdout, _ := sess.run(t)
 			assert.Equal(t, 130, code)
-			assert.Contains(t, stdout, tryAgain)
+			assert.Contains(t, stdout, typeAgain)
 			assert.NotContains(t, stdout, "could not write", "stopped, not failed")
 			assert.NotContains(t, sess.root, config.AIDropIn)
 			assert.Equal(t, []string{tempFile}, sess.temps.removed)

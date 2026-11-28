@@ -46,11 +46,12 @@ func (r rootCommands) runner(env Env, next runner.Runner, menu ui.Menu) elevatio
 
 // retryAuthentication returns the Retry of an elevation.Runner: it says
 // that the command of the failure did not run, and asks with menu whether
-// to authenticate again, which Enter does. Under --yes it says and asks
+// to type sudo's password again, which Enter does: the question waits for
+// a user who was away when sudo asked. Under --yes it says and asks
 // nothing, and does not. Ctrl-C or the end of the input at the question
 // call stop.
 func retryAuthentication(menu ui.Menu, stop context.CancelFunc) func(context.Context, error) bool {
-	again := ui.Action{Key: 'y', Name: "try again"}
+	again := ui.Action{Key: 'y', Name: "type it again"}
 	giveUp := ui.Action{Key: 'n', Name: "give up"}
 
 	return func(ctx context.Context, failure error) bool {
@@ -60,7 +61,7 @@ func retryAuthentication(menu ui.Menu, stop context.CancelFunc) func(context.Con
 
 		menu.Printer.Failure(failure.Error())
 
-		action, err := menu.Ask(ctx, "Try again?", again, giveUp)
+		action, err := menu.Ask(ctx, "Type the sudo password again to go on?", again, giveUp)
 
 		switch {
 		case errors.Is(err, ui.ErrAborted), ctx.Err() != nil:

@@ -277,7 +277,7 @@ split into sub-steps in a gitignored `<activity>-steps.md`.
         oldest. `--pretend` creates none; without a usable state directory
         the run does not start.
 
-## Phase 4 — Built-in steps: parity with the old script (MVP)  `[x]`
+## Phase 4 — Built-in steps: parity with the old script (MVP)  `[~]`
 
 - [x] **4.1** Sync (`emerge --sync <repo>...`, configurable), per repository: a
       repository synced within the minimum interval is skipped, unless it is
@@ -397,6 +397,13 @@ split into sub-steps in a gitignored `<activity>-steps.md`.
       - `BDEPEND` must name the go line of go.mod as it is written
         (`>=dev-lang/go-1.26.0:=`): go-module's EAPI 9 check dies otherwise,
         so a release that moves the go line moves it in the ebuild too.
+- [ ] **4.10** An excluded package that emerge cannot resolve does not hide
+      the others (EXC-2). Seen in a run: every ebuild of one excluded
+      package was masked, so the one `emerge --pretend` of the check exited
+      with status 1, and no excluded package was checked. Such a package is
+      named as not checked, with why, and the others are still checked:
+      each on its own, or the check again without it, to be decided.
+      FEATURES first.
 
 ## Phase 5 — Docker integration tests  `[x]`
 
@@ -634,11 +641,12 @@ check before the run (6.2, 6.4).
       fixes, was taken for the check's, and the remedy offered again.
       - With sudo, `sudo -v` runs before each command run as root, as a
         command of its own. When it fails the command did not run, and
-        emergup asks "Try again? [Y/n/?]": Enter tries again, and sudo asks
-        for the password once more. Otherwise, and under `--yes`, the
-        command counts as one that could not start; a check does not offer
-        its remedy for it, whatever exit statuses it lists, so Enter
-        aborts there.
+        emergup asks "Type the sudo password again to go on? [Y/n/?]",
+        which waits for a user who was away when sudo asked: Enter tries
+        again, and sudo asks for the password once more. Otherwise, and
+        under `--yes`, the command counts as one that could not start; a
+        check does not offer its remedy for it, whatever exit statuses it
+        lists, so Enter aborts there.
       - `[elevation] validate`, true by default, turns it off: for sudoers
         rules with `NOPASSWD` for some commands only, besides a rule for
         `ALL` with a password, which `sudo -v` asks for (an unattended run
@@ -651,8 +659,9 @@ check before the run (6.2, 6.4).
         hours.
       - Built: `elevation.Runner` runs `sudo -v` and asks its `Retry`,
         failing with `elevation.ErrNotAuthenticated`; the pipeline's check
-        withholds its remedy for it; the cli asks "Try again?", and the end
-        of the input there cancels the command's context, as Ctrl-C would.
+        withholds its remedy for it; the cli asks whether to type the
+        password again, and the end of the input there cancels the
+        command's context, as Ctrl-C would.
         `emergup news` now says it is stopped, not failed, when it is
         stopped during the read. In the tests, a sudoers rule that needs a
         password, which no terminal reads. PRIV-6 is done, HOOK-2 done
