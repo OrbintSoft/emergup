@@ -1,7 +1,11 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# The Claude Code of the integration tests. Each call appends to
+# The Claude Code of the integration tests. `claude auth status` appends
+# to /tmp/emergup-test-claude-auth a line with the user it runs as and its
+# arguments, and says in JSON that the user is logged in, unless
+# /tmp/emergup-test-claude-logged-out exists: then that they are not, and
+# exits with 1, as Claude Code does. Every other call appends to
 # /tmp/emergup-test-claude a line with the user it runs as, its working
 # directory and its arguments. With -p it saves the request it reads on
 # its standard input to /tmp/emergup-test-claude-request-<session> and
@@ -9,6 +13,18 @@
 # is a chat that writes one line and ends.
 
 set -euo pipefail
+
+if [[ "${1:-}" == "auth" ]]; then
+	printf 'user=%s args=%s\n' "$(id -un)" "$*" >>/tmp/emergup-test-claude-auth
+
+	if [[ -e /tmp/emergup-test-claude-logged-out ]]; then
+		echo '{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}'
+		exit 1
+	fi
+
+	echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","email":"tester@example.org"}'
+	exit 0
+fi
 
 printf 'user=%s dir=%s args=%s\n' "$(id -un)" "$PWD" "$*" >>/tmp/emergup-test-claude
 

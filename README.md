@@ -60,7 +60,9 @@ exclude = ["sys-kernel/gentoo-sources", "sys-kernel/linux-headers"]
 
 Lists such as `exclude` add up across files, like `USE` in `make.conf`.
 `emergup config check` validates the files and `emergup config show` prints
-the configuration in effect and where each value comes from.
+the configuration in effect and where each value comes from; `emergup config
+ai` turns AI assistance on with Claude Code, once you confirm the drop-in it
+writes.
 [examples/etc/emergup/](examples/etc/emergup/) shows every setting with its
 default.
 

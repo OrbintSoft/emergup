@@ -17,13 +17,14 @@ import (
 	"github.com/OrbintSoft/emergup/internal/report"
 	"github.com/OrbintSoft/emergup/internal/rundir"
 	"github.com/OrbintSoft/emergup/internal/runner"
+	"github.com/OrbintSoft/emergup/internal/tempfile"
 	"github.com/OrbintSoft/emergup/internal/ui"
 )
 
 // main is the process entry point and the program's only root context; all the
 // behaviour lives in cli.Main, which is testable, while a test cannot observe
 // os.Exit. main gives it the real system: the standard streams, the root file
-// system, the commands and the clock.
+// system, the commands, the clock and the temporary files.
 //
 // SIGINT and SIGTERM end the root context instead of the process, so that a
 // running command can be stopped cleanly; the terminal also gives a Ctrl-C to
@@ -51,6 +52,7 @@ func main() {
 		OpenReport: func(path string) (cli.ReportDir, error) {
 			return report.OpenDir(path)
 		},
+		Temp: tempfile.Files{Dir: ""},
 	}
 	code := cli.Main(ctx, env, os.Args[0], os.Args[1:])
 

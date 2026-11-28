@@ -153,6 +153,12 @@ func (k *keys) ReadKey(context.Context) (rune, error) {
 	return key, nil
 }
 
+// stopKeys are the answers that stop emergup at a question without taking
+// an action, by their names: Ctrl-C, and the end of the input.
+func stopKeys() map[string][]rune {
+	return map[string][]rune{"Ctrl-C": {ui.KeyInterrupt}, "the end of the input": nil}
+}
+
 // locker is a fake lock.Locker that records whether it was taken and
 // released; with err set it is held by another run.
 type locker struct {
@@ -384,19 +390,14 @@ func TestRunAsksBeforeEachStep(t *testing.T) {
 func TestRunExitsWith130WhenItIsStopped(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name string
-		keys []rune
-	}{
-		{"the abort key", []rune{'a'}},
-		{"Ctrl-C", []rune{ui.KeyInterrupt}},
-		{"the end of the input", nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	tests := stopKeys()
+	tests["the abort key"] = []rune{'a'}
+
+	for name, keys := range tests {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			code, stdout, _ := newSession(t, tt.keys...).run(t, commandRun)
+			code, stdout, _ := newSession(t, keys...).run(t, commandRun)
 			assert.Equal(t, 130, code)
 			assert.True(t, strings.HasSuffix(stdout, stopped+logLine), stdout)
 			assert.NotContains(t, stdout, lastHeading)

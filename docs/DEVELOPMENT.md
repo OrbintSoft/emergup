@@ -128,7 +128,7 @@ their path in the repository.
 
 | Path | Contents |
 | --- | --- |
-| `cmd/emergup` | `main`: creates the root context, gives `cli.Main` the real system (standard streams, files, commands, clock) and exits with its status; nothing else. |
+| `cmd/emergup` | `main`: creates the root context, gives `cli.Main` the real system (standard streams, files, commands, clock, temporary files) and exits with its status; nothing else. |
 | `internal/cli` | Subcommand dispatch, option parsing and the usage text, hand-written and unit-tested. |
 | `internal/config` | The configuration: its types, the generic defaults, and the loader that reads `config.toml` and `config.d`. |
 | `internal/runner` | Running the external commands: output shown, collected, both, or left to the terminal, copied to a log without colours, stopped cleanly on Ctrl-C. `runnertest` holds the fake the other packages' tests use. |
@@ -139,7 +139,8 @@ their path in the repository.
 | `internal/pipeline` | Running the steps of an update in order: each announced and confirmed, how it ended and how long it took, and the summary of the run. |
 | `internal/steps` | The built-in steps, in the order of the `[steps]` section, as the configuration sets them up. |
 | `internal/report` | The failure report of a step that fails: the packages emerge names as failed, their build logs and the queries about them, and the summary. |
-| `internal/ai` | The requests to an AI backend: what each holds, shown and confirmed before it is sent, the instructions to the AI, and the backends: a command, and Claude Code. |
+| `internal/ai` | The requests to an AI backend: what each holds, shown and confirmed before it is sent, the instructions to the AI, and the backends: a command, and Claude Code; and whether Claude Code is ready for the invoking user. |
+| `internal/tempfile` | The temporary files a command run as root reads, such as a file it puts in place: the invoking user's, readable by no other user. |
 | `internal/version` | The version `emergup version` reports. |
 | `test/integration` | The integration tests and the image they run in. |
 | `examples/etc/emergup` | The example configuration; `make test` checks that it loads and that the main file shows the generic defaults. |

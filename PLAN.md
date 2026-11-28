@@ -465,7 +465,7 @@ split into sub-steps in a gitignored `<activity>-steps.md`.
 
 From here on, every feature lands with its integration test.
 
-## Phase 6 — Hooks and custom steps  `[x]`  (HOOK-*, PRIV-3, PRIV-5, UPD-16)
+## Phase 6 — Hooks and custom steps  `[~]`  (HOOK-*, PRIV-3, PRIV-5, UPD-16)
 
 This phase also brings what the old script still does and phase 4 left out:
 `haskell-updater` after the preserved-library rebuild (6.3), the user's
@@ -626,6 +626,20 @@ check before the run (6.2, 6.4).
       - `emergup run --pretend` runs nothing: it says that the step would
         run `smart-live-rebuild --pretend`, then emerge with the packages
         it lists.
+- [ ] **6.8** An elevation that fails is not the failure of its command
+      (HOOK-2, PRIV-*). Seen in a run: a remedy longer than sudo's cached
+      credentials, then the check again, whose password nobody typed in
+      time; sudo's exit status 1, which the check lists as one its remedy
+      fixes, was taken for the check's, and the remedy offered again.
+      With sudo, emergup would validate first, `sudo -v` as a command of
+      its own, so that a password not given is said as such (the command
+      did not run) and asked about: try again, go on, abort. doas and run0
+      have no such validation: to be decided. FEATURES first.
+- [ ] **6.9** After a remedy that succeeded, a check that fails again does
+      not offer the remedy as the usual action (HOOK-2): a new action
+      checks again without it, and Enter takes that one, so that a long
+      remedy, such as a backup just made, is not started a second time by
+      Enter. The remedy stays among the keys. FEATURES first.
 
 ## Phase 7 — News  `[x]`  (NEWS-*)
 
@@ -859,9 +873,32 @@ check before the run (6.2, 6.4).
         chat. In the tests, a fake `claude` answers with the events of
         Claude Code. AI-9 and AI-10 are done; AI-1 and AI-8 stay partial
         until the API backend and the investigation.
-- [ ] **9.3b** `emergup config ai`, which detects Claude Code for the
+- [x] **9.3b** `emergup config ai`, which detects Claude Code for the
       invoking user, shows the drop-in it would write and writes it through
-      elevation, and its mention in `config check` (AI-11).
+      elevation, and its mention in `config check` (AI-11), decided with
+      the maintainer on 2026-11-28:
+      - It writes only when the backend is the default: a backend set in a
+        file, `none` too, is said with its file, and nothing changes. So
+        the drop-in, `50-ai.toml`, never has to sort after another file.
+      - Claude Code is the program of `[ai.claude-code] command` on `PATH`,
+        logged in when `claude auth status --json` says `"loggedIn": true`;
+        missing or logged out, the command says what to do and exits 1.
+      - The drop-in is its own file, embedded, with `backend =
+        "claude-code"` alone: the command stays the default. It is written
+        to a temporary file as the user, then put in place by an elevated
+        `install -D -m 0644`, which makes `config.d` too; nothing goes
+        through the elevation tool's standard input.
+      - It always writes through elevation, so that the file is root's, even
+        for a user who can write `config.d`. As root it refuses, writing
+        nothing: a run as root has no AI, and root's Claude Code says
+        nothing of the user who will use it.
+      - `config check` mentions it when the program is on `PATH` and the
+        backend is the default; it runs no command for that.
+      - Built: `ai.CheckClaudeCode`; `config ai` in the cli, `config`
+        now a dispatcher of its three subcommands; `internal/tempfile` for
+        the file `install` copies. In the tests, the fake `claude` answers
+        `auth status`, logged out when a marker file exists. AI-11 is
+        done.
 - [ ] **9.4** The news: explain them, and take the actions they ask for
       (AI-3, AI-7).
 - [ ] **9.5** A failed step: explain and investigate it, and apply the fix

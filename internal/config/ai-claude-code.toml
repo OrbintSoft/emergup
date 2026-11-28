@@ -1,0 +1,7 @@
+# AI assistance with Claude Code, run as the user who runs emergup: at the
+# question after a failed step, e explains the failure and c opens a chat
+# about it. Claude Code's program and its first arguments are
+# [ai.claude-code] command, by default ["claude", "--safe-mode"].
+
+[ai]
+backend = "claude-code"
