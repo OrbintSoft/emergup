@@ -473,7 +473,7 @@ split into sub-steps in a gitignored `<activity>-steps.md`.
 
 From here on, every feature lands with its integration test.
 
-## Phase 6 — Hooks and custom steps  `[~]`  (HOOK-*, PRIV-3, PRIV-5, UPD-16)
+## Phase 6 — Hooks and custom steps  `[x]`  (HOOK-*, PRIV-3, PRIV-5, PRIV-6, UPD-16)
 
 This phase also brings what the old script still does and phase 4 left out:
 `haskell-updater` after the preserved-library rebuild (6.3), the user's
@@ -666,11 +666,26 @@ check before the run (6.2, 6.4).
         stopped during the read. In the tests, a sudoers rule that needs a
         password, which no terminal reads. PRIV-6 is done, HOOK-2 done
         again.
-- [ ] **6.9** After a remedy that succeeded, a check that fails again does
+- [x] **6.9** After a remedy that succeeded, a check that fails again does
       not offer the remedy as the usual action (HOOK-2): a new action
       checks again without it, and Enter takes that one, so that a long
       remedy, such as a backup just made, is not started a second time by
-      Enter. The remedy stays among the keys. FEATURES first.
+      Enter. The remedy stays among the keys.
+      - After a remedy that succeeded, exit status 0, a check that fails
+        again with a failure its remedy is for asks "Check again?
+        [C/y/g/a/?]": `c` checks again without the remedy; `y`, `g` and
+        `a` are as before. It asks so again while the check fails and the
+        last remedy succeeded.
+      - After a remedy that failed, the question stays "Run the remedy and
+        check again?", Enter running it again. A failure the remedy is not
+        for asks, as before, only whether to go on or abort.
+      - `--yes` is unchanged: the remedy runs once, and a check that fails
+        again after it fails the run.
+      - Built: the check's question offers nothing, its remedy, or checking
+        again first, as its last remedy went; the remedy says whether it
+        succeeded. A test now stops the run during a remedy, which does not
+        start the check again. In the integration tests, the remedy that
+        does not help checks again on Enter. HOOK-2 is done again.
 
 ## Phase 7 — News  `[x]`  (NEWS-*)
 

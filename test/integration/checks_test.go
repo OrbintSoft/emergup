@@ -60,6 +60,34 @@ func TestHOOK2_AFailedCheckRunsItsRemedyAndChecksAgain(t *testing.T) {
 	assert.NotContains(t, again, remedyAsk, "a check that passes asks nothing")
 }
 
+// HOOK-2: after a remedy that succeeded, a check that fails again asks
+// whether to check again, which Enter does without running the remedy a
+// second time.
+func TestHOOK2_AfterARemedyThatWorkedEnterChecksAgainWithoutIt(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.installHook()
+	ctr.dropIns("sync-only")
+	ctr.dropIns("check")
+	ctr.dropIns("check-useless-remedy")
+
+	const (
+		checkAgainAsk = "==> Check again? [C/y/g/a/?] "
+		uselessRemedy = "==> remedy of hook backup (before the run), as root: true\n"
+	)
+
+	got := ctr.emergupInput("y\n\na\n", "run")
+	require.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assertInOrder(t, got.stdout,
+		checkLine+checkFailed+remedyAsk+"run the remedy and check again\n"+uselessRemedy+
+			checkLine+checkFailed+checkAgainAsk+"check again\n"+
+			checkLine+checkFailed+checkAgainAsk+"abort the run\n",
+		"==> The run failed after ")
+	assert.Equal(t, 1, strings.Count(got.stdout, uselessRemedy), "the remedy ran once")
+	assert.Equal(t, []string{ranCheck, ranCheck, ranCheck, ranLast}, places(ctr.hooksRan()))
+}
+
 // HOOK-2: with --yes the remedy runs once: a check that fails again after
 // it fails the run, the hooks after the run still running.
 func TestHOOK2_WithYesTheRemedyRunsOnce(t *testing.T) {
