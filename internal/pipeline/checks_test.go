@@ -3,6 +3,7 @@
 package pipeline_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -26,6 +27,8 @@ const (
 	remedyAsk     = "==> Run the remedy and check again? [Y/g/a/?] "
 	remedyLine    = "==> remedy of hook backup (before the run), as root: redo-backup run\n"
 	abortAsk      = "==> Abort the run? [A/g/?] "
+	checkAgainAsk = "==> Check again? [C/y/g/a/?] "
+	checkAgain    = "check again"
 	runTheRemedy  = "run the remedy and check again"
 	goOnWithout   = "go on without it"
 	abortTheRun   = "abort the run"
@@ -117,13 +120,99 @@ func TestACheckThatFailsAgainAsksAgain(t *testing.T) {
 	sync := rig.step(syncStep, time.Second, pipeline.Success())
 	report := rig.run(t.Context(), sync)
 
-	assert.Contains(t, rig.out.String(), remedyLine+backupLine+backupFailed+remedyAsk+goOnWithout+"\n")
+	assert.Contains(t, rig.out.String(), remedyLine+backupLine+backupFailed+checkAgainAsk+goOnWithout+"\n")
 	assert.True(t, sync.ran, "the run goes on without the check")
 	assert.Equal(t, pipeline.RunFinished, report.Result)
 	assert.Equal(t, []pipeline.FailedHook{
 		{Name: backupName, Place: runPlace, Reason: backupFailure, WentOn: true},
 	}, report.FailedHooks)
 	assert.Contains(t, rig.out.String(), "==> The hook backup (before the run) failed: exit status 1; the run went on.\n")
+}
+
+func TestAfterARemedyThatSucceededEnterChecksAgainWithoutIt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		key     rune
+		answer  string
+		remedy  int
+		answers []runnertest.Answer
+	}{
+		{"Enter, which checks again", ui.KeyEnter, checkAgain, 1, []runnertest.Answer{succeeding()}},
+		{"the remedy", 'y', runTheRemedy, 2, []runnertest.Answer{succeeding(), succeeding()}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t, 'y', tt.key, ui.KeyEnter)
+			rig.hooks = []pipeline.Hook{check(true)}
+			rig.runner.Script(append([]runnertest.Answer{failing(), succeeding(), failing()}, tt.answers...)...)
+
+			sync := rig.step(syncStep, time.Second, pipeline.Success())
+			report := rig.run(t.Context(), sync)
+
+			assert.Contains(t, rig.out.String(), remedyLine+backupLine+backupFailed+checkAgainAsk+tt.answer+"\n")
+			assert.Equal(t, tt.remedy, strings.Count(rig.out.String(), remedyLine))
+			assert.Equal(t, tt.remedy, strings.Count(strings.Join(rig.programs(), " "), redoBackup))
+			assert.True(t, sync.ran, "the check passes in the end")
+			assert.Equal(t, pipeline.RunFinished, report.Result)
+			assert.Empty(t, report.FailedHooks)
+		})
+	}
+}
+
+func TestACheckThatFailsAgainWhenCheckedAgainStillChecksAgainByDefault(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t, 'y', 'c', 'a')
+	rig.hooks = []pipeline.Hook{check(true)}
+	rig.runner.Script(failing(), succeeding(), failing(), failing())
+
+	report := rig.run(t.Context(), rig.step(syncStep, time.Second, pipeline.Success()))
+
+	assert.Contains(t, rig.out.String(), backupFailed+checkAgainAsk+checkAgain+"\n"+backupLine+backupFailed+
+		checkAgainAsk+abortTheRun+"\n", "the last remedy succeeded")
+	assert.Equal(t, append(ran(backupName), redoBackup, "run-backup", "run-backup"), rig.programs())
+	assert.Equal(t, pipeline.RunFailed, report.Result)
+}
+
+func TestAfterARemedyThatFailedEnterRunsItAgain(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t, 'y', 'a')
+	rig.hooks = []pipeline.Hook{check(true)}
+	rig.runner.Script(failing(), runnertest.Answer{Result: runner.Result{ExitCode: 2}}, failing())
+
+	report := rig.run(t.Context(), rig.step(syncStep, time.Second, pipeline.Success()))
+
+	assert.Contains(t, rig.out.String(), "==> the remedy of hook backup failed: exit status 2\n"+backupLine+
+		backupFailed+remedyAsk+abortTheRun+"\n")
+	assert.Equal(t, pipeline.RunFailed, report.Result)
+}
+
+func TestARemedyInterruptedStopsTheRun(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	rig := newRig(t, 'y')
+	rig.hooks = []pipeline.Hook{check(true), hook("notify", pipeline.After, pipeline.RunStep)}
+
+	interrupting := &interruptingRunner{cancel: cancel, pass: 1}
+	interrupting.Script(failing())
+
+	env := rig.env()
+	env.Runner = interrupting
+
+	report := pipeline.Run(ctx, env, []pipeline.Step{rig.step(syncStep, time.Second, pipeline.Success())})
+
+	assert.Len(t, interrupting.Commands(), 2, "the check, then its remedy; nothing after")
+	assert.Equal(t, 1, strings.Count(rig.out.String(), backupLine), "the check does not start again")
+	assert.Empty(t, report.FailedHooks, "an interrupted check has not failed")
+	assert.Equal(t, pipeline.RunStopped, report.Result)
 }
 
 func TestARemedyThatFailsChecksAgain(t *testing.T) {

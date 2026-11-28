@@ -413,11 +413,13 @@ func TestNoHookRunsOnceTheRunIsInterrupted(t *testing.T) {
 }
 
 // interruptingRunner ends the run's context while a command runs, as a
-// Ctrl-C during a hook would.
+// Ctrl-C during a hook would: the command after the first pass ones, which
+// it answers as its Fake does.
 type interruptingRunner struct {
 	runnertest.Fake
 
 	cancel context.CancelFunc
+	pass   int
 }
 
 // Run records cmd, ends the context and returns its error, as a runner
@@ -426,6 +428,10 @@ func (r *interruptingRunner) Run(ctx context.Context, cmd runner.Command) (runne
 	result, err := r.Fake.Run(ctx, cmd)
 	if err != nil {
 		return result, fmt.Errorf("interrupting: %w", err)
+	}
+
+	if len(r.Commands()) <= r.pass {
+		return result, nil
 	}
 
 	r.cancel()
