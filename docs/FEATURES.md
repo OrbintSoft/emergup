@@ -64,7 +64,7 @@ name the id they verify. Ids are never reused; a dropped feature is marked
 | Id | Feature | Status |
 | --- | --- | --- |
 | EXC-1 | Packages listed in the configuration are excluded from the `@world` update (e.g. kernel sources, `linux-headers`, `nvidia-drivers`). | done |
-| EXC-2 | Excluded packages that have an update available are listed at the end of the run, so nothing is held back silently. | done |
+| EXC-2 | Excluded packages that have an update available are listed at the end of the run, so nothing is held back silently. An excluded package that emerge's check fails for, such as one no longer in the tree or one whose every ebuild is masked, is named as not checked, the reason being in the log, and the other excluded packages are checked all the same. | done |
 
 ## Hooks and custom steps (HOOK)
 

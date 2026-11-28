@@ -111,20 +111,16 @@ func (u updateStep) heldBack(ctx context.Context, env pipeline.Env) []pipeline.N
 		return notes
 	}
 
-	command := u.heldBackCommand(atoms)
-
-	result, err := env.Runner.Run(ctx, runner.Command{
-		Args: command, Mode: runner.Capture, Root: false, Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",
-	})
-
-	switch {
-	case err != nil:
+	held, unchecked, err := u.checkExcluded(ctx, env, atoms)
+	if err != nil {
 		return append(notes, cannotCheck(err.Error()))
-	case result.ExitCode != 0:
-		return append(notes, cannotCheck(fmt.Sprintf("%s --pretend exited with status %d", command[0], result.ExitCode)))
 	}
 
-	held := heldBackPackages(runner.StripEscapes(string(result.Output)))
+	if len(unchecked) > 0 {
+		notes = append(notes, pipeline.Note{
+			Text: "excluded packages that emerge could not check for an update:", Rows: unchecked,
+		})
+	}
 
 	switch len(held) {
 	case 0:
@@ -134,6 +130,60 @@ func (u updateStep) heldBack(ctx context.Context, env pipeline.Env) []pipeline.N
 	}
 
 	return append(notes, pipeline.Note{Text: fmt.Sprintf("%d excluded packages have an update:", len(held)), Rows: held})
+}
+
+// checkExcluded asks emerge which of atoms have an update, all of them at
+// once, and each on its own when that fails, so that one emerge cannot
+// resolve, such as one no longer in the tree, does not hide the others. It
+// returns the packages with an update, the atoms emerge could not check,
+// and why it could check none, when it cannot start.
+func (u updateStep) checkExcluded(ctx context.Context, env pipeline.Env, atoms []string) ([]string, []string, error) {
+	held, checked, err := u.pretendUpdate(ctx, env, atoms)
+
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case checked:
+		return held, nil, nil
+	case len(atoms) == 1:
+		return nil, atoms, nil
+	}
+
+	var unchecked []string
+
+	// An atom that emerge cannot check on its own, however it fails, is
+	// one not checked: the others are.
+	for _, atom := range atoms {
+		updates, checked, _ := u.pretendUpdate(ctx, env, []string{atom})
+		if !checked {
+			unchecked = append(unchecked, atom)
+
+			continue
+		}
+
+		held = append(held, updates...)
+	}
+
+	return held, unchecked, nil
+}
+
+// pretendUpdate asks emerge which of atoms it would update, without
+// showing its output, and returns those packages and whether emerge
+// succeeded, or why it could not start.
+func (u updateStep) pretendUpdate(ctx context.Context, env pipeline.Env, atoms []string) ([]string, bool, error) {
+	result, err := env.Runner.Run(ctx, runner.Command{
+		Args: u.heldBackCommand(atoms), Mode: runner.Capture, Root: false,
+		Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",
+	})
+
+	switch {
+	case err != nil:
+		return nil, false, err //nolint:wrapcheck // The runner's error names the command.
+	case result.ExitCode != 0:
+		return nil, false, nil
+	}
+
+	return heldBackPackages(runner.StripEscapes(string(result.Output))), true, nil
 }
 
 // cannotCheck is the note of a check of the excluded packages that failed.

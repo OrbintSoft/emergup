@@ -28,6 +28,8 @@ const (
 	updateQuestion = "==> Update these packages? [Y/s/a/?] "
 	updateName     = "update"
 	kernelSources  = "sys-kernel/gentoo-sources"
+	kernelUpdate   = "sys-kernel/gentoo-sources-6.12.5"
+	oneHeldBack    = "1 excluded package has an update:"
 	nvidiaDrivers  = "x11-drivers/nvidia-drivers"
 	pretendNone    = "pretend_none.txt"
 )
@@ -342,7 +344,7 @@ func TestUpdateNamesTheExcludedPackagesWithAnUpdate(t *testing.T) {
 			assert.Equal(t, []pipeline.Note{
 				{Text: "excluded entries with a wildcard, not checked for an update:", Rows: []string{"*/*-firmware"}},
 				{Text: "2 excluded packages have an update:", Rows: []string{
-					"sys-kernel/gentoo-sources-6.12.5", "x11-drivers/nvidia-drivers-565.77",
+					kernelUpdate, "x11-drivers/nvidia-drivers-565.77",
 				}},
 			}, outcome.Notes, "a new slot and an update; not a new install, a downgrade or a rebuild")
 
@@ -357,13 +359,11 @@ func TestUpdateNamesOneHeldBackPackage(t *testing.T) {
 
 	run := newUpdateRun(t, "pretend_two.txt", ui.KeyEnter)
 	run.cfg.Exclude = config.Entries{kernelSources}
-	run.runner.Script(runnertest.Answer{}, runnertest.Answer{Result: runner.Result{ExitCode: 0, Output: []byte(
-		"[ebuild  NS    ] sys-kernel/gentoo-sources-6.12.5:6.12.5::gentoo [6.12.3:6.12.3::gentoo]\n",
-	)}})
+	run.runner.Script(runnertest.Answer{}, kernelInNewSlot())
 
 	outcome := run.step(t).Run(t.Context(), run.env())
 	assert.Equal(t, []pipeline.Note{
-		{Text: "1 excluded package has an update:", Rows: []string{"sys-kernel/gentoo-sources-6.12.5"}},
+		{Text: oneHeldBack, Rows: []string{kernelUpdate}},
 	}, outcome.Notes)
 }
 
@@ -388,16 +388,105 @@ func TestUpdateChecksNothingWhenItDidNotUpdate(t *testing.T) {
 	assert.Len(t, run.runner.Commands(), 1, "only the pretend")
 }
 
-func TestUpdateSaysWhenTheExcludedPackagesCannotBeChecked(t *testing.T) {
+// goneAtom is an excluded package that emerge cannot check, such as one
+// no longer in the tree.
+const goneAtom = "app-misc/gone"
+
+// notChecked is the note of the excluded packages that emerge could not
+// check.
+func notChecked(atoms ...string) pipeline.Note {
+	return pipeline.Note{Text: "excluded packages that emerge could not check for an update:", Rows: atoms}
+}
+
+// failedCheck is the answer of a check of excluded packages that emerge
+// fails.
+func failedCheck() runnertest.Answer {
+	return runnertest.Answer{Result: runner.Result{ExitCode: 1}}
+}
+
+// kernelInNewSlot is the answer of a check that finds the kernel sources
+// in a new slot.
+func kernelInNewSlot() runnertest.Answer {
+	return runnertest.Answer{Result: runner.Result{ExitCode: 0, Output: []byte(
+		"[ebuild  NS    ] sys-kernel/gentoo-sources-6.12.5:6.12.5::gentoo [6.12.3:6.12.3::gentoo]\n",
+	)}}
+}
+
+func TestUpdateSaysWhichExcludedPackageCannotBeChecked(t *testing.T) {
 	t.Parallel()
 
 	run := newUpdateRun(t, "pretend_two.txt", ui.KeyEnter)
 	run.cfg.Exclude = config.Entries{kernelSources}
-	run.runner.Script(runnertest.Answer{}, runnertest.Answer{Result: runner.Result{ExitCode: 1}})
+	run.runner.Script(runnertest.Answer{}, failedCheck())
 
 	outcome := run.step(t).Run(t.Context(), run.env())
 	assert.Equal(t, pipeline.Succeeded, outcome.Status, "the update succeeded all the same")
+	assert.Equal(t, []pipeline.Note{notChecked(kernelSources)}, outcome.Notes)
+	assert.Len(t, run.runner.Commands(), 3, "alone, it is not checked a second time")
+}
+
+func TestUpdateChecksEachExcludedPackageWhenTheCheckFails(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		answers []runnertest.Answer
+		notes   []pipeline.Note
+	}{
+		{
+			"one of them fails",
+			[]runnertest.Answer{kernelInNewSlot(), failedCheck(), failedCheck()},
+			[]pipeline.Note{
+				notChecked(goneAtom, nvidiaDrivers),
+				{Text: oneHeldBack, Rows: []string{kernelUpdate}},
+			},
+		},
+		{
+			"one of them cannot start",
+			[]runnertest.Answer{kernelInNewSlot(), {Err: errCannotStart}, {}},
+			[]pipeline.Note{
+				notChecked(goneAtom),
+				{Text: oneHeldBack, Rows: []string{kernelUpdate}},
+			},
+		},
+		{
+			"every one fails",
+			[]runnertest.Answer{failedCheck(), failedCheck(), failedCheck()},
+			[]pipeline.Note{notChecked(kernelSources, goneAtom, nvidiaDrivers)},
+		},
+		{"none fails alone", []runnertest.Answer{{}, {}, {}}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			run := newUpdateRun(t, "pretend_two.txt", ui.KeyEnter)
+			run.cfg.Exclude = config.Entries{kernelSources, goneAtom, nvidiaDrivers}
+			run.runner.Script(append([]runnertest.Answer{{}, failedCheck()}, tt.answers...)...)
+
+			outcome := run.step(t).Run(t.Context(), run.env())
+			assert.Equal(t, tt.notes, outcome.Notes)
+
+			commands := run.runner.Commands()
+			require.Len(t, commands, 6, "the pretend, the update, the check, then each package alone")
+			assert.Equal(t, []runner.Command{
+				checkHeldBack(kernelSources, goneAtom, nvidiaDrivers),
+				checkHeldBack(kernelSources), checkHeldBack(goneAtom), checkHeldBack(nvidiaDrivers),
+			}, commands[2:])
+		})
+	}
+}
+
+func TestUpdateSaysWhenEmergeCannotCheckTheExcludedPackages(t *testing.T) {
+	t.Parallel()
+
+	run := newUpdateRun(t, "pretend_two.txt", ui.KeyEnter)
+	run.cfg.Exclude = config.Entries{kernelSources, goneAtom}
+	run.runner.Script(runnertest.Answer{}, runnertest.Answer{Err: errCannotStart})
+
+	outcome := run.step(t).Run(t.Context(), run.env())
 	assert.Equal(t, []pipeline.Note{
-		{Text: "could not check the excluded packages for an update: emerge --pretend exited with status 1", Rows: nil},
+		{Text: "could not check the excluded packages for an update: " + errCannotStart.Error(), Rows: nil},
 	}, outcome.Notes)
+	assert.Len(t, run.runner.Commands(), 3, "nothing is checked alone")
 }
