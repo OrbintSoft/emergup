@@ -265,8 +265,8 @@ func TestNewsExplainsTheUnreadItemsWithAI(t *testing.T) {
 	out := run.out.String()
 	assert.True(t, strings.HasPrefix(out, "    2026-09-01  Foo si sposta\n    2026-10-02  [guru] Bar changes\n"+
 		newsAIQuestion+"explain the news items\n==> To send to ask-ai:\n"), out)
-	assert.True(t, strings.HasSuffix(out, "==> The answer of ask-ai:\n"+newsAIQuestion+"read them\n"+wentOn),
-		"the same question again: %s", out)
+	assert.True(t, strings.HasSuffix(out, "==> The answer of ask-ai:\n"+newsAIQuestion+"read them\n"+
+		goOnAIQuestion+"go on with the run\n"), "the same question again: %s", out)
 
 	assert.Equal(t, []string{ai.ExplainNews(
 		ai.Part{Title: "The news item 2026-09-01-foo", Text: string(newsFile("Foo si sposta", "2026-09-01").Data)},
@@ -274,6 +274,60 @@ func TestNewsExplainsTheUnreadItemsWithAI(t *testing.T) {
 		aProfile(),
 	).Text()}, run.ai.Inputs(), "each item in the language of the user, then the profile")
 	assert.Equal(t, []runner.Command{listRepositories, readNewsAsRoot()}, run.runner.Commands())
+}
+
+// The question after reading the news when the AI can propose commands,
+// and the proposal of the AI of the tests.
+const (
+	goOnAIQuestion = "==> Go on with the run? [Y/a/e/d/?] "
+	proposeAction  = "propose the commands the news items ask for"
+	migrate        = "/usr/local/bin/foo-migrate"
+	aProposal      = `{"commands": [{"command": ["` + migrate + `", "--all"], "root": true, "why": "Foo moves."}],` +
+		` "notes": "Check /etc/foo.conf after the update."}`
+)
+
+func TestNewsProposesTheCommandsTheItemsAskForOnceRead(t *testing.T) {
+	t.Parallel()
+
+	run := newNewsRun(t, ui.KeyEnter, 'd', 'y', 'r', ui.KeyEnter)
+	run.withAI = true
+	run.ai.Script(runnertest.Answer{Result: runner.Result{Output: []byte(aProposal)}})
+
+	outcome := run.step(t).Run(t.Context(), run.pipelineEnv())
+	assert.Equal(t, pipeline.Success(), outcome)
+
+	out := run.out.String()
+	assert.Contains(t, out, newsAIQuestion+"read them\n"+goOnAIQuestion+proposeAction+"\n==> To send to ask-ai:\n")
+	assert.True(t, strings.HasSuffix(out, "==> The commands of ask-ai:\n"+
+		"    1. as root: "+migrate+" --all\n"+
+		"       Foo moves.\n"+
+		"==> The notes of ask-ai:\n"+
+		"    Check /etc/foo.conf after the update.\n"+
+		"==> Command 1 of 1, as root: "+migrate+" --all\n"+
+		"==> Run it? [r/s/a/?] run it\n"+
+		goOnAIQuestion+"go on with the run\n"), "the same question after the commands: %s", out)
+
+	assert.Equal(t, []string{ai.ProposeNews(
+		ai.Part{Title: "The news item 2026-09-01-foo", Text: string(newsFile("Foo moves", "2026-09-01").Data)},
+		ai.Part{Title: "The news item 2026-10-02-bar of guru", Text: string(newsFile("Bar changes", "2026-10-02").Data)},
+		aProfile(),
+	).Text()}, run.ai.Inputs(), "the items just read, then the profile")
+	assert.Equal(t, []runner.Command{
+		listRepositories, readNewsAsRoot(),
+		{Args: []string{migrate, "--all"}, Mode: runner.Stream, Root: true},
+	}, run.runner.Commands(), "the command confirmed runs as the step's commands do, elevated")
+}
+
+func TestNewsStopsTheRunAtAProposedCommand(t *testing.T) {
+	t.Parallel()
+
+	run := newNewsRun(t, ui.KeyEnter, 'd', 'y', ui.KeyInterrupt)
+	run.withAI = true
+	run.ai.Script(runnertest.Answer{Result: runner.Result{Output: []byte(aProposal)}})
+
+	outcome := run.step(t).Run(t.Context(), run.pipelineEnv())
+	assert.Equal(t, pipeline.Abort(abortedRun), outcome)
+	assert.Equal(t, []runner.Command{listRepositories, readNewsAsRoot()}, run.runner.Commands(), "nothing else ran")
 }
 
 func TestNewsOffersNoAIWithoutAnItemToSend(t *testing.T) {

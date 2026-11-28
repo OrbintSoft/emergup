@@ -201,12 +201,12 @@ func TestTheNewsHaveAIActionsOnlyWithATextToSend(t *testing.T) {
 		{repository: mainRepository, name: fooName, text: fooText},
 	}
 
-	helps := newsHelps(assistant, items)
+	helps := newsHelps(assistant, items, nil)
 	require.Len(t, helps, 1)
 	assert.Equal(t, ui.Action{Key: 'e', Name: "explain the news items"}, helps[0].Action)
 
-	assert.Empty(t, newsHelps(assistant, items[:1]), "no text to send")
-	assert.Empty(t, newsHelps(nil, items), "no AI")
+	assert.Empty(t, newsHelps(assistant, items[:1], &runnertest.Fake{}), "no text to send")
+	assert.Empty(t, newsHelps(nil, items, &runnertest.Fake{}), "no AI")
 }
 
 func TestUnreadNewsFailsWhenAListCannotBeRead(t *testing.T) {

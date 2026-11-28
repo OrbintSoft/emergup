@@ -124,7 +124,7 @@ func (e *Exec) Run(ctx context.Context, cmd Command) (Result, error) {
 	}
 
 	log := newLogWriter(e.Log)
-	log.printf("==> %s %s\n", e.now().Format(time.RFC3339), commandLine(cmd.Args))
+	log.printf("==> %s %s\n", e.now().Format(time.RFC3339), CommandLine(cmd.Args))
 
 	//nolint:gosec // running the commands the configuration names is what emergup is for
 	child := exec.CommandContext(ctx, cmd.Args[0], cmd.Args[1:]...)

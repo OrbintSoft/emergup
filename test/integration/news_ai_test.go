@@ -46,7 +46,7 @@ func TestAI3_TheNewsOfARunAreExplained(t *testing.T) {
 		"\n    The news item "+newsItem+" of emergup-test ",
 		"\n    The system (emerge --version) ",
 		sendPrompt+"send them\n==> The answer of emergup-test-ai:\n"+aiAnswer,
-		aiReadQuestion+"read them\n", newsTitle, goOnQuestion+"go on with the run\n")
+		aiReadQuestion+"read them\n", newsTitle, aiGoOnQuestion+"go on with the run\n")
 
 	request := ctr.requestSent()
 	assert.True(t, strings.HasPrefix(request, "user=tester\n"), "the AI runs as the invoking user: %q",
@@ -93,4 +93,107 @@ func TestAI3_TheNewsCommandExplainsThemWithClaudeCode(t *testing.T) {
 	request := ctr.readAsTester(claudeRequests + calls[0].session)
 	assertInOrder(t, request, newsInstructionLine, newsItemPart, newsItemBody)
 	assert.Equal(t, newsItem, ctr.newsList("unread"), "left unread")
+}
+
+// Where the proposals of the tests go in the container, the files their
+// commands make, and the questions and lines about them.
+const (
+	proposals          = "/usr/local/share/emergup-test"
+	rootAction         = "/var/tmp/emergup-test-news-root"
+	userAction         = "/tmp/emergup-test-news-user"
+	claudeAction       = "/tmp/emergup-test-claude-action"
+	proposingLine      = "Answer with one JSON object and nothing else"
+	aiGoOnQuestion     = "==> Go on with the run? [Y/a/e/d/?] "
+	claudeGoOnQuestion = "==> Go on with the run? [Y/a/e/c/d/?] "
+	proposeCommands    = "propose the commands the news items ask for\n"
+	runItPrompt        = "==> Run it? [r/s/a/?] "
+)
+
+// withProposal installs source, a file of testdata, as name among the
+// proposals, which the AI of the tests or its Claude Code answers a
+// request for commands with.
+func withProposal(ctr *container, source, name string) {
+	ctr.t.Helper()
+
+	ctr.root("mkdir", "-p", proposals)
+	ctr.install(source, proposals+"/"+name)
+}
+
+// AI-7, AI-6, PRIV-6: once the news are read, d asks the AI for the
+// commands they need; emergup shows the list and the notes, then asks
+// about each command with no usual answer: Enter runs nothing; the one the
+// AI says needs root runs elevated, the other as the invoking user; then
+// the question comes back, and the run goes on.
+func TestAI7_TheCommandsTheNewsAskForRunOnlyOnceConfirmed(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	withNews(ctr)
+	withTheAI(ctr)
+	withProposal(ctr, "testdata/ai-script/proposal.json", "proposal.json")
+
+	// Read them, ask for the commands, send the request, Enter at the first
+	// command, run both, go on with the run.
+	got := ctr.emergupRun(strings.Join([]string{"r", "d", "y", "", "r", "r", "y"}, "\n") + "\n")
+	assertInOrder(t, got,
+		aiReadQuestion+"read them\n",
+		aiGoOnQuestion+proposeCommands+"==> To send to emergup-test-ai:\n    emergup's instructions ",
+		sendPrompt+"send them\n==> Waiting for the commands of emergup-test-ai.\n"+
+			"==> The commands of emergup-test-ai:\n"+
+			"    1. as root: touch "+rootAction+"\n"+
+			"       Marks, as root, that the news item of the test repository was acted on.\n"+
+			"    2. touch "+userAction+"\n"+
+			"       Marks, as the invoking user, that the news item was acted on.\n"+
+			"==> The notes of emergup-test-ai:\n"+
+			"    Nothing to do after the update: the news item of the test repository asks for nothing.\n"+
+			"==> Command 1 of 2, as root: touch "+rootAction+"\n"+
+			runItPrompt+"\n==> Not an answer: press one of the keys in brackets, or ? for the list.\n"+
+			runItPrompt+"run it\n"+
+			"==> Command 2 of 2: touch "+userAction+"\n"+
+			runItPrompt+"run it\n"+
+			aiGoOnQuestion+"go on with the run\n",
+		"==> news succeeded in ")
+
+	request := ctr.requestSent()
+	assertInOrder(t, request, "user=tester\n", proposingLine, newsItemPart, newsItemBody,
+		"\n## The system (emerge --version)\n\nPortage 3.")
+
+	assert.Equal(t, root, ctr.owner(rootAction), "run elevated, as the AI says it needs root")
+	assert.Equal(t, tester, ctr.owner(userAction), "run as the invoking user")
+	assert.Regexp(t, ranCommand("sudo touch "+rootAction), ctr.runLog(tester, got), "the commands are in the log")
+}
+
+// AI-7, AI-9: with Claude Code, d goes on with the session of the
+// explanation at the same question; the pieces of its answer are not
+// shown, its proposal is; a command skipped does not run.
+func TestAI7_ClaudeCodeProposesInTheSessionOfTheQuestion(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	withNews(ctr)
+	withClaudeCode(ctr)
+	withProposal(ctr, "testdata/claude-script/proposal.jsonl", "claude-proposal.jsonl")
+
+	got := ctr.emergupRun("r\ne\ny\nd\ny\ns\ny\n")
+	assertInOrder(t, got,
+		claudeGoOnQuestion+"explain the news items\n",
+		claudeGoOnQuestion+proposeCommands,
+		"==> Waiting for the commands of claude.\n==> The commands of claude:\n"+
+			"    1. touch "+claudeAction+"\n"+
+			"       Marks that the command Claude Code proposed ran.\n"+
+			"==> Command 1 of 1: touch "+claudeAction+"\n"+
+			runItPrompt+"skip it\n"+
+			claudeGoOnQuestion+"go on with the run\n")
+	assert.NotContains(t, got, "A piece of the proposal", "the answer is read, not shown")
+	assert.NotContains(t, got, "The notes of claude", "no notes")
+	assert.False(t, ctr.exists(claudeAction), "skipped")
+
+	calls := ctr.claudeCallsOf()
+	require.Len(t, calls, 2, "the explanation, then the request for commands")
+	assert.Equal(t, "--session-id", calls[0].option)
+	assert.Equal(t, "--resume", calls[1].option)
+	assert.Equal(t, calls[0].session, calls[1].session, "one conversation for the question")
+
+	request := ctr.readAsTester(claudeRequests + calls[1].session)
+	assertInOrder(t, request, proposingLine, newsItemPart)
 }

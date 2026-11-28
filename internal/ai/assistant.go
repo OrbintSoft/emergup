@@ -32,11 +32,12 @@ type Help struct {
 }
 
 // Helps returns the AI actions of one question about subject, such as "the
-// failure", whose request gives what to send: e explains it and, when the
-// backend chats, c chats about it. They share a new conversation, so that
-// a chat goes on from an explanation. The request is gathered only when an
-// action sends it. A nil assistant has no AI action.
-func (a *Assistant) Helps(subject string, request func(ctx context.Context) Request) []Help {
+// failure", whose request gives what to send: e explains it, c chats about
+// it when the backend chats, and d asks for commands to run as proposing
+// says, nil for none. They share a new conversation, so that a chat goes
+// on from an explanation. A request is gathered only when an action sends
+// it. A nil assistant has no AI action.
+func (a *Assistant) Helps(subject string, request func(ctx context.Context) Request, proposing *Proposing) []Help {
 	if a == nil {
 		return nil
 	}
@@ -50,12 +51,25 @@ func (a *Assistant) Helps(subject string, request func(ctx context.Context) Requ
 		},
 	}
 
-	chatter, chats := a.Backend.(Chatter)
-	if !chats {
-		return []Help{explain}
+	helps := []Help{explain}
+
+	if chatter, chats := a.Backend.(Chatter); chats {
+		helps = append(helps, a.chat(subject, request, chatter, conversation))
 	}
 
-	chat := Help{
+	if proposing != nil {
+		helps = append(helps, a.propose(proposing, conversation))
+	}
+
+	return helps
+}
+
+// chat returns the c action of a question about subject, whose request
+// gives what to send, in conversation.
+func (a *Assistant) chat(subject string, request func(ctx context.Context) Request, chatter Chatter,
+	conversation *Conversation,
+) Help {
+	return Help{
 		Action: ui.Action{Key: 'c', Name: "chat about " + subject},
 		Do: func(ctx context.Context) error {
 			// A chat that goes on from the conversation sends nothing: no
@@ -68,8 +82,6 @@ func (a *Assistant) Helps(subject string, request func(ctx context.Context) Requ
 			return Chat(ctx, a.Menu, chatter, conversation, sent, a.Extras)
 		},
 	}
-
-	return []Help{explain, chat}
 }
 
 // complete returns request ended with the profile of the system, or

@@ -9,8 +9,9 @@
 # /tmp/emergup-test-claude a line with the user it runs as, its working
 # directory and its arguments. With -p it saves the request it reads on
 # its standard input to /tmp/emergup-test-claude-request-<session> and
-# answers with the events of Claude Code's stream-json output; otherwise it
-# is a chat that writes one line and ends.
+# answers with the events of Claude Code's stream-json output, those of the
+# proposal of the tests for a request for commands when a test has
+# installed it; otherwise it is a chat that writes one line and ends.
 
 set -euo pipefail
 
@@ -49,7 +50,15 @@ if ! "$print"; then
 	exit 0
 fi
 
-cat >"/tmp/emergup-test-claude-request-$session"
+request="/tmp/emergup-test-claude-request-$session"
+cat >"$request"
+
+proposal=/usr/local/share/emergup-test/claude-proposal.jsonl
+
+if [[ -e "$proposal" ]] && grep -q '^Answer with one JSON object and nothing else' "$request"; then
+	sed "s/@SESSION@/$session/g" "$proposal"
+	exit 0
+fi
 
 event() {
 	printf '%s\n' "$1"

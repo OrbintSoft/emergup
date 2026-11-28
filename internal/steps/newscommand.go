@@ -63,7 +63,7 @@ func News(ctx context.Context, env pipeline.Env, options NewsOptions) pipeline.O
 		return pipeline.Fail(err.Error())
 	}
 
-	if outcome, goOn := askToReadNews(ctx, env, newsHelps(options.Assistant(), items)); !goOn {
+	if outcome, goOn := askToReadNews(ctx, env, newsHelps(options.Assistant(), items, nil)); !goOn {
 		return outcome
 	}
 

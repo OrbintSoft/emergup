@@ -66,12 +66,12 @@ func TestAnAssistantOffersToChatWhenItsBackendChats(t *testing.T) {
 	claudeCode, _ := claude(&fake)
 
 	assert.Equal(t, []ui.Action{{Key: 'e', Name: explainIt}},
-		actionsOf(assistant(ai.Command{Runner: &fake, Args: []string{askAI}}, menu).Helps(subject, summary(&gathered))))
+		actionsOf(assistant(ai.Command{Runner: &fake, Args: []string{askAI}}, menu).Helps(subject, summary(&gathered), nil)))
 	assert.Equal(t, []ui.Action{{Key: 'e', Name: explainIt}, {Key: 'c', Name: chatIt}},
-		actionsOf(assistant(claudeCode, menu).Helps(subject, summary(&gathered))))
+		actionsOf(assistant(claudeCode, menu).Helps(subject, summary(&gathered), nil)))
 
 	var none *ai.Assistant
-	assert.Empty(t, none.Helps(subject, summary(&gathered)), "without an assistant, no AI action")
+	assert.Empty(t, none.Helps(subject, summary(&gathered), nil), "without an assistant, no AI action")
 
 	assert.Zero(t, gathered, "nothing is gathered before it is sent")
 	assert.Empty(t, fake.Commands())
@@ -87,7 +87,7 @@ func TestAnExplanationSendsTheMaterialThenTheProfile(t *testing.T) {
 
 	menu, out := screen('y')
 
-	helps := assistant(ai.Command{Runner: &fake, Args: []string{askAI}}, menu).Helps(subject, summary(&gathered))
+	helps := assistant(ai.Command{Runner: &fake, Args: []string{askAI}}, menu).Helps(subject, summary(&gathered), nil)
 	require.NoError(t, helps[0].Do(t.Context()))
 
 	assert.Equal(t, []string{failure().Text()}, fake.Inputs())
@@ -108,7 +108,7 @@ func TestARequestGoesWithoutTheProfileWhenItCannotBeHad(t *testing.T) {
 	helper := assistant(ai.Command{Runner: &fake, Args: []string{askAI}}, menu)
 	helper.Profile = func(context.Context) (ai.Part, error) { return ai.Part{}, errBroken }
 
-	require.NoError(t, helper.Helps(subject, summary(&gathered))[0].Do(t.Context()))
+	require.NoError(t, helper.Helps(subject, summary(&gathered), nil)[0].Do(t.Context()))
 
 	assert.Equal(t, []string{ai.ExplainFailure(failure().Parts[0]).Text()}, fake.Inputs())
 	assert.Contains(t, out.String(), "==> the profile of the system is not sent: exec format error\n"+
@@ -145,10 +145,10 @@ func TestTheAIActionsOfAQuestionShareItsConversation(t *testing.T) {
 	backend, _ := claude(&fake)
 	helper := assistant(backend, menu)
 
-	first := helper.Helps(subject, summary(&gathered))
+	first := helper.Helps(subject, summary(&gathered), nil)
 	require.NoError(t, first[0].Do(t.Context()))
 	require.NoError(t, first[1].Do(t.Context()))
-	require.NoError(t, helper.Helps(subject, summary(&gathered))[0].Do(t.Context()))
+	require.NoError(t, helper.Helps(subject, summary(&gathered), nil)[0].Do(t.Context()))
 
 	commands := fake.Commands()
 	require.Len(t, commands, 3)

@@ -32,17 +32,30 @@ func (c Command) Name() string {
 // Explain implements Backend: the program's output is shown and logged as
 // it comes.
 func (c Command) Explain(ctx context.Context, _ *Conversation, request Request) error {
+	_, err := c.send(ctx, request, runner.Stream)
+
+	return err
+}
+
+// Answer implements Backend: the program's output, read, not shown.
+func (c Command) Answer(ctx context.Context, _ *Conversation, request Request) (string, error) {
+	return c.send(ctx, request, runner.Capture)
+}
+
+// send runs the program in mode, request on its standard input, and returns
+// its output when mode captures it.
+func (c Command) send(ctx context.Context, request Request, mode runner.Mode) (string, error) {
 	result, err := c.Runner.Run(ctx, runner.Command{
-		Args: c.Args, Mode: runner.Stream, Root: false, Env: nil, Watch: nil, Into: nil,
+		Args: c.Args, Mode: mode, Root: false, Env: nil, Watch: nil, Into: nil,
 		Stdin: strings.NewReader(request.Text()), Dir: "",
 	})
 
 	switch {
 	case err != nil:
-		return fmt.Errorf("%w from %s: %w", errNoAnswer, c.Name(), err)
+		return "", fmt.Errorf("%w from %s: %w", errNoAnswer, c.Name(), err)
 	case result.ExitCode != 0:
-		return fmt.Errorf("%w from %s: it exited with status %d", errNoAnswer, c.Name(), result.ExitCode)
+		return "", fmt.Errorf("%w from %s: it exited with status %d", errNoAnswer, c.Name(), result.ExitCode)
 	}
 
-	return nil
+	return string(result.Output), nil
 }

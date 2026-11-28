@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"slices"
 	"strings"
@@ -43,42 +44,18 @@ func (c ClaudeCode) Name() string {
 // conversation, started by the first one. Claude Code writes events, from
 // which each piece of the answer is shown as it arrives.
 func (c ClaudeCode) Explain(ctx context.Context, conversation *Conversation, request Request) error {
-	session := []string{"--session-id", conversation.ID}
-	if conversation.Started {
-		session = []string{"--resume", conversation.ID}
-	}
+	_, err := c.send(ctx, conversation, request, c.Printer)
 
-	args := slices.Concat(c.Args, []string{
-		"-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--tools", "",
-	}, session)
+	return err
+}
 
-	answer := &streamDecoder{
-		printer: c.Printer, partial: nil, shown: false, last: 0, inSession: false, ended: false, failure: "",
-	}
+// Answer implements Backend: the request of Explain, whose answer is the
+// text of the result event, the pieces of text shown to nobody.
+func (c ClaudeCode) Answer(ctx context.Context, conversation *Conversation, request Request) (string, error) {
+	quiet := c.Printer
+	quiet.Out, quiet.Log = io.Discard, nil
 
-	result, err := c.Runner.Run(ctx, runner.Command{
-		Args: args, Mode: runner.Save, Root: false, Env: nil, Watch: nil, Into: answer,
-		Stdin: strings.NewReader(request.Text()), Dir: c.Dir,
-	})
-
-	answer.finish()
-
-	if answer.inSession {
-		conversation.Started = true
-	}
-
-	switch {
-	case err != nil:
-		return fmt.Errorf("%w from %s: %w", errNoAnswer, c.Name(), err)
-	case answer.failure != "":
-		return fmt.Errorf("%w from %s: %s", errNoAnswer, c.Name(), answer.failure)
-	case result.ExitCode != 0:
-		return fmt.Errorf("%w from %s: it exited with status %d", errNoAnswer, c.Name(), result.ExitCode)
-	case !answer.ended:
-		return fmt.Errorf("%w from %s: %w", errNoAnswer, c.Name(), errNoResult)
-	}
-
-	return nil
+	return c.send(ctx, conversation, request, quiet)
 }
 
 // Chat implements Chatter: Claude Code on the terminal, going on with the
@@ -99,6 +76,49 @@ func (c ClaudeCode) Chat(ctx context.Context, conversation *Conversation) error 
 	return nil
 }
 
+// send sends request in the session of conversation, showing each piece of
+// text of the answer with printer, and returns the text of the result.
+func (c ClaudeCode) send(ctx context.Context, conversation *Conversation, request Request, printer ui.Printer,
+) (string, error) {
+	session := []string{"--session-id", conversation.ID}
+	if conversation.Started {
+		session = []string{"--resume", conversation.ID}
+	}
+
+	args := slices.Concat(c.Args, []string{
+		"-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--tools", "",
+	}, session)
+
+	answer := &streamDecoder{
+		printer: printer, partial: nil, shown: false, last: 0, inSession: false, ended: false, failure: "",
+		result: "",
+	}
+
+	result, err := c.Runner.Run(ctx, runner.Command{
+		Args: args, Mode: runner.Save, Root: false, Env: nil, Watch: nil, Into: answer,
+		Stdin: strings.NewReader(request.Text()), Dir: c.Dir,
+	})
+
+	answer.finish()
+
+	if answer.inSession {
+		conversation.Started = true
+	}
+
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("%w from %s: %w", errNoAnswer, c.Name(), err)
+	case answer.failure != "":
+		return "", fmt.Errorf("%w from %s: %s", errNoAnswer, c.Name(), answer.failure)
+	case result.ExitCode != 0:
+		return "", fmt.Errorf("%w from %s: it exited with status %d", errNoAnswer, c.Name(), result.ExitCode)
+	case !answer.ended:
+		return "", fmt.Errorf("%w from %s: %w", errNoAnswer, c.Name(), errNoResult)
+	}
+
+	return answer.result, nil
+}
+
 // streamDecoder reads the events Claude Code writes, one JSON object on
 // each line, and shows the pieces of text of the answer as they arrive.
 type streamDecoder struct {
@@ -112,9 +132,10 @@ type streamDecoder struct {
 	// started it.
 	inSession bool
 	// ended is whether the last event, the result, came; failure is what
-	// it says went wrong, if anything.
+	// it says went wrong, if anything, and result its text.
 	ended   bool
 	failure string
+	result  string
 }
 
 // event is what an event of Claude Code holds that the decoder reads.
@@ -179,7 +200,7 @@ func (d *streamDecoder) read(line []byte) {
 			d.shown, d.last = true, got.Event.Delta.Text[len(got.Event.Delta.Text)-1]
 		}
 	case "result":
-		d.ended = true
+		d.ended, d.result = true, got.Result
 
 		if got.IsError {
 			d.failure = cmpOr(got.Result, got.Subtype)
