@@ -230,7 +230,7 @@ func (s Store) Prune(keep int, current string) error {
 // Lock implements lock.Locker: the lock is the file run.lock in the state
 // directory, so it keeps apart the runs of one user.
 func (s Store) Lock(_ context.Context) (func() error, error) {
-	state, err := s.stateDir()
+	state, err := s.StateDir()
 	if err != nil {
 		return nil, err
 	}
@@ -238,24 +238,14 @@ func (s Store) Lock(_ context.Context) (func() error, error) {
 	return lock.Acquire(filepath.Join(state, lockName)) //nolint:wrapcheck // Its errors say what failed.
 }
 
-// runs returns the directory that holds the run directories.
-func (s Store) runs() (string, error) {
-	state, err := s.stateDir()
-	if err != nil {
-		return "", err
-	}
-
-	return filepath.Join(state, "runs"), nil
-}
-
-// stateDir returns the state directory, made when it is missing, once it is
+// StateDir returns the state directory, made when it is missing, once it is
 // known that no other user can change it or a directory above it, as
 // OpenSSH's StrictModes asks of ~/.ssh: then nobody else can replace what
 // emergup reads and writes there, at any moment, and nothing needs to be
 // checked again before it is used. Both the path and the one its symlinks
 // lead to are checked, up to the home directory when they are in it and up
 // to / otherwise.
-func (s Store) stateDir() (string, error) {
+func (s Store) StateDir() (string, error) {
 	state, err := StateDir(s.Getenv)
 	if err != nil {
 		return "", err
@@ -289,6 +279,16 @@ func (s Store) stateDir() (string, error) {
 	}
 
 	return state, nil
+}
+
+// runs returns the directory that holds the run directories.
+func (s Store) runs() (string, error) {
+	state, err := s.StateDir()
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(state, "runs"), nil
 }
 
 // checkPath checks dir and each directory above it, up to stop when dir is

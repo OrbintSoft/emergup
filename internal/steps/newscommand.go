@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
@@ -22,6 +23,9 @@ type NewsOptions struct {
 	Config config.Step
 	// All lists every item, those read too, and asks nothing.
 	All bool
+	// Assistant returns the assistant of the AI actions of the question,
+	// nil for none. News asks for it only when it asks the question.
+	Assistant func() *ai.Assistant
 	// Elevated returns the runner of the commands run as root, or why
 	// there is none. News asks for it only when reading the items needs
 	// root, before its question.
@@ -29,9 +33,9 @@ type NewsOptions struct {
 }
 
 // News is `emergup news`: it lists the unread news items and asks whether
-// to read them, which it does as the news step of a run does; there is no
-// run to go on with afterwards. With All it lists every item and asks
-// nothing.
+// to read them, with the AI actions about them, which it does as the news
+// step of a run does; there is no run to go on with afterwards. With All
+// it lists every item and asks nothing.
 func News(ctx context.Context, env pipeline.Env, options NewsOptions) pipeline.Outcome {
 	items, err := listNews(ctx, env, options.All)
 	if err != nil {
@@ -59,7 +63,7 @@ func News(ctx context.Context, env pipeline.Env, options NewsOptions) pipeline.O
 		return pipeline.Fail(err.Error())
 	}
 
-	if outcome, goOn := askToReadNews(ctx, env); !goOn {
+	if outcome, goOn := askToReadNews(ctx, env, newsHelps(options.Assistant(), items)); !goOn {
 		return outcome
 	}
 
@@ -84,14 +88,15 @@ func newsReader(env pipeline.Env, root bool, elevated func() (runner.Runner, err
 	return env, nil
 }
 
-// askToReadNews asks whether to read the items and reports whether to; when
-// not, it returns how `emergup news` ends: the items left unread, or the
-// command stopped by Ctrl-C or the end of the input.
-func askToReadNews(ctx context.Context, env pipeline.Env) (pipeline.Outcome, bool) {
+// askToReadNews asks whether to read the items, with the AI actions of
+// helps, and reports whether to; when not, it returns how `emergup news`
+// ends: the items left unread, or the command stopped by Ctrl-C or the end
+// of the input. After an AI action the question is asked again.
+func askToReadNews(ctx context.Context, env pipeline.Env, helps []ai.Help) (pipeline.Outcome, bool) {
 	read := ui.Action{Key: 'r', Name: "read them"}
 	quit := ui.Action{Key: 'q', Name: "quit, leaving them unread"}
 
-	action, err := env.Menu.Ask(ctx, "Read them?", read, quit)
+	action, err := ai.Offer(ctx, env.Printer, env.Menu.Ask, "Read them?", []ui.Action{read, quit}, helps)
 
 	switch {
 	case errors.Is(err, ui.ErrAborted):

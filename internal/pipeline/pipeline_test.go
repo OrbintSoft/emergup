@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner/runnertest"
@@ -131,9 +132,9 @@ type testRig struct {
 	// observer is told how the steps go, when it is set.
 	observer pipeline.StepObserver
 	// explain explains a failed step, and chat chats about it, when they
-	// are set.
-	explain func(ctx context.Context, step pipeline.Step, report pipeline.StepReport) error
-	chat    func(ctx context.Context, step pipeline.Step, report pipeline.StepReport) error
+	// are set: they are the AI actions of the question after it.
+	explain func(step pipeline.Step, report pipeline.StepReport) error
+	chat    func(step pipeline.Step, report pipeline.StepReport) error
 }
 
 func newRig(t *testing.T, keys ...rune) *testRig {
@@ -153,7 +154,7 @@ func (rig *testRig) step(name string, took time.Duration, outcome pipeline.Outco
 func (rig *testRig) env() pipeline.Env {
 	printer := ui.Printer{Out: &rig.out, Colors: config.Default().Colors, Color: rig.color}
 
-	return pipeline.Env{
+	env := pipeline.Env{
 		Runner:   &rig.runner,
 		Printer:  printer,
 		Menu:     ui.Menu{Printer: printer, Keyboard: &rig.keys, Yes: rig.yes},
@@ -161,10 +162,36 @@ func (rig *testRig) env() pipeline.Env {
 		Hooks:    rig.hooks,
 		HookEnv:  rig.hookEnv,
 		Observer: rig.observer,
-
-		ExplainFailure:   rig.explain,
-		ChatAboutFailure: rig.chat,
 	}
+
+	if rig.explain != nil || rig.chat != nil {
+		env.FailureHelps = rig.failureHelps
+	}
+
+	return env
+}
+
+// failureHelps returns the AI actions of the question after step failed,
+// as report says: e explains it and c chats about it, those the rig has.
+func (rig *testRig) failureHelps(step pipeline.Step, report pipeline.StepReport) []ai.Help {
+	var helps []ai.Help
+
+	for _, help := range []struct {
+		action ui.Action
+		do     func(step pipeline.Step, report pipeline.StepReport) error
+	}{
+		{ui.Action{Key: 'e', Name: "explain the failure"}, rig.explain},
+		{ui.Action{Key: 'c', Name: "chat about the failure"}, rig.chat},
+	} {
+		if help.do != nil {
+			helps = append(helps, ai.Help{
+				Action: help.action,
+				Do:     func(context.Context) error { return help.do(step, report) },
+			})
+		}
+	}
+
+	return helps
 }
 
 func (rig *testRig) run(ctx context.Context, steps ...pipeline.Step) pipeline.Report {

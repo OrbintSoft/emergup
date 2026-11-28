@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/ui"
 )
@@ -15,15 +16,16 @@ import (
 const abortedRun = "you aborted the run"
 
 // confirm asks a step's own question, with goOn as the usual action, skip
-// and abort the run, and reports whether to go on; when not, it returns the
-// step's outcome: skipped saying skipped, or stopped. Ctrl-C and the end of
-// the input stop the run, as the abort does.
+// and abort the run, then the AI actions of helps, and reports whether to
+// go on; when not, it returns the step's outcome: skipped saying skipped,
+// or stopped. After an AI action the question is asked again. Ctrl-C and
+// the end of the input stop the run, as the abort does.
 func confirm(ctx context.Context, env pipeline.Env, question string, goOn, skip ui.Action,
-	skipped string,
+	skipped string, helps []ai.Help,
 ) (pipeline.Outcome, bool) {
 	abort := ui.Action{Key: 'a', Name: "abort the run"}
 
-	action, err := env.Menu.Ask(ctx, question, goOn, skip, abort)
+	action, err := ai.Offer(ctx, env.Printer, env.Menu.Ask, question, []ui.Action{goOn, skip, abort}, helps)
 
 	switch {
 	case errors.Is(err, ui.ErrAborted), err == nil && action == abort:

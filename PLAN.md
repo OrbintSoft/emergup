@@ -959,7 +959,29 @@ check before the run (6.2, 6.4).
         `auth status`, logged out when a marker file exists. AI-11 is
         done.
 - [ ] **9.4** The news: explain them, and take the actions they ask for
-      (AI-3, AI-7).
+      (AI-3, AI-7), in two items.
+- [x] **9.4a** Explain the news (AI-3): `e`, and `c` with Claude Code, at
+      the questions about unread news, in a run and in `emergup news`; the
+      text of the unread items as the material, the installed packages
+      when the user adds them. FEATURES first.
+      - Built: `ai.Assistant`, which gives the AI actions of one question
+        (`e`, and `c` when the backend chats) in a conversation of its own,
+        gathering the request only when it is sent and ending it with the
+        profile, and `ai.Offer`, the question that offers them and comes
+        back after one; the question after a failed step gets them through
+        `pipeline.Env.FailureHelps`, the steps through `steps.Options` and
+        `steps.NewsOptions`. `confirm` takes the AI actions of a step's
+        question, for the news now and for AI-5 and AI-12 later. The
+        instructions are `internal/ai/explain-news.txt`; the material is a
+        part for each unread item with a text. `emergup news` asks for the
+        assistant only at its question, and with Claude Code makes the
+        state directory, checked as a run does (`rundir.Store.StateDir`).
+        AI-3 is done; AI-8 stays partial until the investigation.
+- [ ] **9.4b** The actions the news ask for (AI-7): `d` at the question
+      after reading them. To decide first: the form in which the backend
+      gives the commands, so that emergup shows and confirms them one at a
+      time; who says whether one runs as root; what a command that fails
+      does to the others. FEATURES first.
 - [ ] **9.5** A failed step: explain and investigate it, and apply the fix
       proposed after confirmation; the investigation's read-only commands in
       the configuration, with generic defaults (AI-4).

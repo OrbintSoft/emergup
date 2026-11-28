@@ -10,9 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"slices"
 	"time"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/runner"
 	"github.com/OrbintSoft/emergup/internal/ui"
 )
@@ -122,14 +122,9 @@ type Env struct {
 	// Observer, when set, is told how the steps of a run go, as a failure
 	// report needs to know.
 	Observer StepObserver
-	// ExplainFailure, when set, explains a step that failed, as report
-	// says, at the question after it, which then offers it; it returns an
-	// error that wraps ui.ErrAborted when the user stops the run there.
-	ExplainFailure func(ctx context.Context, step Step, report StepReport) error
-	// ChatAboutFailure, when set, opens a chat about a step that failed, at
-	// the question after it, which then offers it; its errors are as those
-	// of ExplainFailure.
-	ChatAboutFailure func(ctx context.Context, step Step, report StepReport) error
+	// FailureHelps, when set, returns the AI actions of the question after
+	// step failed, as report says, which offers them after its own.
+	FailureHelps func(step Step, report StepReport) []ai.Help
 }
 
 // StepObserver is told how the steps of a run go, as they go.
@@ -458,84 +453,30 @@ func askAfterFailure(ctx context.Context, env Env, step Step, report StepReport)
 	goOn := ui.Action{Key: 's', Name: "go on with the next step"}
 	end := ui.Action{Key: 'a', Name: "end the run"}
 
-	helps := failureHelps(env)
-
-	actions := make([]ui.Action, 0, len(helps)+3) //nolint:mnd // again, goOn, end.
-	actions = append(actions, again, goOn, end)
-
-	for _, each := range helps {
-		actions = append(actions, each.action)
+	var helps []ai.Help
+	if env.FailureHelps != nil {
+		helps = env.FailureHelps(step, report)
 	}
 
-	for {
-		action, err := env.Menu.Choose(ctx, againQuestion, actions...)
-
-		switch {
-		case errors.Is(err, ui.ErrNoUsualAction):
-			return false, RunFailed
-		case errors.Is(err, ui.ErrAborted), ctx.Err() != nil:
-			return false, RunStopped
-		case err != nil:
-			env.Printer.Failure(err.Error())
-
-			return false, RunFailed
-		case action == again:
-			return true, RunFinished
-		case action == goOn:
-			return false, RunFinished
-		case action == end:
-			return false, RunFailed
-		}
-
-		chosen := helps[slices.IndexFunc(helps, func(each aiHelp) bool { return each.action == action })]
-		if !assist(ctx, env, chosen.help, step, report) {
-			return false, RunStopped
-		}
-	}
-}
-
-// aiHelp is an AI action of the question after a failure, and what does it.
-type aiHelp struct {
-	action ui.Action
-	help   func(ctx context.Context, step Step, report StepReport) error
-}
-
-// failureHelps returns the AI actions env offers after a failure, in the
-// order of their keys.
-func failureHelps(env Env) []aiHelp {
-	var helps []aiHelp
-
-	if env.ExplainFailure != nil {
-		helps = append(helps, aiHelp{
-			action: ui.Action{Key: 'e', Name: "explain the failure"}, help: env.ExplainFailure,
-		})
-	}
-
-	if env.ChatAboutFailure != nil {
-		helps = append(helps, aiHelp{
-			action: ui.Action{Key: 'c', Name: "chat about the failure"}, help: env.ChatAboutFailure,
-		})
-	}
-
-	return helps
-}
-
-// assist does an AI action of env, help, about step, which failed as report
-// says, and returns whether the run goes on: an action that fails is said,
-// and is no failure of the run, but an abort stops it.
-func assist(ctx context.Context, env Env, help func(ctx context.Context, step Step, report StepReport) error,
-	step Step, report StepReport,
-) bool {
-	err := help(ctx, step, report)
+	action, err := ai.Offer(ctx, env.Printer, env.Menu.Choose, againQuestion, []ui.Action{again, goOn, end}, helps)
 
 	switch {
+	case errors.Is(err, ui.ErrNoUsualAction):
+		return false, RunFailed
 	case errors.Is(err, ui.ErrAborted), ctx.Err() != nil:
-		return false
+		return false, RunStopped
 	case err != nil:
-		env.Printer.Notice(err.Error())
+		env.Printer.Failure(err.Error())
+
+		return false, RunFailed
+	case action == again:
+		return true, RunFinished
+	case action == goOn:
+		return false, RunFinished
 	}
 
-	return true
+	// end, the action left.
+	return false, RunFailed
 }
 
 // writeEnd writes how the step of report ended.

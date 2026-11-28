@@ -85,7 +85,7 @@ func (c configFilesStep) Run(ctx context.Context, env pipeline.Env) pipeline.Out
 	merge := ui.Action{Key: 'y', Name: "update them"}
 	skip := ui.Action{Key: 's', Name: "skip the update"}
 
-	if outcome, goOn := confirm(ctx, env, "Update them with "+tool+"?", merge, skip, notMerged); !goOn {
+	if outcome, goOn := confirm(ctx, env, "Update them with "+tool+"?", merge, skip, notMerged, nil); !goOn {
 		return outcome
 	}
 

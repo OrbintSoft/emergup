@@ -19,12 +19,15 @@ import (
 )
 
 // The state directory Claude Code runs in, in the tests, the option of
-// Claude Code they give, and a session.
+// Claude Code they give, a session, and the options that start a session
+// and go on with one.
 const (
-	stateDir = "/home/someone/.local/state/emergup"
-	safeMode = "--safe-mode"
-	aSession = "a-session"
-	program  = "claude"
+	stateDir     = "/home/someone/.local/state/emergup"
+	safeMode     = "--safe-mode"
+	aSession     = "a-session"
+	program      = "claude"
+	startSession = "--session-id"
+	resume       = "--resume"
 )
 
 // events returns the stream of a request whose answer arrives in pieces,
@@ -111,8 +114,8 @@ func TestClaudeCodeExplainsInASessionOfItsOwn(t *testing.T) {
 
 	commands := fake.Commands()
 	require.Len(t, commands, 2)
-	assert.Equal(t, append(request, "--session-id", conversation.ID), commands[0].Args, "the first request starts it")
-	assert.Equal(t, append(request, "--resume", conversation.ID), commands[1].Args, "the next ones go on with it")
+	assert.Equal(t, append(request, startSession, conversation.ID), commands[0].Args, "the first request starts it")
+	assert.Equal(t, append(request, resume, conversation.ID), commands[1].Args, "the next ones go on with it")
 
 	for _, command := range commands {
 		assert.Equal(t, runner.Save, command.Mode, "the events are read, not shown")
@@ -180,7 +183,7 @@ func TestClaudeCodeChatsInTheSession(t *testing.T) {
 
 	commands := fake.Commands()
 	require.Len(t, commands, 2)
-	assert.Equal(t, []string{program, safeMode, "--resume", aSession}, commands[0].Args)
+	assert.Equal(t, []string{program, safeMode, resume, aSession}, commands[0].Args)
 	assert.Equal(t, runner.Terminal, commands[0].Mode, "on the terminal")
 	assert.False(t, commands[0].Root)
 	assert.Equal(t, stateDir, commands[0].Dir)
@@ -203,7 +206,7 @@ func TestChatSendsTheMaterialFirst(t *testing.T) {
 	commands := fake.Commands()
 	require.Len(t, commands, 2, "the request, then the chat")
 	assert.Contains(t, commands[0].Args, "-p")
-	assert.Equal(t, []string{program, safeMode, "--resume", conversation.ID}, commands[1].Args)
+	assert.Equal(t, []string{program, safeMode, resume, conversation.ID}, commands[1].Args)
 	assert.Contains(t, out.String(), "==> Send them to claude? [Y/v/n/?] send them\n==> The answer of claude:\n")
 }
 

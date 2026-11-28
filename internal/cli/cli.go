@@ -163,6 +163,10 @@ type RunStore interface {
 	// Prune removes the oldest run directories, so that keep of them are
 	// left, current among them; 0 keeps them all.
 	Prune(keep int, current string) error
+	// StateDir returns the state directory, under which the run
+	// directories are, made when it is missing, once it is known that no
+	// other user can change it.
+	StateDir() (string, error)
 }
 
 // runOptions are the options of `run`.
@@ -213,7 +217,7 @@ func pretend(ctx context.Context, env Env, cfg config.Config, printer ui.Printer
 
 	sayWhatDoasMustKeep(printer, program, cfg.Elevation.KeepEnv, stepsEnv.Hooks)
 
-	return exitStatus(pipeline.Pretend(ctx, stepsEnv, stepsOf(cfg, options)))
+	return exitStatus(pipeline.Pretend(ctx, stepsEnv, stepsOf(cfg, options, nil)))
 }
 
 // runSteps runs the built-in steps while it holds the lock, with a log in
@@ -275,12 +279,12 @@ func runSteps(ctx context.Context, env Env, cfg config.Config, printer ui.Printe
 	stepsEnv.Runner = failures.recorder
 	stepsEnv.Observer = failures
 	// A run directory is runs/<name> in the state directory.
-	stepsEnv.ExplainFailure, stepsEnv.ChatAboutFailure = failureAssistant(cfg.AI, env, stepsEnv, failures,
-		filepath.Dir(filepath.Dir(run.Dir)))
+	assistant := newAssistant(cfg.AI, env, failures.recorder.Next, stepsEnv.Menu, filepath.Dir(filepath.Dir(run.Dir)))
+	stepsEnv.FailureHelps = failures.helps(assistant)
 
 	sayWhatDoasMustKeep(printer, program, cfg.Elevation.KeepEnv, stepsEnv.Hooks)
 
-	result := pipeline.Run(ctx, stepsEnv, stepsOf(cfg, options)).Result
+	result := pipeline.Run(ctx, stepsEnv, stepsOf(cfg, options, assistant)).Result
 
 	for _, dir := range failures.written {
 		printer.Info("The failure report is in " + dir)
@@ -303,8 +307,6 @@ func newFailureReport(env Env, next runner.Runner, run rundir.Run, printer ui.Pr
 		failures: 0,
 		written:  nil,
 		kept:     nil,
-		talk:     nil,
-		talkOf:   0,
 	}
 }
 
@@ -326,10 +328,6 @@ type failureReport struct {
 	// kept holds the files of the last report that an explanation of its
 	// failure reads, by name; none when it could not be written.
 	kept map[string]*bytes.Buffer
-	// talk is the conversation with the AI about the failure talkOf
-	// counts, the last one.
-	talk   *ai.Conversation
-	talkOf int
 }
 
 // Started implements pipeline.StepObserver: what ran before the step, its
@@ -396,9 +394,10 @@ func sayWhatDoasMustKeep(printer ui.Printer, program string, keep []string, hook
 }
 
 // stepsOf returns the steps of the run, the built-in ones and the custom
-// ones, as cfg and the options of the run set them up.
-func stepsOf(cfg config.Config, options runOptions) []pipeline.Step {
-	return steps.All(cfg, steps.Options{ForceSync: options.forceSync})
+// ones, as cfg and the options of the run set them up, with assistant, nil
+// for none, for the AI actions of their questions.
+func stepsOf(cfg config.Config, options runOptions, assistant *ai.Assistant) []pipeline.Step {
+	return steps.All(cfg, steps.Options{ForceSync: options.forceSync, Assistant: assistant})
 }
 
 // newStepsEnv returns what the steps work with: commands run as root
@@ -420,8 +419,7 @@ func newStepsEnv(env Env, printer ui.Printer, root rootCommands, log io.Writer, 
 		HookEnv:   nil,
 		Observer:  nil,
 
-		ExplainFailure:   nil,
-		ChatAboutFailure: nil,
+		FailureHelps: nil,
 	}
 }
 
@@ -516,6 +514,9 @@ func newsCommand(ctx context.Context, env Env, prog string, args []string) int {
 	outcome := steps.News(ctx, stepsEnv, steps.NewsOptions{
 		Config: cfg.Steps.News,
 		All:    all,
+		Assistant: func() *ai.Assistant {
+			return newsAssistant(cfg.AI, env, stepsEnv.Runner, stepsEnv.Menu)
+		},
 		Elevated: func() (runner.Runner, error) {
 			return newsElevation(env, stepsEnv.Menu, cfg.Elevation, stop)
 		},

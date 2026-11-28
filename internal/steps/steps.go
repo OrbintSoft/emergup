@@ -5,6 +5,7 @@
 package steps
 
 import (
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 )
@@ -13,6 +14,8 @@ import (
 type Options struct {
 	// ForceSync syncs every repository, whatever its last sync.
 	ForceSync bool
+	// Assistant does the AI actions of the steps' questions; nil for none.
+	Assistant *ai.Assistant
 }
 
 // BuiltIn returns the built-in steps that cfg sets up, in the order of the
@@ -22,7 +25,7 @@ func BuiltIn(cfg config.Config, options Options) []pipeline.Step {
 
 	return []pipeline.Step{
 		syncStep{config: built.Sync, force: options.ForceSync},
-		newsStep{config: built.News},
+		newsStep{config: built.News, assistant: options.Assistant},
 		updateStep{config: built.Update},
 		liveStep{config: built.LiveRebuild},
 		preservedStep{config: built.PreservedRebuild},

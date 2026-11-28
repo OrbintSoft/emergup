@@ -3,10 +3,12 @@
 package cli_test
 
 import (
+	"errors"
 	"testing"
 	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/OrbintSoft/emergup/internal/runner"
 	"github.com/OrbintSoft/emergup/internal/ui"
@@ -228,4 +230,108 @@ func TestHelpNamesTheNewsCommand(t *testing.T) {
 	_, stdout, _ := newSession(t).run(t, "help")
 	assert.Contains(t, stdout, "\n  news           list the unread news items and offer to read them\n"+
 		"    --all          list every news item, those read too, and ask nothing\n")
+}
+
+// The steps of a run that has only the news step, and the question of the
+// news when the AI can explain them.
+const (
+	onlyNews = "[steps.sync]\nenabled = false\n[steps.update]\nenabled = false\n" +
+		"[steps.live-rebuild]\nenabled = false\n[steps.preserved-rebuild]\nenabled = false\n" +
+		"[steps.config-files]\nenabled = false\n[steps.depclean]\nenabled = false\n"
+	aiReadQuestion = "==> Read them? [R/q/e/?] "
+	theNewsItem    = "\n## The news item 2026-11-01-foo\n\nTitle: Foo moves\n"
+)
+
+// withNewsAI is a session of newNewsSession whose configuration is config,
+// answering keys; its emerge --version gives emergeVersion.
+func withNewsAI(t *testing.T, config string, keys ...rune) *session {
+	t.Helper()
+
+	sess, root := newNewsSession(t, keys...)
+	root[configFile] = &fstest.MapFile{Data: []byte(config)}
+	sess.runner.outputs["emerge --version"] = emergeVersion + "\n"
+
+	return sess
+}
+
+func TestARunExplainsTheNewsWithTheAI(t *testing.T) {
+	t.Parallel()
+
+	const runQuestion = "==> Read them? [R/s/a/e/?] "
+
+	sess := withNewsAI(t, onlyNews+withAI, 'e', 'y', 's')
+
+	code, stdout, _ := sess.run(t, commandRun)
+	assert.Equal(t, 0, code, stdout)
+	assert.Contains(t, stdout, unreadRow+runQuestion+"explain the news items\n==> To send to ask-ai:\n")
+	assert.Contains(t, stdout, "==> The answer of ask-ai:\n"+runQuestion+"go on, leaving them unread\n")
+
+	command, input := askedAI(t, sess)
+	assert.False(t, command.Root, "the AI runs as the invoking user")
+	assert.Contains(t, input, "Portage has news items for this\nsystem")
+	assert.Contains(t, input, theNewsItem)
+	assert.Contains(t, input, "\n## The system (emerge --version)\n\n"+emergeVersion+"\n")
+}
+
+func TestNewsExplainsTheItemsWithTheAI(t *testing.T) {
+	t.Parallel()
+
+	sess := withNewsAI(t, withAI, 'e', 'y', 'q')
+
+	code, stdout, _ := sess.run(t, commandNews)
+	assert.Equal(t, 0, code, stdout)
+	assert.Contains(t, stdout, unreadRow+aiReadQuestion+"explain the news items\n==> To send to ask-ai:\n")
+	assert.Contains(t, stdout, "==> The answer of ask-ai:\n"+aiReadQuestion+"quit, leaving them unread\n")
+
+	command, input := askedAI(t, sess)
+	assert.False(t, command.Root, "the AI runs as the invoking user")
+	assert.Contains(t, input, theNewsItem)
+	assert.Zero(t, sess.runs.stateAsked, "the command backend needs no state directory")
+}
+
+func TestNewsRunsClaudeCodeInTheStateDirectory(t *testing.T) {
+	t.Parallel()
+
+	sess := withNewsAI(t, withClaude, 'e', 'y', 'q')
+	claudeAnswers(sess, "Foo moves.")
+
+	code, stdout, _ := sess.run(t, commandNews)
+	assert.Equal(t, 0, code, stdout)
+	assert.Contains(t, stdout, "==> Read them? [R/q/e/c/?] explain the news items\n")
+
+	runs := claudeRuns(sess)
+	require.Len(t, runs, 1)
+	assert.Equal(t, stateDir, runs[0].Dir)
+	assert.False(t, runs[0].Root)
+	assert.Equal(t, 1, sess.runs.stateAsked)
+
+	listed := withNewsAI(t, withClaude)
+	listed.keys.silent = true
+
+	code, _, _ = listed.run(t, commandNews, optionAll)
+	assert.Equal(t, 0, code)
+	assert.Zero(t, listed.runs.stateAsked, "no question, no state directory")
+}
+
+// errUnsafe is why a state directory cannot be used.
+var errUnsafe = errors.New("the state directory is not safe: /home/someone can be changed by other users")
+
+func TestNewsOffersNoAIWithoutAStateDirectoryOrAsRoot(t *testing.T) {
+	t.Parallel()
+
+	sess := withNewsAI(t, withClaude, 'q')
+	sess.runs.stateErr = errUnsafe
+
+	code, stdout, _ := sess.run(t, commandNews)
+	assert.Equal(t, 0, code)
+	assert.Equal(t, unreadRow+"==> no AI actions: "+errUnsafe.Error()+"\n"+readQuestion+"quit, leaving them unread\n"+
+		"==> you chose to leave them unread\n", stdout)
+
+	asRoot := withNewsAI(t, withClaude, 'q')
+	asRoot.system.euid = 0
+
+	code, stdout, _ = asRoot.run(t, commandNews)
+	assert.Equal(t, 0, code)
+	assert.Contains(t, stdout, readQuestion+"quit, leaving them unread\n")
+	assert.Zero(t, asRoot.runs.stateAsked)
 }

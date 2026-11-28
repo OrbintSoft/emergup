@@ -68,7 +68,7 @@ func (p preservedStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outco
 	rebuild := ui.Action{Key: 'y', Name: "rebuild them"}
 	skip := ui.Action{Key: 's', Name: "skip the rebuild"}
 
-	outcome, goOn := confirm(ctx, env, "Rebuild the packages that use them?", rebuild, skip, notRebuilt)
+	outcome, goOn := confirm(ctx, env, "Rebuild the packages that use them?", rebuild, skip, notRebuilt, nil)
 	if !goOn {
 		return outcome
 	}

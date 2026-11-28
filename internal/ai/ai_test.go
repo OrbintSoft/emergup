@@ -60,6 +60,17 @@ func TestExplainingAFailureHasItsInstructions(t *testing.T) {
 	assert.Len(t, request.Parts, 2)
 }
 
+func TestExplainingTheNewsHasItsInstructions(t *testing.T) {
+	t.Parallel()
+
+	item := ai.Part{Title: "The news item 2026-09-01-foo", Text: "Title: Foo moves\n"}
+
+	request := ai.ExplainNews(item)
+	assert.Contains(t, request.Instructions, "Portage has news items for this\nsystem that the user has not read yet")
+	assert.Contains(t, request.Instructions, "nothing you write is run")
+	assert.Equal(t, []ai.Part{item}, request.Parts)
+}
+
 func TestTheCommandBackendSendsTheRequestOnItsStandardInput(t *testing.T) {
 	t.Parallel()
 
