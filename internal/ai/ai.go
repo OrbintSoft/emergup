@@ -20,6 +20,11 @@ import (
 //go:embed explain-failure.txt
 var explainFailure string
 
+// explainNews is what emergup asks of the AI about the unread news items.
+//
+//go:embed explain-news.txt
+var explainNews string
+
 // Part is one part of a request: what it is, and its text.
 type Part struct {
 	Title string
@@ -52,6 +57,12 @@ func (r Request) Text() string {
 // such as its failure report and the profile of the system.
 func ExplainFailure(parts ...Part) Request {
 	return Request{Instructions: explainFailure, Parts: parts}
+}
+
+// ExplainNews returns the request to explain the unread news items from
+// parts, a part for each item, and the profile of the system.
+func ExplainNews(parts ...Part) Request {
+	return Request{Instructions: explainNews, Parts: parts}
 }
 
 // Backend answers requests.

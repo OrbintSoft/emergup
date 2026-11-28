@@ -4,7 +4,9 @@ package steps_test
 
 import (
 	"bytes"
+	"context"
 	"os"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
@@ -60,6 +63,10 @@ type newsRun struct {
 	elevated    runnertest.Fake
 	noElevation error
 	elevations  int
+	// withAI gives the run an assistant, whose backend, the command ask-ai,
+	// runs on ai.
+	withAI bool
+	ai     runnertest.Fake
 }
 
 func newNewsRun(t *testing.T, keys ...rune) *newsRun {
@@ -96,7 +103,7 @@ func (r *newsRun) step(t *testing.T) pipeline.Step {
 	cfg := config.Default()
 	cfg.Steps.News = r.cfg
 
-	for _, step := range steps.BuiltIn(cfg, steps.Options{}) {
+	for _, step := range steps.BuiltIn(cfg, steps.Options{ForceSync: false, Assistant: r.assistant()}) {
 		if step.Name() == newsName {
 			return step
 		}
@@ -126,6 +133,34 @@ func (r *newsRun) pipelineEnv() pipeline.Env {
 
 			return r.writable
 		},
+	}
+}
+
+// The command backend of the tests, and a locale of a user who reads
+// Italian.
+const (
+	askAI         = "/usr/local/bin/ask-ai"
+	italianLocale = "it_IT.UTF-8"
+)
+
+// aProfile is the profile of the system that the backend of the tests is
+// sent.
+func aProfile() ai.Part {
+	return ai.Part{Title: "The system (emerge --version)", Text: "Portage 3.0.83 (default/linux/amd64/23.0)\n"}
+}
+
+// assistant returns the assistant of the run, which asks on the run's
+// screen: nil without withAI.
+func (r *newsRun) assistant() *ai.Assistant {
+	if !r.withAI {
+		return nil
+	}
+
+	return &ai.Assistant{
+		Backend: ai.Command{Runner: &r.ai, Args: []string{askAI}},
+		Menu:    r.pipelineEnv().Menu,
+		Extras:  ai.Extras{},
+		Profile: func(context.Context) (ai.Part, error) { return aProfile(), nil },
 	}
 }
 
@@ -213,6 +248,64 @@ func TestNewsStopsTheRunAtEitherQuestion(t *testing.T) {
 	}
 }
 
+// newsAIQuestion is the question of the news step when the AI can explain
+// the items.
+const newsAIQuestion = "==> Read them? [R/s/a/e/?] "
+
+func TestNewsExplainsTheUnreadItemsWithAI(t *testing.T) {
+	t.Parallel()
+
+	run := newNewsRun(t, 'e', 'y', ui.KeyEnter, ui.KeyEnter)
+	run.withAI = true
+	run.env["LANG"] = italianLocale
+
+	outcome := run.step(t).Run(t.Context(), run.pipelineEnv())
+	assert.Equal(t, pipeline.Success(), outcome)
+
+	out := run.out.String()
+	assert.True(t, strings.HasPrefix(out, "    2026-09-01  Foo si sposta\n    2026-10-02  [guru] Bar changes\n"+
+		newsAIQuestion+"explain the news items\n==> To send to ask-ai:\n"), out)
+	assert.True(t, strings.HasSuffix(out, "==> The answer of ask-ai:\n"+newsAIQuestion+"read them\n"+wentOn),
+		"the same question again: %s", out)
+
+	assert.Equal(t, []string{ai.ExplainNews(
+		ai.Part{Title: "The news item 2026-09-01-foo", Text: string(newsFile("Foo si sposta", "2026-09-01").Data)},
+		ai.Part{Title: "The news item 2026-10-02-bar of guru", Text: string(newsFile("Bar changes", "2026-10-02").Data)},
+		aProfile(),
+	).Text()}, run.ai.Inputs(), "each item in the language of the user, then the profile")
+	assert.Equal(t, []runner.Command{listRepositories, readNewsAsRoot()}, run.runner.Commands())
+}
+
+func TestNewsOffersNoAIWithoutAnItemToSend(t *testing.T) {
+	t.Parallel()
+
+	run := newNewsRun(t, 's')
+	run.withAI = true
+
+	for name := range run.root {
+		if strings.HasPrefix(name, "var/db/repos/") {
+			delete(run.root, name)
+		}
+	}
+
+	outcome := run.step(t).Run(t.Context(), run.pipelineEnv())
+	assert.Equal(t, pipeline.Skip("you chose to leave them unread"), outcome)
+	assert.Contains(t, run.out.String(), newsQuestion+"go on, leaving them unread\n", "no e")
+}
+
+func TestNewsStopsTheRunAtTheQuestionOfTheAI(t *testing.T) {
+	t.Parallel()
+
+	run := newNewsRun(t, 'e', ui.KeyInterrupt)
+	run.withAI = true
+
+	outcome := run.step(t).Run(t.Context(), run.pipelineEnv())
+	assert.Equal(t, pipeline.Abort(abortedRun), outcome)
+	assert.Contains(t, run.out.String(), "==> Send them to ask-ai? [Y/v/n/?] \n")
+	assert.Empty(t, run.ai.Commands(), "nothing sent")
+	assert.Equal(t, []runner.Command{listRepositories}, run.runner.Commands(), "nothing read")
+}
+
 func TestNewsIsSkippedWithoutAQuestionWhenNothingIsUnread(t *testing.T) {
 	t.Parallel()
 
@@ -285,8 +378,8 @@ func TestNewsShowsTheItemsInTheLanguageOfTheUser(t *testing.T) {
 	t.Parallel()
 
 	for _, env := range []map[string]string{
-		{"LANG": "it_IT.UTF-8"},
-		{"LC_ALL": "it_IT.UTF-8", "LANG": "en_US.UTF-8"},
+		{"LANG": italianLocale},
+		{"LC_ALL": italianLocale, "LANG": "en_US.UTF-8"},
 	} {
 		run := newNewsRun(t, 's')
 		run.env = env

@@ -84,77 +84,57 @@ func (f *failureReport) material(step pipeline.Step, stepReport pipeline.StepRep
 	return parts
 }
 
-// failureHelp is how a run explains a step that failed, or chats about it.
-type failureHelp = func(ctx context.Context, step pipeline.Step, stepReport pipeline.StepReport) error
-
-// failureAssistant returns how a run with the AI configuration cfg explains
-// a step that failed, with the material of failures, and chats about it:
-// nil for what it cannot do, and for both when it has no AI, none being
-// configured or emergup running as root. A run that answers its questions
-// by itself asks none, so it does neither. The backend and the queries of
-// a request run unprivileged, through the runner of failures; Claude Code
-// runs in stateDir, the state directory.
-func failureAssistant(cfg config.AI, env Env, stepsEnv pipeline.Env, failures *failureReport, stateDir string,
-) (failureHelp, failureHelp) {
-	if elevation.IsRoot(env.System) {
-		return nil, nil
+// helps returns the AI actions of assistant at the question after a step
+// of the run failed: about the failure, with the material of its report.
+func (f *failureReport) helps(assistant *ai.Assistant) func(step pipeline.Step, report pipeline.StepReport) []ai.Help {
+	return func(step pipeline.Step, stepReport pipeline.StepReport) []ai.Help {
+		return assistant.Helps("the failure", func(context.Context) ai.Request {
+			return ai.ExplainFailure(f.material(step, stepReport)...)
+		})
 	}
-
-	run := failures.recorder.Next
-
-	backend := aiBackend(cfg, run, stateDir, stepsEnv.Printer)
-	if backend == nil {
-		return nil, nil
-	}
-
-	extras := aiExtras(run, env.Root)
-
-	request := func(ctx context.Context, step pipeline.Step, stepReport pipeline.StepReport) ai.Request {
-		parts := failures.material(step, stepReport)
-
-		profile, err := ai.Profile(ctx, run)
-		if err != nil {
-			stepsEnv.Printer.Notice("the profile of the system is not sent: " + err.Error())
-		} else {
-			parts = append(parts, profile)
-		}
-
-		return ai.ExplainFailure(parts...)
-	}
-
-	explain := func(ctx context.Context, step pipeline.Step, stepReport pipeline.StepReport) error {
-		return ai.Ask(ctx, stepsEnv.Menu, backend, failures.conversation(), request(ctx, step, stepReport), extras)
-	}
-
-	chatter, chats := backend.(ai.Chatter)
-	if !chats {
-		return explain, nil
-	}
-
-	chat := func(ctx context.Context, step pipeline.Step, stepReport pipeline.StepReport) error {
-		conversation := failures.conversation()
-
-		// A chat that goes on from the conversation sends nothing: no need
-		// to gather the request.
-		var sent ai.Request
-		if !conversation.Started {
-			sent = request(ctx, step, stepReport)
-		}
-
-		return ai.Chat(ctx, stepsEnv.Menu, chatter, conversation, sent, extras)
-	}
-
-	return explain, chat
 }
 
-// conversation returns the conversation of the question after the last
-// failure: each failure has one of its own.
-func (f *failureReport) conversation() *ai.Conversation {
-	if f.talk == nil || f.talkOf != f.failures {
-		f.talk, f.talkOf = ai.NewConversation(), f.failures
+// newAssistant returns the assistant of the questions with the AI
+// configuration cfg, which asks on menu: nil when there is no AI, none
+// being configured or emergup running as root. The backend and the
+// queries of a request run unprivileged, with run; Claude Code runs in
+// stateDir, the state directory, and shows its answers with menu's
+// printer.
+func newAssistant(cfg config.AI, env Env, run runner.Runner, menu ui.Menu, stateDir string) *ai.Assistant {
+	if elevation.IsRoot(env.System) {
+		return nil
 	}
 
-	return f.talk
+	backend := aiBackend(cfg, run, stateDir, menu.Printer)
+	if backend == nil {
+		return nil
+	}
+
+	return &ai.Assistant{
+		Backend: backend,
+		Menu:    menu,
+		Extras:  aiExtras(run, env.Root),
+		Profile: func(ctx context.Context) (ai.Part, error) { return ai.Profile(ctx, run) },
+	}
+}
+
+// newsAssistant returns the assistant of the question of `emergup news`,
+// as a run's: Claude Code runs in the state directory, which it makes when
+// it is missing. When that directory cannot be used, there is no
+// assistant, and menu says why.
+func newsAssistant(cfg config.AI, env Env, run runner.Runner, menu ui.Menu) *ai.Assistant {
+	if elevation.IsRoot(env.System) || cfg.Backend != config.BackendClaudeCode {
+		return newAssistant(cfg, env, run, menu, "")
+	}
+
+	stateDir, err := env.Runs.StateDir()
+	if err != nil {
+		menu.Printer.Notice("no AI actions: " + err.Error())
+
+		return nil
+	}
+
+	return newAssistant(cfg, env, run, menu, stateDir)
 }
 
 // aiBackend returns the backend that cfg chooses, which runs with run, or

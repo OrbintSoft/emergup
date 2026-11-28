@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package ai
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/OrbintSoft/emergup/internal/ui"
+)
+
+// Assistant does the AI actions of emergup's questions with Backend: before
+// each request it asks on Menu whether to send it, with Extras to add, and
+// every request ends with the profile of the system.
+type Assistant struct {
+	Backend Backend
+	Menu    ui.Menu
+	Extras  Extras
+	// Profile gives the profile of the system; when it fails, the request
+	// goes without it, and the user is told.
+	Profile func(ctx context.Context) (Part, error)
+}
+
+// Help is an AI action of a question, and what does it: Do returns an
+// error that wraps ui.ErrAborted when the user stops at a question of its
+// own.
+type Help struct {
+	Action ui.Action
+	Do     func(ctx context.Context) error
+}
+
+// Helps returns the AI actions of one question about subject, such as "the
+// failure", whose request gives what to send: e explains it and, when the
+// backend chats, c chats about it. They share a new conversation, so that
+// a chat goes on from an explanation. The request is gathered only when an
+// action sends it. A nil assistant has no AI action.
+func (a *Assistant) Helps(subject string, request func(ctx context.Context) Request) []Help {
+	if a == nil {
+		return nil
+	}
+
+	conversation := NewConversation()
+
+	explain := Help{
+		Action: ui.Action{Key: 'e', Name: "explain " + subject},
+		Do: func(ctx context.Context) error {
+			return Ask(ctx, a.Menu, a.Backend, conversation, a.complete(ctx, request(ctx)), a.Extras)
+		},
+	}
+
+	chatter, chats := a.Backend.(Chatter)
+	if !chats {
+		return []Help{explain}
+	}
+
+	chat := Help{
+		Action: ui.Action{Key: 'c', Name: "chat about " + subject},
+		Do: func(ctx context.Context) error {
+			// A chat that goes on from the conversation sends nothing: no
+			// need to gather the request.
+			var sent Request
+			if !conversation.Started {
+				sent = a.complete(ctx, request(ctx))
+			}
+
+			return Chat(ctx, a.Menu, chatter, conversation, sent, a.Extras)
+		},
+	}
+
+	return []Help{explain, chat}
+}
+
+// complete returns request ended with the profile of the system, or
+// without it, said to the user, when it cannot be had.
+func (a *Assistant) complete(ctx context.Context, request Request) Request {
+	profile, err := a.Profile(ctx)
+	if err != nil {
+		a.Menu.Printer.Notice("the profile of the system is not sent: " + err.Error())
+
+		return request
+	}
+
+	request.Parts = append(slices.Clip(request.Parts), profile)
+
+	return request
+}
+
+// Asker asks a question with actions, as ui.Menu's Ask and Choose do.
+type Asker = func(ctx context.Context, question string, actions ...ui.Action) (ui.Action, error)
+
+// Offer asks question through ask with actions, then the AI actions of
+// helps, until one of actions is chosen, which it returns: an AI action
+// chosen is done, and the question is asked again. An AI action that fails
+// is said with printer and is no error of the question; one the user stops,
+// at a question of its own or by stopping the run, ends it with its error.
+func Offer(ctx context.Context, printer ui.Printer, ask Asker, question string, actions []ui.Action,
+	helps []Help,
+) (ui.Action, error) {
+	offered := slices.Concat(actions, helpActions(helps))
+
+	for {
+		action, err := ask(ctx, question, offered...)
+		if err != nil {
+			return action, err
+		}
+
+		index := slices.IndexFunc(helps, func(help Help) bool { return help.Action == action })
+		if index < 0 {
+			return action, nil
+		}
+
+		err = helps[index].Do(ctx)
+
+		switch {
+		case errors.Is(err, ui.ErrAborted):
+			return ui.Action{Key: 0, Name: ""}, err
+		case ctx.Err() != nil:
+			return ui.Action{Key: 0, Name: ""}, cmp.Or(err, ctx.Err()) //nolint:wrapcheck // Its own error, or the stop.
+		case err != nil:
+			printer.Notice(err.Error())
+		}
+	}
+}
+
+// helpActions returns the actions of helps.
+func helpActions(helps []Help) []ui.Action {
+	actions := make([]ui.Action, 0, len(helps))
+	for _, help := range helps {
+		actions = append(actions, help.Action)
+	}
+
+	return actions
+}

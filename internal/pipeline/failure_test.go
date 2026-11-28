@@ -3,7 +3,6 @@
 package pipeline_test
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -206,7 +205,7 @@ var errNoAnswer = errors.New("no answer from ask-ai: it exited with status 3")
 func explained(rig *testRig, err error) *[]string {
 	asked := &[]string{}
 
-	rig.explain = func(_ context.Context, step pipeline.Step, report pipeline.StepReport) error {
+	rig.explain = func(step pipeline.Step, report pipeline.StepReport) error {
 		*asked = append(*asked, fmt.Sprintf("%s: %s, %s", step.Name(), report.Status, report.Reason))
 
 		return err
@@ -275,7 +274,7 @@ func TestWithoutAnExplainerTheFailureHasNoExplanation(t *testing.T) {
 func chatted(rig *testRig, err error) *[]string {
 	asked := &[]string{}
 
-	rig.chat = func(_ context.Context, step pipeline.Step, report pipeline.StepReport) error {
+	rig.chat = func(step pipeline.Step, report pipeline.StepReport) error {
 		*asked = append(*asked, fmt.Sprintf("%s: %s, %s", step.Name(), report.Status, report.Reason))
 
 		return err

@@ -163,7 +163,7 @@ func (l liveStep) confirmRebuild(ctx context.Context, env pipeline.Env, atoms []
 	rebuild := ui.Action{Key: 'y', Name: "rebuild them"}
 	skip := ui.Action{Key: 's', Name: "skip the rebuild"}
 
-	outcome, goOn := confirm(ctx, env, "Rebuild them?", rebuild, skip, notRebuilt)
+	outcome, goOn := confirm(ctx, env, "Rebuild them?", rebuild, skip, notRebuilt, nil)
 	if !goOn {
 		return outcome
 	}

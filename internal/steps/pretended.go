@@ -51,7 +51,7 @@ func (p pretended) run(ctx context.Context, env pipeline.Env) pipeline.Outcome {
 		return pipeline.Skip(p.nothingDone)
 	}
 
-	if outcome, goOn := confirm(ctx, env, p.question, p.goOn, p.skip, p.skipped); !goOn {
+	if outcome, goOn := confirm(ctx, env, p.question, p.goOn, p.skip, p.skipped, nil); !goOn {
 		return outcome
 	}
 

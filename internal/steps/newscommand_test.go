@@ -4,6 +4,7 @@ package steps_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -31,8 +32,9 @@ func (r *newsRun) news(t *testing.T, all bool) pipeline.Outcome {
 	t.Helper()
 
 	return steps.News(t.Context(), r.pipelineEnv(), steps.NewsOptions{
-		Config: r.cfg,
-		All:    all,
+		Config:    r.cfg,
+		All:       all,
+		Assistant: r.assistant,
 		Elevated: func() (runner.Runner, error) {
 			r.elevations++
 			if r.noElevation != nil {
@@ -112,6 +114,31 @@ func TestNewsCommandWithoutAWayToRunAsRootSaysSoWithoutAQuestion(t *testing.T) {
 	outcome := run.news(t, false)
 	assert.Equal(t, pipeline.Fail(errNoElevation.Error()), outcome)
 	assert.Equal(t, twoNewsRows, run.out.String(), "the rows, then no question")
+}
+
+func TestNewsCommandExplainsTheUnreadItemsWithAI(t *testing.T) {
+	t.Parallel()
+
+	const aiQuestion = "==> Read them? [R/q/e/?] "
+
+	run := newNewsRun(t, 'e', 'n', 'q')
+	run.withAI = true
+
+	outcome := run.news(t, false)
+	assert.Equal(t, pipeline.Skip("you chose to leave them unread"), outcome)
+
+	out := run.out.String()
+	assert.Contains(t, out, twoNewsRows+aiQuestion+"explain the news items\n==> To send to ask-ai:\n")
+	assert.True(t, strings.HasSuffix(out, "==> Send them to ask-ai? [Y/v/n/?] send nothing\n"+
+		aiQuestion+"quit, leaving them unread\n"), "the same question again: %s", out)
+	assert.Empty(t, run.ai.Commands(), "nothing sent")
+	assert.Empty(t, run.elevated.Commands(), "nothing read")
+
+	stopped := newNewsRun(t, 'e', ui.KeyInterrupt)
+	stopped.withAI = true
+
+	assert.Equal(t, pipeline.Abort(abortedRun), stopped.news(t, false), "Ctrl-C at the question of the AI")
+	assert.Empty(t, stopped.elevated.Commands())
 }
 
 func TestNewsCommandSaysWhenThereIsNothingToList(t *testing.T) {

@@ -157,6 +157,24 @@ func TestCreateNeverReusesARunDirectory(t *testing.T) {
 		"the name of a removed run is not taken again, so the latest run is the last in order")
 }
 
+func TestTheStoreMakesTheStateDirectory(t *testing.T) {
+	t.Parallel()
+
+	store, runs := newStore(t)
+
+	dir, err := store.StateDir()
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Dir(runs), dir)
+
+	info, err := os.Stat(dir)
+	require.NoError(t, err)
+	assert.True(t, info.IsDir())
+	assert.Equal(t, fs.FileMode(0o700), info.Mode().Perm(), "only the user can use it")
+
+	_, err = rundir.Store{Getenv: environment(nil)}.StateDir()
+	require.ErrorContains(t, err, "no state directory")
+}
+
 func TestCreateWithoutAStateDirectory(t *testing.T) {
 	t.Parallel()
 
@@ -323,6 +341,9 @@ func TestStoreRefusesAStateDirectoryOthersCanChange(t *testing.T) {
 			want := "the state directory is not safe: " + unsafe + " can be changed by other users"
 
 			_, err := store.Lock(t.Context())
+			require.ErrorContains(t, err, want)
+
+			_, err = store.StateDir()
 			require.ErrorContains(t, err, want)
 
 			_, err = store.Create(started(4))

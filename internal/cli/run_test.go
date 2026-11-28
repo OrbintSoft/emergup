@@ -201,14 +201,28 @@ func (l *logFile) Close() error {
 }
 
 // store is a fake cli.RunStore: it makes no directory, and keeps the log
-// of the run in memory. With err set it cannot make the directory.
+// of the run in memory. With err set it cannot make the directory, with
+// stateErr not the state directory; stateAsked counts the times the state
+// directory was asked for.
 type store struct {
-	err      error
-	pruneErr error
-	log      logFile
-	created  bool
-	kept     int
-	current  string
+	err        error
+	pruneErr   error
+	stateErr   error
+	log        logFile
+	created    bool
+	kept       int
+	current    string
+	stateAsked int
+}
+
+func (s *store) StateDir() (string, error) {
+	s.stateAsked++
+
+	if s.stateErr != nil {
+		return "", s.stateErr
+	}
+
+	return stateDir, nil
 }
 
 func (s *store) Create(time.Time) (rundir.Run, error) {

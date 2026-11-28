@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
@@ -35,11 +36,13 @@ const (
 	newsUnderYes   = "left unread: --yes reads no news"
 )
 
-// newsStep lists the unread news items and asks whether to read them;
-// once they are read, it asks whether to go on, so that the actions they
-// ask for can be taken before the update.
+// newsStep lists the unread news items and asks whether to read them,
+// with the AI actions of assistant, nil for none, about them; once they
+// are read, it asks whether to go on, so that the actions they ask for can
+// be taken before the update.
 type newsStep struct {
-	config config.Step
+	config    config.Step
+	assistant *ai.Assistant
 }
 
 // Name implements pipeline.Step.
@@ -101,7 +104,8 @@ func (n newsStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome {
 	read := ui.Action{Key: 'r', Name: "read them"}
 	leave := ui.Action{Key: 's', Name: "go on, leaving them unread"}
 
-	if outcome, goOn := confirm(ctx, env, "Read them?", read, leave, newsLeftUnread); !goOn {
+	helps := newsHelps(n.assistant, items)
+	if outcome, goOn := confirm(ctx, env, "Read them?", read, leave, newsLeftUnread, helps); !goOn {
 		return outcome
 	}
 
@@ -138,6 +142,39 @@ func showNews(env pipeline.Env, items []newsItem) {
 	for _, item := range items {
 		env.Printer.Row(ui.KindPlain, item.row())
 	}
+}
+
+// newsHelps returns the AI actions of assistant at a question about the
+// unread items: none when no item has a text to send.
+func newsHelps(assistant *ai.Assistant, items []newsItem) []ai.Help {
+	parts := newsMaterial(items)
+	if len(parts) == 0 {
+		return nil
+	}
+
+	return assistant.Helps("the news items", func(context.Context) ai.Request { return ai.ExplainNews(parts...) })
+}
+
+// newsMaterial returns what an explanation of items is about: the text of
+// each item that has one, named after the item and, when it is not
+// gentoo, its repository.
+func newsMaterial(items []newsItem) []ai.Part {
+	parts := make([]ai.Part, 0, len(items))
+
+	for _, item := range items {
+		if item.text == "" {
+			continue
+		}
+
+		title := "The news item " + item.name
+		if item.repository != mainRepository {
+			title += " of " + item.repository
+		}
+
+		parts = append(parts, ai.Part{Title: title, Text: item.text})
+	}
+
+	return parts
 }
 
 // readNews runs the command of step, which shows the unread items and
@@ -180,6 +217,9 @@ type newsItem struct {
 	title  string
 	// read is whether Portage lists it as read.
 	read bool
+	// text is the item's file, in the language of its title, when it is
+	// in a format eselect shows; empty otherwise.
+	text string
 }
 
 // row returns the item's line in a list of news items, as eselect writes
@@ -276,13 +316,15 @@ func newsItems(root fs.FS, repositories []repository, languages []string, withRe
 func readNewsItem(root fs.FS, repo repository, name string, languages []string) newsItem {
 	item := newsItem{
 		repository: repo.name, name: name, posted: postedFromName(name), title: "(" + name + " - removed?)",
-		read: false,
+		read: false, text: "",
 	}
 
-	header, found := newsHeader(root, repo, name, languages)
+	text, found := newsText(root, repo, name, languages)
 	if !found {
 		return item
 	}
+
+	header := parseNewsHeader(text)
 
 	format := header["News-Item-Format"]
 	if !strings.HasPrefix(format, "1.") && !strings.HasPrefix(format, "2.") {
@@ -294,6 +336,7 @@ func readNewsItem(root fs.FS, repo repository, name string, languages []string) 
 
 	item.title = cmp.Or(header["Title"], "("+name+" - no title)")
 	item.posted = cmp.Or(header["Posted"], item.posted)
+	item.text = text
 
 	return item
 }
@@ -310,12 +353,12 @@ func postedFromName(name string) string {
 	return "(no date)"
 }
 
-// newsHeader returns the header of the item name of repo, in the first of
+// newsText returns the file of the item name of repo, in the first of
 // languages it has, and whether it has one. A name that is not a directory
 // of its own in the repository's news has none.
-func newsHeader(root fs.FS, repo repository, name string, languages []string) (map[string]string, bool) {
+func newsText(root fs.FS, repo repository, name string, languages []string) (string, bool) {
 	if !path.IsAbs(repo.location) || name == "." || name == ".." || strings.Contains(name, "/") {
-		return nil, false
+		return "", false
 	}
 
 	dir := path.Join(strings.TrimPrefix(path.Clean(repo.location), "/"), "metadata", "news", name)
@@ -323,11 +366,11 @@ func newsHeader(root fs.FS, repo repository, name string, languages []string) (m
 	for _, language := range languages {
 		data, err := fs.ReadFile(root, path.Join(dir, name+"."+language+".txt"))
 		if err == nil {
-			return parseNewsHeader(string(data)), true
+			return string(data), true
 		}
 	}
 
-	return nil, false
+	return "", false
 }
 
 // parseNewsHeader returns the fields of the header of a news item: the
