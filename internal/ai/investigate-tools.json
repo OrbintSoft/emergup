@@ -1,0 +1,93 @@
+[
+  {
+    "name": "read_file",
+    "description": "Reads lines of a text file, each with its number, and says how many lines the file has, so that the end of a long file, such as a build log, where its error is, can be read next. A line longer than 2000 bytes is cut, marked [cut]; what one use returns is bounded, and its last line says where to read on.",
+    "strict": true,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The absolute path of the file."
+        },
+        "offset": {
+          "type": "integer",
+          "description": "The first line to read, from 1; the first line of the file when not given."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "How many lines to read, at most 2000; 2000 when not given."
+        }
+      },
+      "required": ["path"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_files",
+    "description": "Lists the entries of a directory, by name: a directory ends with a slash, a symbolic link says where it leads, a regular file its size. At most 500 entries; a pattern narrows the list.",
+    "strict": true,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "directory": {
+          "type": "string",
+          "description": "The absolute path of the directory."
+        },
+        "pattern": {
+          "type": "string",
+          "description": "A pattern the names match, as in the shell, such as *.log; every entry when not given."
+        }
+      },
+      "required": ["directory"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "search_files",
+    "description": "Searches the lines of a file, or of the files of a directory and of the directories in it, for a text or a regular expression, and returns each line that matches with its path and number. Binary files are left out, and symbolic links to directories are not followed. At most 100 lines; a narrower path or name finds the rest.",
+    "strict": true,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "pattern": {
+          "type": "string",
+          "description": "The text to search for, as it is; with regex, a regular expression, in the syntax of Go's regexp (RE2)."
+        },
+        "path": {
+          "type": "string",
+          "description": "The absolute path of the file, or of the directory, to search."
+        },
+        "regex": {
+          "type": "boolean",
+          "description": "Whether pattern is a regular expression; false when not given."
+        },
+        "name": {
+          "type": "string",
+          "description": "A pattern the names of the files searched match, as in the shell, such as *.ebuild; every file when not given."
+        }
+      },
+      "required": ["pattern", "path"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "run_command",
+    "description": "Runs a command, as its program and each of its arguments, without a shell: no pipes, redirections, variables, globs or &&. It runs as the user who started emergup, in emergup's state directory, with nothing to read on its standard input, and is stopped after two minutes. Returns the end of its output, both streams in the order they came, and how it ended.",
+    "strict": true,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The program, then each of its arguments, such as [\"emerge\", \"--info\"]."
+        }
+      },
+      "required": ["command"],
+      "additionalProperties": false
+    }
+  }
+]

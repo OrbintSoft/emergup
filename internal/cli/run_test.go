@@ -67,7 +67,7 @@ var queryVDB = runner.Command{Args: []string{portageq, "vdb_path"}, Mode: runner
 //
 //nolint:gochecknoglobals // The command several tests expect.
 var depcleanPretend = runner.Command{
-	Args: []string{"emerge", "--depclean", optionPretend, "--color=n"}, Mode: runner.StreamCapture, Root: false,
+	Args: []string{emerge, "--depclean", optionPretend, "--color=n"}, Mode: runner.StreamCapture, Root: false,
 }
 
 // queryProtected is the command that asks which configuration Portage

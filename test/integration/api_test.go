@@ -20,7 +20,7 @@ const (
 	fakeAPIURL     = "http://127.0.0.1:8099"
 	apiRequests    = "/tmp/emergup-test-api-requests"
 	apiReady       = "/tmp/emergup-test-api-ready"
-	apiFailPrompt  = "==> Run this step again? [r/s/a/e/?] "
+	apiFailPrompt  = "==> Run this step again? [r/s/a/e/i/?] "
 	apiSendPrompt  = "==> Send them to claude-opus-5-5? [Y/v/p/i/n/?] "
 	apiAnswerLabel = "==> The answer of claude-opus-5-5:\n"
 )
@@ -49,11 +49,22 @@ func apiEnv() []string {
 
 // apiRecord is what the fake API recorded of a request.
 type apiRecord struct {
-	Authorization string `json:"authorization"`
-	Model         string `json:"model"`
-	Effort        string `json:"effort"`
-	Messages      int    `json:"messages"`
-	Text          string `json:"text"`
+	Authorization string          `json:"authorization"`
+	Model         string          `json:"model"`
+	Effort        string          `json:"effort"`
+	TaskBudget    int             `json:"task_budget"` //nolint:tagliatelle // As the fake records it.
+	Tools         int             `json:"tools"`
+	Messages      int             `json:"messages"`
+	Text          string          `json:"text"`
+	ToolResults   []apiToolResult `json:"tool_results"` //nolint:tagliatelle // As the fake records it.
+}
+
+// apiToolResult is what the fake API recorded of the result of a tool's
+// use.
+type apiToolResult struct {
+	ID      string `json:"id"`
+	Text    string `json:"text"`
+	IsError bool   `json:"is_error"` //nolint:tagliatelle // As the fake records it.
 }
 
 // apiRequestsOf returns what the fake API recorded of each request, in
@@ -78,7 +89,7 @@ func (c *container) apiRequestsOf() []apiRecord {
 }
 
 // AI-13, AI-1, AI-6: with the API backend, the question after a failed
-// step offers to explain it, and neither to investigate nor to chat;
+// step offers to explain it and to investigate it, not to chat;
 // emergup itself sends the request, with the invoking user's credentials,
 // the configured model and effort; the answer is shown as it arrives and
 // kept in the log, and the same question comes again.
@@ -153,4 +164,95 @@ func TestAI13_WithoutCredentialsTheRequestSaysSo(t *testing.T) {
 		apiFailPrompt+"end the run\n")
 	assert.Contains(t, strings.ToLower(got.stdout), "credentials")
 	assert.Empty(t, ctr.apiRequestsOf())
+}
+
+// The lines of the investigations through the API: what it may do, and
+// its uses of the tools.
+const (
+	apiMayDo = "==> What claude-opus-5-5 may do while it investigates:\n" +
+		"    read the run directories and their failure reports, and the files of /etc/portage, /var/db/repos, " +
+		"/var/db/pkg, /var/log/portage, /var/tmp/portage, /usr/src/linux\n"
+	apiRunsInfo = "==> claude-opus-5-5 runs emerge --info\n"
+)
+
+// AI-14, AI-4, AI-6, PRIV-6: with the API, i investigates the failed update
+// with the tools of emergup, within the limits of the configuration, which
+// the screen says; each use is shown once done, the refused one among
+// them, and the model reads what each gave: the output of a command run as
+// the invoking user, the failure report, a file of /etc/portage, and the
+// refusal of a file elsewhere; then its diagnosis, and its fix, which runs
+// elevated once confirmed; then the failed step's question comes back.
+func TestAI14_TheAPIInvestigatesWithTheToolsOfEmergup(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	withBrokenUpdate(ctr)
+	withTheAPI(ctr)
+	withPreparedAnswer(ctr, "testdata/api-investigation/finding.json", "finding.json")
+
+	got := ctr.emergupInputWith(apiEnv(), "y\ni\ny\nr\na\n", "run")
+	assert.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assertInOrder(t, got.stdout,
+		apiFailPrompt+"investigate the failure\n"+apiMayDo,
+		"    read and write at most 250000 tokens, in at most 50 turns\n",
+		apiSendPrompt+"send them\n==> The investigation of claude-opus-5-5:\n"+apiRunsInfo+
+			"==> claude-opus-5-5 lists "+testerRuns, "/failure\n"+
+			"==> claude-opus-5-5 reads /etc/portage/make.conf\n"+
+			"==> claude-opus-5-5 may not read /etc/shadow\n"+
+			"==> The diagnosis of claude-opus-5-5:\n"+
+			"    The compile phase of emergup-test/upgrade-1.2 dies: this version does not build.\n"+
+			"==> The commands of claude-opus-5-5:\n"+
+			"    1. as root: touch "+fixMade+"\n",
+		"==> Command 1 of 1, as root: touch "+fixMade+"\n==> Run it? [r/s/a/?] run it\n",
+		apiFailPrompt+"end the run\n")
+
+	requests := ctr.apiRequestsOf()
+	require.Len(t, requests, 2, "the turn of the uses, then the one of the finding")
+	assert.Equal(t, 4, requests[0].Tools)
+	assert.Equal(t, 250000, requests[0].TaskBudget, "the model told its budget")
+	assertInOrder(t, requests[0].Text, "Investigate the failure.", whereReport, "/failure\n")
+
+	results := requests[1].ToolResults
+	require.Len(t, results, 4)
+	assert.False(t, results[0].IsError)
+	assertInOrder(t, results[0].Text, "Portage 3.", "Exit status 0.")
+	assert.False(t, results[1].IsError)
+	assert.Contains(t, results[1].Text, "summary.txt (", "the failure report, listed")
+	assert.False(t, results[2].IsError)
+	assert.Contains(t, results[2].Text, "COMMON_FLAGS=", "a file of /etc/portage")
+	assert.True(t, results[3].IsError, "a file elsewhere, refused")
+	assert.Contains(t, results[3].Text, "not allowed: /etc/shadow is outside the directories")
+
+	assert.Equal(t, root, ctr.owner(fixMade), "the fix ran elevated, as the model says it needs root")
+
+	log := ctr.runLog(tester, got.stdout)
+	assert.Regexp(t, ranCommand("emerge --info"), log, "the command of the investigation is in the log")
+	assert.Regexp(t, ranCommand("sudo touch "+fixMade), log, "the fix is in the log")
+}
+
+// AI-14: an investigation that reaches its tokens ends, saying so, and the
+// failed step's question comes back; the model was not told a budget below
+// the API's least.
+func TestAI14_AnInvestigationEndsAtItsTokens(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	withBrokenUpdate(ctr)
+	withTheAPI(ctr)
+	ctr.dropIns("ai-api-tokens")
+
+	got := ctr.emergupInputWith(apiEnv(), "y\ni\ny\na\n", "run")
+	assert.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assertInOrder(t, got.stdout,
+		apiFailPrompt+"investigate the failure\n"+apiMayDo,
+		"    read and write at most 1 tokens, in at most 50 turns\n",
+		"==> The investigation of claude-opus-5-5:\n"+apiRunsInfo,
+		"==> no answer from claude-opus-5-5: it reached the most tokens of an investigation, 1, which "+
+			"[ai.investigation] tokens sets\n",
+		apiFailPrompt+"end the run\n")
+
+	requests := ctr.apiRequestsOf()
+	require.Len(t, requests, 1, "no turn after the limit")
+	assert.Zero(t, requests[0].TaskBudget)
+	assert.False(t, ctr.exists(fixMade))
 }

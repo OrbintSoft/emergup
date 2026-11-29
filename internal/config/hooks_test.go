@@ -199,7 +199,7 @@ func TestLoadReportsWhereEachHookProblemIs(t *testing.T) {
 		},
 		{
 			"string for a status", askingHook + "remedy-status = [\"1\"]\n",
-			6, 18, keyRemedyStatus, "expected an integer, found a string",
+			6, 18, keyRemedyStatus, notAnInteger,
 		},
 		{
 			"integer for the statuses", askingHook + "remedy-status = 1\n",

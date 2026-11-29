@@ -101,8 +101,13 @@ split into sub-steps in a gitignored `<activity>-steps.md`.
   binary, prose with no linter; the unit tests read them. The proposals
   the fake AI and the fake Claude Code of the integration tests answer
   with (JSON, and Claude Code's events, one JSON object a line) have no
-  linter either: emergup's strict reading of a proposal reads them in the
-  AI-7 tests, which a broken one fails.
+  linter either, nor does the finding the fake API ends an investigation
+  with: emergup's strict reading of a proposal, or of a finding, reads them
+  in the AI-7, AI-4 and AI-14 tests, which a broken one fails. Nor do the
+  definitions of the tools
+  of an investigation through the API (`internal/ai/investigate-tools.json`,
+  JSON embedded in the binary): the unit tests compare what the API is sent
+  with the file, and each schema with the input the tool decodes.
   pkgcheck is not used on the synthetic ebuilds: it needs the Gentoo tree and
   judges ebuilds meant for a real repository. The two C sources of the test
   library and program have no linter either: a few lines each, compiled by
@@ -807,7 +812,7 @@ check before the run (6.2, 6.4).
       - The end of a run that failed says where the report is, just
         before where its log is, which stays the last line.
 
-## Phase 9 — AI assistance  `[~]`  (AI-*)
+## Phase 9 — AI assistance  `[x]`  (AI-*)
 
 - [x] **9.0** Interaction design, written into docs/FEATURES.md (UPD-17,
       AI-1 to AI-12) and decided with the maintainer on 2026-11-28:
@@ -1057,7 +1062,7 @@ check before the run (6.2, 6.4).
         (its output as captured, without escapes);
         `internal/ai/explain-update.txt` and `explain-depclean.txt`
         (`ai.ExplainUpdate`, `ai.ExplainDepclean`). AI-12 is done.
-- [ ] **9.7** Anthropic API backend (official Go SDK), in two items.
+- [x] **9.7** Anthropic API backend (official Go SDK), in two items.
 - [x] **9.7a** The API backend for `e` and `d` (AI-1, AI-9, AI-13).
       Decided with the maintainer on 2026-11-29:
       - `[ai] backend = "api"`, `[ai.api]` `model` (`claude-opus-5-5`)
@@ -1081,11 +1086,43 @@ check before the run (6.2, 6.4).
         builds and every container mounts. The SDK sends the key as
         `Authorization: Bearer`. AI-1, AI-9 and AI-13 are done; AI-8 stays
         partial until 9.7b.
-- [ ] **9.7b** `i` with the API (AI-4, AI-8): tools emergup implements,
-      held to `[ai.investigation]`: reading and searching files only in its
-      directories, the paths resolved; running only its commands, matched,
-      without a shell, unprivileged; a budget the API can keep. FEATURES
-      first.
+- [x] **9.7b** `i` with the API (AI-4, AI-8, AI-14). Decided with the
+      maintainer on 2026-11-29:
+      - emergup's own loop on the streamed beta Messages API of 9.7a, not
+        the SDK's tool runner: it shows each use, holds the limits, counts
+        the tokens, keeps the conversation.
+      - Four tools of emergup's, with strict schemas: `read_file` (lines,
+        the total said), `list_files`, `search_files` (text or a regular
+        expression), `run_command` (argv).
+      - A path must be in the state directory or `[ai.investigation]`
+        directories (also resolved); it is then opened with `O_PATH`,
+        which reads nothing and opens no device or FIFO, and its real
+        path, read back from `/proc/self/fd`, must be in them too, before
+        the file is opened for reading through that descriptor; a command
+        must match `commands` and not `denied-commands`, and runs
+        unprivileged, without a shell, for at most two minutes; what a use
+        returns is bounded.
+      - A refused use is an error result the model reads.
+      - `[ai.investigation] tokens` (250000, 0 none), summed from each
+        turn's usage as the task budget counts it (input, cache writes and
+        output; not the history read again from the cache: decided
+        2026-11-29, once the task budget's documentation showed it counts
+        so), and at most 50 turns; `task_budget` (beta, 20000 at least)
+        tells the model, the same total in every turn; automatic caching
+        (top-level `cache_control`) caches the history.
+      - The answer is the finding of 9.5.
+      - Built: `internal/ai/files.go` (`read_file`, `list_files`,
+        `search_files`; the path checks of `open_linux.go`, none read
+        elsewhere), `runcommand.go` (`run_command`, the runner's new
+        `Quiet` mode: both streams to the caller, nothing shown, the log
+        has the command and its end), `tools.go` (the definitions of
+        `investigate-tools.json`, the system prompt of
+        `investigate-api.txt`, the dispatch, the lines shown, shared with
+        Claude Code), `ai.API.Investigate` (the loop, the limits, the
+        conversation kept only on an answer), `Investigator.Spending` (what
+        the confirmation says each backend may spend), the cli's wiring,
+        and the fake API's turns of an investigation. AI-4, AI-8, AI-13 and
+        AI-14 are done.
 - **9.8** Generic command backend: moved into 9.2.
 
 ## Phase 10 — Config-file updates without dispatch-conf  `[ ]`  (ETC-*)

@@ -44,6 +44,7 @@ func defaultInvestigation() Investigation {
 		},
 		DeniedCommands: Entries{"ps", "hostname", "who", "w", "last"},
 		Budget:         1,
+		Tokens:         250000,
 	}
 }
 
@@ -86,7 +87,7 @@ func TestTheFilesAddUpWhatAnInvestigationMayDo(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := Load(t.Context(), fstest.MapFS{
-		MainFile: file("[ai.investigation]\ncommands = [\"eix-diff *\"]\nbudget = 0.5\n"),
+		MainFile: file("[ai.investigation]\ncommands = [\"eix-diff *\"]\nbudget = 0.5\ntokens = 100000\n"),
 		dropIn("50.toml"): file("[ai.investigation]\ndirectories = [\"-/usr/src/linux\", \"/var/db/overlay\"]\n" +
 			"denied-commands = [\"-*\", \"ps\", \"sudo\"]\n"),
 	})
@@ -97,19 +98,23 @@ func TestTheFilesAddUpWhatAnInvestigationMayDo(t *testing.T) {
 	want.Directories = append(want.Directories[:len(want.Directories)-1], "/var/db/overlay")
 	want.DeniedCommands = Entries{"ps", "sudo"}
 	want.Budget = 0.5
+	want.Tokens = 100000
 	assert.Equal(t, want, cfg.AI.Investigation, "the lists add up as Entries do; sudo may be denied")
 
-	cfg, err = Load(t.Context(), fstest.MapFS{MainFile: file("[ai.investigation]\nbudget = 0\n")})
+	cfg, err = Load(t.Context(), fstest.MapFS{MainFile: file("[ai.investigation]\nbudget = 0\ntokens = 0\n")})
 	require.NoError(t, err)
 	assert.Zero(t, cfg.AI.Investigation.Budget, "0, no limit")
+	assert.Zero(t, cfg.AI.Investigation.Tokens, "0, no limit")
 }
 
-// The keys of an investigation, and what a wrong budget says.
+// The keys of an investigation, and what a wrong budget or limit of
+// tokens says.
 const (
 	keyDirectories = "ai.investigation.directories"
 	keyCommands    = "ai.investigation.commands"
 	keyDenied      = "ai.investigation.denied-commands"
 	keyBudget      = "ai.investigation.budget"
+	keyTokens      = "ai.investigation.tokens"
 	noBudget       = "must be 0 or more; 0 sets no limit"
 )
 
@@ -166,6 +171,9 @@ func wrongInvestigations() []wrongInvestigation {
 		{"an infinite budget", "budget = inf", keyBudget, noBudget},
 		{"no number for the budget", "budget = nan", keyBudget, noBudget},
 		{"a budget as text", `budget = "1"`, keyBudget, "expected a number, found a string"},
+		{"negative tokens", "tokens = -1", keyTokens, noBudget},
+		{"tokens as text", `tokens = "1"`, keyTokens, notAnInteger},
+		{"a fraction of a token", "tokens = 1.5", keyTokens, "expected an integer, found a number"},
 	}
 }
 

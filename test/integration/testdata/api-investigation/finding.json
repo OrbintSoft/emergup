@@ -1,0 +1,1 @@
+{"diagnosis": "The compile phase of emergup-test/upgrade-1.2 dies: this version does not build.", "commands": [{"command": ["touch", "/var/tmp/emergup-test-fix"], "root": true, "why": "Marks, as root, that the fix of the integration tests ran."}], "notes": "Mask emergup-test/upgrade-1.2 if it keeps failing."}

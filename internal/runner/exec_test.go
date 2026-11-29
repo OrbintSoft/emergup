@@ -476,3 +476,37 @@ func TestSaveNeedsSomewhereToWrite(t *testing.T) {
 	_, err := exec.Run(t.Context(), childCommand(runner.Save, "out:content"))
 	require.Error(t, err)
 }
+
+func TestQuietWritesBothStreamsOnlyToInto(t *testing.T) {
+	t.Parallel()
+
+	exec, out := newExec("")
+
+	var into bytes.Buffer
+
+	cmd := childCommand(runner.Quiet, "green:content", "bold:warning", "out:more", "exit:2")
+	cmd.Into = &into
+
+	result, err := exec.Run(t.Context(), cmd)
+	require.NoError(t, err)
+	assert.Equal(t, 2, result.ExitCode)
+	assert.Empty(t, result.Output)
+
+	assert.Equal(t, "content\nwarning\nmore\n", into.String(), "in order, without escape sequences")
+	assert.Empty(t, out.stdout.String(), "not shown")
+	assert.Empty(t, out.stderr.String(), "not shown")
+
+	log := out.log.String()
+	assert.NotContains(t, log, "\ncontent\n", "not logged")
+	assert.NotContains(t, log, "\nwarning\n", "not logged")
+	assert.Contains(t, log, "==> exit status 2 after ", "the command and its end are")
+}
+
+func TestQuietNeedsSomewhereToWrite(t *testing.T) {
+	t.Parallel()
+
+	exec, _ := newExec("")
+
+	_, err := exec.Run(t.Context(), childCommand(runner.Quiet, "out:content"))
+	require.Error(t, err)
+}
