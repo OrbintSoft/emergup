@@ -44,7 +44,7 @@ func (c ClaudeCode) Name() string {
 // conversation, started by the first one. Claude Code writes events, from
 // which each piece of the answer is shown as it arrives.
 func (c ClaudeCode) Explain(ctx context.Context, conversation *Conversation, request Request) error {
-	_, err := c.send(ctx, conversation, request, c.Printer)
+	_, err := c.send(ctx, conversation, request, c.Printer, noTools(), nil)
 
 	return err
 }
@@ -52,10 +52,12 @@ func (c ClaudeCode) Explain(ctx context.Context, conversation *Conversation, req
 // Answer implements Backend: the request of Explain, whose answer is the
 // text of the result event, the pieces of text shown to nobody.
 func (c ClaudeCode) Answer(ctx context.Context, conversation *Conversation, request Request) (string, error) {
-	quiet := c.Printer
-	quiet.Out, quiet.Log = io.Discard, nil
+	return c.send(ctx, conversation, request, c.quiet(), noTools(), nil)
+}
 
-	return c.send(ctx, conversation, request, quiet)
+// noTools are the options of a request without tools.
+func noTools() []string {
+	return []string{"--tools", ""}
 }
 
 // Chat implements Chatter: Claude Code on the terminal, going on with the
@@ -76,9 +78,21 @@ func (c ClaudeCode) Chat(ctx context.Context, conversation *Conversation) error 
 	return nil
 }
 
-// send sends request in the session of conversation, showing each piece of
-// text of the answer with printer, and returns the text of the result.
+// quiet returns c's printer, writing nowhere.
+func (c ClaudeCode) quiet() ui.Printer {
+	quiet := c.Printer
+	quiet.Out, quiet.Log = io.Discard, nil
+
+	return quiet
+}
+
+// send sends request in the session of conversation, with the options
+// tools that say which tools Claude Code may use, showing each piece of
+// text of the answer with printer and, when activity is set, each tool it
+// uses; it returns the text of the result. One that reaches its budget is
+// errBudgetReached.
 func (c ClaudeCode) send(ctx context.Context, conversation *Conversation, request Request, printer ui.Printer,
+	tools []string, activity *toolActivity,
 ) (string, error) {
 	session := []string{"--session-id", conversation.ID}
 	if conversation.Started {
@@ -86,12 +100,12 @@ func (c ClaudeCode) send(ctx context.Context, conversation *Conversation, reques
 	}
 
 	args := slices.Concat(c.Args, []string{
-		"-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--tools", "",
-	}, session)
+		"-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
+	}, tools, session)
 
 	answer := &streamDecoder{
-		printer: printer, partial: nil, shown: false, last: 0, inSession: false, ended: false, failure: "",
-		result: "",
+		printer: printer, activity: activity, partial: nil, shown: false, last: 0, inSession: false, ended: false,
+		failure: "", result: "", budgetReached: false,
 	}
 
 	result, err := c.Runner.Run(ctx, runner.Command{
@@ -108,6 +122,8 @@ func (c ClaudeCode) send(ctx context.Context, conversation *Conversation, reques
 	switch {
 	case err != nil:
 		return "", fmt.Errorf("%w from %s: %w", errNoAnswer, c.Name(), err)
+	case answer.budgetReached:
+		return "", fmt.Errorf("%w from %s: %w", errNoAnswer, c.Name(), errBudgetReached)
 	case answer.failure != "":
 		return "", fmt.Errorf("%w from %s: %s", errNoAnswer, c.Name(), answer.failure)
 	case result.ExitCode != 0:
@@ -120,9 +136,11 @@ func (c ClaudeCode) send(ctx context.Context, conversation *Conversation, reques
 }
 
 // streamDecoder reads the events Claude Code writes, one JSON object on
-// each line, and shows the pieces of text of the answer as they arrive.
+// each line, and shows the pieces of text of the answer as they arrive and,
+// with activity, each tool Claude Code uses.
 type streamDecoder struct {
-	printer ui.Printer
+	printer  ui.Printer
+	activity *toolActivity
 	// partial is the start of a line not ended yet.
 	partial []byte
 	// shown is the text shown so far, last its last character.
@@ -136,6 +154,9 @@ type streamDecoder struct {
 	ended   bool
 	failure string
 	result  string
+	// budgetReached is whether the result says the request reached the
+	// most it may spend.
+	budgetReached bool
 }
 
 // event is what an event of Claude Code holds that the decoder reads.
@@ -149,6 +170,9 @@ type event struct {
 			Text string `json:"text"`
 		} `json:"delta"`
 	} `json:"event"`
+	Message struct {
+		Content json.RawMessage `json:"content"`
+	} `json:"message"`
 	IsError bool   `json:"is_error"` //nolint:tagliatelle // Claude Code's name.
 	Result  string `json:"result"`
 	Subtype string `json:"subtype"`
@@ -195,17 +219,31 @@ func (d *streamDecoder) read(line []byte) {
 
 	switch got.Type {
 	case "stream_event":
-		if got.Event.Type == "content_block_delta" && got.Event.Delta.Type == "text_delta" && got.Event.Delta.Text != "" {
-			d.printer.Text(got.Event.Delta.Text)
-			d.shown, d.last = true, got.Event.Delta.Text[len(got.Event.Delta.Text)-1]
+		d.show(got)
+	case "assistant", "user":
+		if d.activity != nil {
+			d.activity.read(got.Type, got.Message.Content)
 		}
 	case "result":
 		d.ended, d.result = true, got.Result
+		d.budgetReached = got.Subtype == budgetReached
 
 		if got.IsError {
 			d.failure = cmpOr(got.Result, got.Subtype)
 		}
 	}
+}
+
+// show shows the piece of text of the answer that got, a stream event,
+// holds, if any.
+func (d *streamDecoder) show(got event) {
+	delta := got.Event.Delta
+	if got.Event.Type != "content_block_delta" || delta.Type != "text_delta" || delta.Text == "" {
+		return
+	}
+
+	d.printer.Text(delta.Text)
+	d.shown, d.last = true, delta.Text[len(delta.Text)-1]
 }
 
 // cmpOr returns the first of values that is not empty.

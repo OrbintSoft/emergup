@@ -86,11 +86,46 @@ func (f *failureReport) material(step pipeline.Step, stepReport pipeline.StepRep
 
 // helps returns the AI actions of assistant at the question after a step
 // of the run failed: about the failure, with the material of its report.
-func (f *failureReport) helps(assistant *ai.Assistant) func(step pipeline.Step, report pipeline.StepReport) []ai.Help {
+// An investigation may do what investigation says, and the fix it proposes
+// runs with fix.
+func (f *failureReport) helps(assistant *ai.Assistant, investigation config.Investigation, fix runner.Runner,
+) func(step pipeline.Step, report pipeline.StepReport) []ai.Help {
 	return func(step pipeline.Step, stepReport pipeline.StepReport) []ai.Help {
 		return assistant.Helps("the failure", func(context.Context) ai.Request {
 			return ai.ExplainFailure(f.material(step, stepReport)...)
-		}, nil)
+		}, ai.Offers{
+			Proposing: nil,
+			Investigating: &ai.Investigating{
+				Request: func(context.Context) ai.Request {
+					return ai.InvestigateFailure(f.investigationMaterial(step, stepReport)...)
+				},
+				Limits: limitsOf(investigation),
+				Runner: fix,
+			},
+		})
+	}
+}
+
+// investigationMaterial returns what an investigation of step, which failed
+// as stepReport says, is about: what an explanation is, and where the
+// files of the failure report are, when it was written.
+func (f *failureReport) investigationMaterial(step pipeline.Step, stepReport pipeline.StepReport) []ai.Part {
+	parts := f.material(step, stepReport)
+	if f.kept == nil || len(f.written) == 0 {
+		return parts
+	}
+
+	return append(parts, ai.Part{Title: "Where the failure report is", Text: f.written[len(f.written)-1] + "\n"})
+}
+
+// limitsOf returns what an investigation may do, as investigation, the
+// configuration, says.
+func limitsOf(investigation config.Investigation) ai.Limits {
+	return ai.Limits{
+		Directories:    investigation.Directories,
+		Commands:       investigation.Commands,
+		DeniedCommands: investigation.DeniedCommands,
+		Budget:         investigation.Budget,
 	}
 }
 

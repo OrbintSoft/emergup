@@ -25,6 +25,7 @@ const (
 	keyKeep        = "runs.keep"
 	unknownKey     = "unknown key"
 	emptyCommand   = "empty command"
+	emptyEntry     = "empty entry"
 	emptyProgram   = "empty program"
 	otherFile      = "/f.toml"
 )
@@ -174,8 +175,8 @@ func TestLoadReportsWhereEachProblemIs(t *testing.T) {
 			2, 1, keyExclude, "write each one as its own entry",
 		},
 		{
-			"empty entry", "[steps.update]\nexclude = [\"\"]\n",
-			2, 1, keyExclude, "empty entry",
+			emptyEntry, "[steps.update]\nexclude = [\"\"]\n",
+			2, 1, keyExclude, emptyEntry,
 		},
 		{
 			"lone minus", "[steps.sync]\nalways-sync = [\"-\"]\n",

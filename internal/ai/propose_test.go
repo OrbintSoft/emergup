@@ -62,7 +62,9 @@ func request(context.Context) ai.Request {
 func (p *proposing) helps() []ai.Help {
 	helper := assistant(ai.Command{Runner: &p.ai, Args: []string{askAI}}, p.menu)
 
-	return helper.Helps(subject, summary(new(int)), &ai.Proposing{Name: proposeIt, Request: request, Runner: &p.system})
+	return helper.Helps(subject, summary(new(int)), ai.Offers{
+		Proposing: &ai.Proposing{Name: proposeIt, Request: request, Runner: &p.system}, Investigating: nil,
+	})
 }
 
 // propose does the d action of the run.
@@ -87,7 +89,7 @@ func TestTheAssistantProposesCommandsWhereTheQuestionAsksForThem(t *testing.T) {
 	assert.Equal(t,
 		[]ui.Action{{Key: 'e', Name: explainIt}, {Key: 'c', Name: chatIt}, {Key: 'd', Name: proposeIt}},
 		actionsOf(assistant(backend, run.menu).Helps(subject, summary(new(int)),
-			&ai.Proposing{Name: proposeIt, Request: request, Runner: &run.system})))
+			ai.Offers{Proposing: &ai.Proposing{Name: proposeIt, Request: request, Runner: &run.system}, Investigating: nil})))
 }
 
 func TestTheProposedCommandsRunOnlyOnceConfirmed(t *testing.T) {
@@ -238,7 +240,10 @@ func TestAProposalGoesOnFromTheConversationOfTheQuestion(t *testing.T) {
 	menu, out := screen('y', 'y')
 	backend, _ := claude(&fake)
 	helps := assistant(backend, menu).Helps(subject, summary(new(int)),
-		&ai.Proposing{Name: proposeIt, Request: request, Runner: &runnertest.Fake{}})
+		ai.Offers{
+			Proposing:     &ai.Proposing{Name: proposeIt, Request: request, Runner: &runnertest.Fake{}},
+			Investigating: nil,
+		})
 
 	require.NoError(t, helps[0].Do(t.Context()))
 	require.NoError(t, helps[2].Do(t.Context()))

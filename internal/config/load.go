@@ -259,6 +259,9 @@ func (c *Config) entryLists() []entryList {
 		{key: "steps.sync.always-sync", entries: &c.Steps.Sync.AlwaysSync},
 		{key: "steps.update.exclude", entries: &c.Steps.Update.Exclude},
 		{key: "elevation.keep-env", entries: &c.Elevation.KeepEnv},
+		{key: "ai.investigation.directories", entries: &c.AI.Investigation.Directories},
+		{key: "ai.investigation.commands", entries: &c.AI.Investigation.Commands},
+		{key: "ai.investigation.denied-commands", entries: &c.AI.Investigation.DeniedCommands},
 	}
 }
 

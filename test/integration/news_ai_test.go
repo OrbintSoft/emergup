@@ -95,7 +95,7 @@ func TestAI3_TheNewsCommandExplainsThemWithClaudeCode(t *testing.T) {
 	assert.Equal(t, newsItem, ctr.newsList("unread"), "left unread")
 }
 
-// Where the proposals of the tests go in the container, the files their
+// Where the prepared answers of the tests go in the container, the files their
 // commands make, and the questions and lines about them.
 const (
 	proposals          = "/usr/local/share/emergup-test"
@@ -109,10 +109,10 @@ const (
 	runItPrompt        = "==> Run it? [r/s/a/?] "
 )
 
-// withProposal installs source, a file of testdata, as name among the
-// proposals, which the AI of the tests or its Claude Code answers a
-// request for commands with.
-func withProposal(ctr *container, source, name string) {
+// withPreparedAnswer installs source, a file of testdata, as name among
+// the prepared answers, which the AI of the tests or its Claude Code gives
+// a request for commands, or an investigation, with.
+func withPreparedAnswer(ctr *container, source, name string) {
 	ctr.t.Helper()
 
 	ctr.root("mkdir", "-p", proposals)
@@ -130,7 +130,7 @@ func TestAI7_TheCommandsTheNewsAskForRunOnlyOnceConfirmed(t *testing.T) {
 	ctr := start(t)
 	withNews(ctr)
 	withTheAI(ctr)
-	withProposal(ctr, "testdata/ai-script/proposal.json", "proposal.json")
+	withPreparedAnswer(ctr, "testdata/ai-script/proposal.json", "proposal.json")
 
 	// Read them, ask for the commands, send the request, Enter at the first
 	// command, run both, go on with the run.
@@ -172,7 +172,7 @@ func TestAI7_ClaudeCodeProposesInTheSessionOfTheQuestion(t *testing.T) {
 	ctr := start(t)
 	withNews(ctr)
 	withClaudeCode(ctr)
-	withProposal(ctr, "testdata/claude-script/proposal.jsonl", "claude-proposal.jsonl")
+	withPreparedAnswer(ctr, "testdata/claude-script/proposal.jsonl", "claude-proposal.jsonl")
 
 	got := ctr.emergupRun("r\ne\ny\nd\ny\ns\ny\n")
 	assertInOrder(t, got,

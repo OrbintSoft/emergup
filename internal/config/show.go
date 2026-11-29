@@ -156,6 +156,8 @@ func valueLine(name, key string, value any, origins Origins) (string, error) {
 		return name + " = " + strconv.FormatBool(typed) + "  # " + origin, nil
 	case int:
 		return name + " = " + strconv.Itoa(typed) + "  # " + origin, nil
+	case float64:
+		return name + " = " + strconv.FormatFloat(typed, 'f', -1, 64) + "  # " + origin, nil
 	case string:
 		return name + " = " + tomlString(typed) + "  # " + origin, nil
 	case []string:

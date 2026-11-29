@@ -8,7 +8,8 @@
 # read after this file in lexical order; see the examples next to this file.
 #
 # A drop-in changes only the values it sets. The lists of entries (exclude,
-# always-sync, keep-env) add up across files like USE in make.conf: a later
+# always-sync, keep-env, and the directories, commands and denied-commands
+# of an investigation) add up across files like USE in make.conf: a later
 # file adds its entries, "-entry" removes one added earlier and "-*" clears
 # the list.
 # Every other value, a command line included, is replaced by the later file.
@@ -261,3 +262,25 @@
 # command = ["/usr/local/bin/ask-ai"]
 #
 #command = []
+
+[ai.investigation]
+# What the agent that investigates a failed step may do, with Claude Code
+# (i at the question after it), as the user who started emergup: read the
+# files of emergup's state directory, where the failure report is, and of
+# directories; and run the commands of commands, each a program and its
+# arguments, run exactly so, or ending with " *" for any arguments after
+# them. No shell runs them, and none runs as root. Claude Code may also run
+# commands it deems read-only, such as date, on those files only; the
+# commands of denied-commands, with any arguments, are refused even then.
+# Anything else it tries is refused. budget is the most an investigation
+# spends, in dollars; 0 sets no limit. The lists add up across the files,
+# as exclude does: a drop-in may add a command and take a directory away,
+# for example,
+#
+# commands = ["eix-diff *"]
+# directories = ["-/usr/src/linux"]
+#
+#directories = ["/etc/portage", "/var/db/repos", "/var/db/pkg", "/var/log/portage", "/var/tmp/portage", "/usr/src/linux"]
+#commands = ["emerge --pretend *", "emerge --info", "emerge --version", "portageq *", "qlist *", "qfile *", "qdepends *", "quse *", "qsize *", "equery *", "eix *", "eselect profile show", "eselect profile list", "gcc --version", "uname -a", "df -h", "free -h"]
+#denied-commands = ["ps", "hostname", "who", "w", "last"]
+#budget = 1
