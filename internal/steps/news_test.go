@@ -4,7 +4,6 @@ package steps_test
 
 import (
 	"bytes"
-	"context"
 	"os"
 	"strings"
 	"testing"
@@ -136,19 +135,6 @@ func (r *newsRun) pipelineEnv() pipeline.Env {
 	}
 }
 
-// The command backend of the tests, and a locale of a user who reads
-// Italian.
-const (
-	askAI         = "/usr/local/bin/ask-ai"
-	italianLocale = "it_IT.UTF-8"
-)
-
-// aProfile is the profile of the system that the backend of the tests is
-// sent.
-func aProfile() ai.Part {
-	return ai.Part{Title: "The system (emerge --version)", Text: "Portage 3.0.83 (default/linux/amd64/23.0)\n"}
-}
-
 // assistant returns the assistant of the run, which asks on the run's
 // screen: nil without withAI.
 func (r *newsRun) assistant() *ai.Assistant {
@@ -156,12 +142,7 @@ func (r *newsRun) assistant() *ai.Assistant {
 		return nil
 	}
 
-	return &ai.Assistant{
-		Backend: ai.Command{Runner: &r.ai, Args: []string{askAI}},
-		Menu:    r.pipelineEnv().Menu,
-		Extras:  ai.Extras{},
-		Profile: func(context.Context) (ai.Part, error) { return aProfile(), nil },
-	}
+	return assistantOn(&r.ai, r.pipelineEnv().Menu)
 }
 
 // readNewsArgs returns the arguments of program that reads the unread items

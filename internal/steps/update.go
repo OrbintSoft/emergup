@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
@@ -29,6 +30,8 @@ var nothingToMerge = regexp.MustCompile(`(?m)^Total: 0 packages\b`)
 // would do with --pretend, asks, then does it.
 type updateStep struct {
 	config config.Update
+	// assistant, nil for none, explains what the update would do.
+	assistant *ai.Assistant
 }
 
 // Name implements pipeline.Step.
@@ -225,6 +228,8 @@ func (u updateStep) work() pretended {
 		goOn:        ui.Action{Key: 'y', Name: "update them"},
 		skip:        ui.Action{Key: 's', Name: "skip the update"},
 		skipped:     notUpdated,
+		assistant:   u.assistant,
+		explain:     ai.ExplainUpdate,
 	}
 }
 

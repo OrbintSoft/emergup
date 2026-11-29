@@ -25,6 +25,15 @@ var explainFailure string
 //go:embed explain-news.txt
 var explainNews string
 
+// explainUpdate and explainDepclean are what emergup asks of the AI about
+// what the update and the depclean would do.
+var (
+	//go:embed explain-update.txt
+	explainUpdate string
+	//go:embed explain-depclean.txt
+	explainDepclean string
+)
+
 // investigateFailure is what emergup asks of the AI that investigates a
 // failed step.
 //
@@ -75,6 +84,19 @@ func ExplainFailure(parts ...Part) Request {
 // parts, a part for each item, and the profile of the system.
 func ExplainNews(parts ...Part) Request {
 	return Request{Instructions: explainNews, Parts: parts}
+}
+
+// ExplainUpdate returns the request to explain what the update would do,
+// from parts, such as emerge's command line and what its --pretend shows,
+// and the profile of the system.
+func ExplainUpdate(parts ...Part) Request {
+	return Request{Instructions: explainUpdate, Parts: parts}
+}
+
+// ExplainDepclean returns the request to explain what the depclean would
+// remove, from parts, as ExplainUpdate's.
+func ExplainDepclean(parts ...Part) Request {
+	return Request{Instructions: explainDepclean, Parts: parts}
 }
 
 // InvestigateFailure returns the request to investigate a failed step from

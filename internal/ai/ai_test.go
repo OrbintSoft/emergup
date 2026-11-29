@@ -93,6 +93,25 @@ func TestInvestigatingAFailureHasItsInstructions(t *testing.T) {
 	assert.Equal(t, failure().Parts, request.Parts)
 }
 
+func TestExplainingThePlansHasTheirInstructions(t *testing.T) {
+	t.Parallel()
+
+	command := ai.Part{Title: "The command", Text: "emerge --pretend @world\n"}
+
+	update := ai.ExplainUpdate(command)
+	assert.Contains(t, update.Instructions, "shows what the update of the system would do")
+	assert.Contains(t, update.Instructions, "the blocks and the conflicts")
+	assert.Equal(t, []ai.Part{command}, update.Parts)
+
+	depclean := ai.ExplainDepclean(command)
+	assert.Contains(t, depclean.Instructions, "the packages that nothing on the system needs")
+	assert.Contains(t, depclean.Instructions, "emerge\n  --noreplace")
+
+	for _, request := range []ai.Request{update, depclean} {
+		assert.Contains(t, request.Instructions, "nothing you write is run")
+	}
+}
+
 func TestTheCommandBackendSendsTheRequestOnItsStandardInput(t *testing.T) {
 	t.Parallel()
 

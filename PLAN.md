@@ -1044,7 +1044,19 @@ check before the run (6.2, 6.4).
         `ai.RunProposal`. The request also says where the failure report
         is. AI-4 and AI-8 are done; AI-1 stays partial until the API
         backend (9.7).
-- [ ] **9.6** Explain the plans of the update and of the depclean (AI-12).
+- [x] **9.6** Explain the plans of the update and of the depclean (AI-12).
+      Decided with the maintainer on 2026-11-29: `e`, and `c` with Claude
+      Code, at "Update these packages?" and "Remove these packages?"; no
+      `i` nor `d`. The material is the command line of the `--pretend`
+      and its output as captured, without escapes; the instructions are
+      files of their own, one for the update and one for the depclean.
+      The steps get the assistant as the news step does.
+      - Built: `pretended` offers the AI actions of its question, about
+        "what emerge would do", with the parts "The command" (the line of
+        the `--pretend`, as the log writes it) and "What emerge would do"
+        (its output as captured, without escapes);
+        `internal/ai/explain-update.txt` and `explain-depclean.txt`
+        (`ai.ExplainUpdate`, `ai.ExplainDepclean`). AI-12 is done.
 - [ ] **9.7** Anthropic API backend (official Go SDK).
 - **9.8** Generic command backend: moved into 9.2.
 

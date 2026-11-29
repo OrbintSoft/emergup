@@ -7,12 +7,14 @@ import (
 	"context"
 	"io"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
@@ -72,6 +74,9 @@ type updateRun struct {
 	keys   keys
 	runner runnertest.Fake
 	out    bytes.Buffer
+	// withAI gives the run an assistant, whose backend runs on ai.
+	withAI bool
+	ai     runnertest.Fake
 }
 
 // newUpdateRun returns a run whose pretend prints testdata/pretend, with
@@ -97,7 +102,12 @@ func (r *updateRun) step(t *testing.T) pipeline.Step {
 	cfg := config.Default()
 	cfg.Steps.Update = r.cfg
 
-	for _, step := range steps.BuiltIn(cfg, steps.Options{}) {
+	var assistant *ai.Assistant
+	if r.withAI {
+		assistant = assistantOn(&r.ai, r.env().Menu)
+	}
+
+	for _, step := range steps.BuiltIn(cfg, steps.Options{ForceSync: false, Assistant: assistant}) {
 		if step.Name() == updateName {
 			return step
 		}
@@ -489,4 +499,35 @@ func TestUpdateSaysWhenEmergeCannotCheckTheExcludedPackages(t *testing.T) {
 		{Text: "could not check the excluded packages for an update: " + errCannotStart.Error(), Rows: nil},
 	}, outcome.Notes)
 	assert.Len(t, run.runner.Commands(), 3, "nothing is checked alone")
+}
+
+func TestUpdateExplainsWhatEmergeWouldDoWithAI(t *testing.T) {
+	t.Parallel()
+
+	const aiQuestion = "==> Update these packages? [Y/s/a/e/?] "
+
+	run := newUpdateRun(t, "pretend_one_coloured.txt", 'e', 'y', ui.KeyEnter)
+	run.withAI = true
+
+	outcome := run.step(t).Run(t.Context(), run.env())
+	assert.Equal(t, pipeline.Success(), outcome)
+
+	out := run.out.String()
+	assert.True(t, strings.HasPrefix(out, aiQuestion+"explain what emerge would do\n==> To send to ask-ai:\n"), out)
+	assert.True(t, strings.HasSuffix(out, "==> The answer of ask-ai:\n"+aiQuestion+"update them\n"),
+		"the same question again: %s", out)
+
+	assert.Equal(t, []string{ai.ExplainUpdate(
+		ai.Part{
+			Title: "The command",
+			Text:  "emerge --verbose --update --deep --newuse --verbose-conflicts --pretend --color=n @world\n",
+		},
+		ai.Part{
+			Title: "What emerge would do",
+			Text: "[ebuild     U  ] app-misc/example-2.0::gentoo [1.0::gentoo] USE=\"-doc\" 120 KiB\n\n" +
+				"Total: 1 package (1 upgrade), Size of downloads: 120 KiB\n",
+		},
+		aProfile(),
+	).Text()}, run.ai.Inputs(), "the command line and its output without colours, then the profile")
+	assert.Equal(t, []runner.Command{update(true, "--color=n"), update(false, "--color=n")}, run.runner.Commands())
 }

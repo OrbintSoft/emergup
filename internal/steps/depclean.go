@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/ui"
@@ -26,6 +27,8 @@ var nothingToUnmerge = regexp.MustCompile(`(?m)^Number to remove:\s+0\s*$`)
 // emerge would remove with --pretend, asks, then removes them.
 type depcleanStep struct {
 	config config.Step
+	// assistant, nil for none, explains what the depclean would remove.
+	assistant *ai.Assistant
 }
 
 // Name implements pipeline.Step.
@@ -61,6 +64,8 @@ func (d depcleanStep) work() pretended {
 		goOn:        ui.Action{Key: 'y', Name: "remove them"},
 		skip:        ui.Action{Key: 's', Name: "skip the depclean"},
 		skipped:     notRemoved,
+		assistant:   d.assistant,
+		explain:     ai.ExplainDepclean,
 	}
 }
 

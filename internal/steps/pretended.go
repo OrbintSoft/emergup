@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
 	"github.com/OrbintSoft/emergup/internal/ui"
@@ -29,6 +30,10 @@ type pretended struct {
 	goOn     ui.Action
 	skip     ui.Action
 	skipped  string
+	// assistant, nil for none, explains what emerge would do at the
+	// question, with the request explain makes.
+	assistant *ai.Assistant
+	explain   func(parts ...ai.Part) ai.Request
 }
 
 // run runs the pretend, unprivileged since it changes nothing, its output
@@ -51,13 +56,26 @@ func (p pretended) run(ctx context.Context, env pipeline.Env) pipeline.Outcome {
 		return pipeline.Skip(p.nothingDone)
 	}
 
-	if outcome, goOn := confirm(ctx, env, p.question, p.goOn, p.skip, p.skipped, nil); !goOn {
+	helps := p.helps(pretend, runner.StripEscapes(string(result.Output)))
+	if outcome, goOn := confirm(ctx, env, p.question, p.goOn, p.skip, p.skipped, helps); !goOn {
 		return outcome
 	}
 
 	command := p.command(env, false)
 
 	return runElevated(ctx, env, command, command[0])
+}
+
+// helps returns the AI actions of the question about what pretend, emerge's
+// command line, showed: shown, without its colours.
+func (p pretended) helps(pretend []string, shown string) []ai.Help {
+	parts := []ai.Part{
+		{Title: "The command", Text: runner.CommandLine(pretend) + "\n"},
+		{Title: "What emerge would do", Text: shown},
+	}
+
+	return p.assistant.Helps("what emerge would do", func(context.Context) ai.Request { return p.explain(parts...) },
+		ai.Offers{Proposing: nil, Investigating: nil})
 }
 
 // lines says what run would run, without running the pretend, which takes
