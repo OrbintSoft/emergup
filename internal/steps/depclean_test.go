@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
@@ -33,6 +34,9 @@ type depcleanRun struct {
 	keys   keys
 	runner runnertest.Fake
 	out    bytes.Buffer
+	// withAI gives the run an assistant, whose backend runs on ai.
+	withAI bool
+	ai     runnertest.Fake
 }
 
 // newDepcleanRun returns a run whose pretend prints testdata/pretend, and
@@ -55,7 +59,12 @@ func newDepcleanRun(t *testing.T, pretend string, keys ...rune) *depcleanRun {
 func (r *depcleanRun) step(t *testing.T) pipeline.Step {
 	t.Helper()
 
-	for _, step := range steps.BuiltIn(config.Default(), steps.Options{}) {
+	var assistant *ai.Assistant
+	if r.withAI {
+		assistant = assistantOn(&r.ai, r.env().Menu)
+	}
+
+	for _, step := range steps.BuiltIn(config.Default(), steps.Options{ForceSync: false, Assistant: assistant}) {
 		if step.Name() == depcleanName {
 			return step
 		}
@@ -210,4 +219,28 @@ func TestDepcleanPretendShowsBothCommands(t *testing.T) {
 		"then, once confirmed: emerge --depclean --color=n",
 	}, lines)
 	assert.Empty(t, run.runner.Commands(), "emerge does not run")
+}
+
+func TestDepcleanExplainsWhatEmergeWouldDoWithAI(t *testing.T) {
+	t.Parallel()
+
+	const aiQuestion = "==> Remove these packages? [Y/s/a/e/?] "
+
+	output, err := os.ReadFile("testdata/depclean_one.txt")
+	require.NoError(t, err)
+
+	run := newDepcleanRun(t, "depclean_one.txt", 'e', 'y', 's')
+	run.withAI = true
+
+	outcome := run.step(t).Run(t.Context(), run.env())
+	assert.Equal(t, pipeline.Skip("you chose not to remove them"), outcome)
+	assert.Contains(t, run.out.String(), aiQuestion+"explain what emerge would do\n==> To send to ask-ai:\n")
+	assert.Contains(t, run.out.String(), "==> The answer of ask-ai:\n"+aiQuestion+"skip the depclean\n")
+
+	assert.Equal(t, []string{ai.ExplainDepclean(
+		ai.Part{Title: "The command", Text: "emerge --depclean --pretend --color=n\n"},
+		ai.Part{Title: "What emerge would do", Text: string(output)},
+		aProfile(),
+	).Text()}, run.ai.Inputs())
+	assert.Equal(t, []runner.Command{depclean(true, "n")}, run.runner.Commands(), "nothing removed")
 }

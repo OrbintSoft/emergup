@@ -26,10 +26,10 @@ func BuiltIn(cfg config.Config, options Options) []pipeline.Step {
 	return []pipeline.Step{
 		syncStep{config: built.Sync, force: options.ForceSync},
 		newsStep{config: built.News, assistant: options.Assistant},
-		updateStep{config: built.Update},
+		updateStep{config: built.Update, assistant: options.Assistant},
 		liveStep{config: built.LiveRebuild},
 		preservedStep{config: built.PreservedRebuild},
 		configFilesStep{config: built.ConfigFiles},
-		depcleanStep{config: built.Depclean},
+		depcleanStep{config: built.Depclean, assistant: options.Assistant},
 	}
 }
