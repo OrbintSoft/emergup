@@ -27,6 +27,23 @@ type AI struct {
 	ClaudeCode ClaudeCodeBackend `toml:"claude-code"`
 	// Command is the command backend.
 	Command CommandBackend `toml:"command"`
+	// Investigation is what the agent that investigates a failed step may
+	// do.
+	Investigation Investigation `toml:"investigation"`
+}
+
+// Investigation is what the agent that investigates a failed step may do,
+// as the invoking user: read the files of the state directory and of
+// Directories, and run the commands of Commands, each a program and its
+// arguments, run exactly so, or ending with " *" for any arguments after
+// them. The commands of DeniedCommands, with any arguments, are refused
+// even when the backend deems them read-only. Budget is the most an
+// investigation spends, in dollars; 0 sets no limit.
+type Investigation struct {
+	Directories    Entries `toml:"directories"`
+	Commands       Entries `toml:"commands"`
+	DeniedCommands Entries `toml:"denied-commands"`
+	Budget         float64 `toml:"budget"`
 }
 
 // ClaudeCodeBackend is Claude Code, run as the invoking user.
@@ -280,6 +297,10 @@ const defaultInterval = Duration(24 * time.Hour)
 // logs.
 const defaultKeep = 10
 
+// defaultBudget is the most an investigation spends by default, in
+// dollars.
+const defaultBudget = 1.0
+
 // Default returns the generic defaults, a new value on every call. They suit
 // any Gentoo system: every built-in step enabled, running Portage's own tools,
 // nothing excluded or always synced, and no custom steps or hooks. The colours are among the sixteen
@@ -325,6 +346,19 @@ func Default() Config {
 			Backend:    BackendNone,
 			ClaudeCode: ClaudeCodeBackend{Command: []string{"claude", "--safe-mode"}},
 			Command:    CommandBackend{Command: []string{}},
+			Investigation: Investigation{
+				Directories: Entries{
+					"/etc/portage", "/var/db/repos", "/var/db/pkg", "/var/log/portage", "/var/tmp/portage",
+					"/usr/src/linux",
+				},
+				Commands: Entries{
+					"emerge --pretend *", "emerge --info", "emerge --version", "portageq *", "qlist *", "qfile *",
+					"qdepends *", "quse *", "qsize *", "equery *", "eix *", "eselect profile show",
+					"eselect profile list", "gcc --version", "uname -a", "df -h", "free -h",
+				},
+				DeniedCommands: Entries{"ps", "hostname", "who", "w", "last"},
+				Budget:         defaultBudget,
+			},
 		},
 	}
 }

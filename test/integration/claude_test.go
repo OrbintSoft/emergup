@@ -18,7 +18,7 @@ import (
 const (
 	claudeCalls    = "/tmp/emergup-test-claude"
 	claudeRequests = "/tmp/emergup-test-claude-request-"
-	claudePrompt   = "==> Run this step again? [r/s/a/e/c/?] "
+	claudePrompt   = "==> Run this step again? [r/s/a/e/i/c/?] "
 )
 
 // claudeCall matches a call of the Claude Code of the tests: the user, the

@@ -9,9 +9,10 @@
 # /tmp/emergup-test-claude a line with the user it runs as, its working
 # directory and its arguments. With -p it saves the request it reads on
 # its standard input to /tmp/emergup-test-claude-request-<session> and
-# answers with the events of Claude Code's stream-json output, those of the
-# proposal of the tests for a request for commands when a test has
-# installed it; otherwise it is a chat that writes one line and ends.
+# answers with the events of Claude Code's stream-json output: those of the
+# proposal of the tests for a request for commands, and those of the
+# investigation of the tests for a request in don't ask mode, when a test
+# has installed them; otherwise it is a chat that writes one line and ends.
 
 set -euo pipefail
 
@@ -31,11 +32,13 @@ printf 'user=%s dir=%s args=%s\n' "$(id -un)" "$PWD" "$*" >>/tmp/emergup-test-cl
 
 session=""
 print=false
+investigating=false
 previous=""
 
 for argument in "$@"; do
 	case "$previous" in
 	--session-id | --resume) session="$argument" ;;
+	--permission-mode) [[ "$argument" == "dontAsk" ]] && investigating=true ;;
 	esac
 
 	if [[ "$argument" == "-p" ]]; then
@@ -52,6 +55,13 @@ fi
 
 request="/tmp/emergup-test-claude-request-$session"
 cat >"$request"
+
+investigation=/usr/local/share/emergup-test/claude-investigation.jsonl
+
+if "$investigating" && [[ -e "$investigation" ]]; then
+	sed "s/@SESSION@/$session/g" "$investigation"
+	exit 0
+fi
 
 proposal=/usr/local/share/emergup-test/claude-proposal.jsonl
 

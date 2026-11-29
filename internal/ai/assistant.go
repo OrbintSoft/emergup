@@ -31,13 +31,23 @@ type Help struct {
 	Do     func(ctx context.Context) error
 }
 
+// Offers are the AI actions a question offers besides e and c, each when
+// it is set.
+type Offers struct {
+	// Proposing offers d, which asks for commands to run.
+	Proposing *Proposing
+	// Investigating offers i, which investigates, when the backend does.
+	Investigating *Investigating
+}
+
 // Helps returns the AI actions of one question about subject, such as "the
-// failure", whose request gives what to send: e explains it, c chats about
-// it when the backend chats, and d asks for commands to run as proposing
-// says, nil for none. They share a new conversation, so that a chat goes
-// on from an explanation. A request is gathered only when an action sends
-// it. A nil assistant has no AI action.
-func (a *Assistant) Helps(subject string, request func(ctx context.Context) Request, proposing *Proposing) []Help {
+// failure", whose request gives what to send: e explains it, i
+// investigates it when offers say so and the backend investigates, c chats
+// about it when the backend chats, and d asks for commands to run when
+// offers say so. They share a new conversation, so that a chat goes on from
+// an explanation. A request is gathered only when an action sends it. A
+// nil assistant has no AI action.
+func (a *Assistant) Helps(subject string, request func(ctx context.Context) Request, offers Offers) []Help {
 	if a == nil {
 		return nil
 	}
@@ -53,12 +63,16 @@ func (a *Assistant) Helps(subject string, request func(ctx context.Context) Requ
 
 	helps := []Help{explain}
 
+	if investigator, investigates := a.Backend.(Investigator); investigates && offers.Investigating != nil {
+		helps = append(helps, a.investigate(subject, offers.Investigating, investigator, conversation))
+	}
+
 	if chatter, chats := a.Backend.(Chatter); chats {
 		helps = append(helps, a.chat(subject, request, chatter, conversation))
 	}
 
-	if proposing != nil {
-		helps = append(helps, a.propose(proposing, conversation))
+	if offers.Proposing != nil {
+		helps = append(helps, a.propose(offers.Proposing, conversation))
 	}
 
 	return helps

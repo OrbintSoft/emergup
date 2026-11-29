@@ -280,7 +280,7 @@ func runSteps(ctx context.Context, env Env, cfg config.Config, printer ui.Printe
 	stepsEnv.Observer = failures
 	// A run directory is runs/<name> in the state directory.
 	assistant := newAssistant(cfg.AI, env, failures.recorder.Next, stepsEnv.Menu, filepath.Dir(filepath.Dir(run.Dir)))
-	stepsEnv.FailureHelps = failures.helps(assistant)
+	stepsEnv.FailureHelps = failures.helps(assistant, cfg.AI.Investigation, stepsEnv.Runner)
 
 	sayWhatDoasMustKeep(printer, program, cfg.Elevation.KeepEnv, stepsEnv.Hooks)
 

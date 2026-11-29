@@ -11,6 +11,9 @@ import (
 	"github.com/OrbintSoft/emergup/internal/ai"
 )
 
+// noCommandsListed is why an object without commands is no proposal.
+const noCommandsListed = "it lists no commands"
+
 // aProposal is the answer of an AI that proposes two commands, and notes.
 const aProposal = `{"commands": [
   {"command": ["eselect", "profile", "set", "default/linux/amd64/23.0"], "root": true,
@@ -80,8 +83,9 @@ func TestAnAnswerThatIsNoProposalSaysWhy(t *testing.T) {
 		{"two objects", aProposal + aProposal, "something follows the object"},
 		{"a list", "[" + aProposal + "]", "cannot unmarshal array"},
 		{"an unknown field", `{"commands": [], "run": true}`, `unknown field "run"`},
-		{"no commands", `{"notes": "Read them."}`, "it lists no commands"},
-		{"nothing", "null", "it lists no commands"},
+		{"a diagnosis", `{"diagnosis": "It dies.", "commands": []}`, `unknown field "diagnosis"`},
+		{"no commands", `{"notes": "Read them."}`, noCommandsListed},
+		{"nothing", "null", noCommandsListed},
 		{"notes that are not text", `{"commands": [], "notes": 3}`, "cannot unmarshal number"},
 		{"a command without one", oneCommand(`"root": true, "why": "Fix it."`), "command 2: it has no program"},
 		{"an empty program", oneCommand(`"command": [""], "root": true, "why": "Fix it."`), "command 2: it has no program"},
@@ -106,6 +110,45 @@ func TestAnAnswerThatIsNoProposalSaysWhy(t *testing.T) {
 			_, err := ai.ParseProposal(tt.answer)
 			require.ErrorIs(t, err, ai.ErrNotAProposal)
 			assert.Contains(t, err.Error(), "the answer is not a list of commands: ")
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
+func TestAFindingIsADiagnosisAndAProposal(t *testing.T) {
+	t.Parallel()
+
+	answer := `{"diagnosis": "The compile phase dies.\nThe sources need a newer compiler.", ` + aProposal[1:]
+
+	got, err := ai.ParseFinding("```json\n" + answer + "\n```")
+	require.NoError(t, err)
+	assert.Equal(t, ai.Finding{
+		Diagnosis: "The compile phase dies.\nThe sources need a newer compiler.",
+		Proposal:  proposed(),
+	}, got)
+}
+
+func TestAnAnswerThatIsNoFindingSaysWhy(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, answer, want string
+	}{
+		{"no diagnosis", aProposal, "it gives no diagnosis"},
+		{"a blank diagnosis", `{"diagnosis": "  ", "commands": []}`, "it gives no diagnosis"},
+		{"a diagnosis that is not text", `{"diagnosis": 1, "commands": []}`, "cannot unmarshal number"},
+		{"no commands", `{"diagnosis": "It dies."}`, noCommandsListed},
+		{"an invalid command", `{"diagnosis": "It dies.", "commands": [{"command": ["./fix"], "root": false, ` +
+			`"why": "Fix it."}]}`, `command 1: the program "./fix" is a relative path`},
+		{"prose", "It dies.", "invalid character 'I'"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := ai.ParseFinding(tt.answer)
+			require.ErrorIs(t, err, ai.ErrNotAFinding)
+			assert.Contains(t, err.Error(), "the answer is not a diagnosis with a list of commands: ")
 			assert.Contains(t, err.Error(), tt.want)
 		})
 	}

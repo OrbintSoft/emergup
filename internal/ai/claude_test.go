@@ -30,6 +30,15 @@ const (
 	resume       = "--resume"
 )
 
+// requestArgs returns the command line of a request to the Claude Code of
+// the tests, before its session: the options of every request, then
+// tools, those of its tools.
+func requestArgs(tools ...string) []string {
+	return append([]string{
+		program, safeMode, "-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
+	}, tools...)
+}
+
 // events returns the stream of a request whose answer arrives in pieces,
 // as Claude Code writes it, in session.
 func events(session string, pieces ...string) string {
@@ -107,10 +116,7 @@ func TestClaudeCodeExplainsInASessionOfItsOwn(t *testing.T) {
 	require.NoError(t, backend.Explain(t.Context(), conversation, failure()))
 	assert.Equal(t, "The compile phase dies.\nStill the compile phase.\n", out.String())
 
-	request := []string{
-		program, safeMode, "-p", "--output-format", "stream-json", "--include-partial-messages",
-		"--verbose", "--tools", "",
-	}
+	request := requestArgs("--tools", "")
 
 	commands := fake.Commands()
 	require.Len(t, commands, 2)
@@ -149,10 +155,7 @@ func TestClaudeCodeAnswersWithoutShowingIt(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Again.", answer)
 
-	request := []string{
-		program, safeMode, "-p", "--output-format", "stream-json", "--include-partial-messages",
-		"--verbose", "--tools", "",
-	}
+	request := requestArgs("--tools", "")
 
 	commands := fake.Commands()
 	require.Len(t, commands, 2)

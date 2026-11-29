@@ -6,6 +6,8 @@ import (
 	"encoding"
 	"fmt"
 	"maps"
+	"math"
+	"path"
 	"reflect"
 	"slices"
 	"strings"
@@ -98,6 +100,21 @@ func valueRules() []valueRule {
 		{key: "runs.keep", check: func(cfg *Config) error { return checkKeep(cfg.Runs.Keep) }},
 		{key: "ai.command.command", check: func(cfg *Config) error { return checkTableCommand(cfg.AI.Command.Command) }},
 		commandRule("ai.claude-code.command", func(cfg *Config) []string { return cfg.AI.ClaudeCode.Command }),
+		{
+			key:   "ai.investigation.directories",
+			check: func(cfg *Config) error { return checkDirectories(cfg.AI.Investigation.Directories) },
+		},
+		{
+			key:   "ai.investigation.commands",
+			check: func(cfg *Config) error { return checkInvestigationCommands(cfg.AI.Investigation.Commands, true) },
+		},
+		{
+			key: "ai.investigation.denied-commands",
+			check: func(cfg *Config) error {
+				return checkInvestigationCommands(cfg.AI.Investigation.DeniedCommands, false)
+			},
+		},
+		{key: "ai.investigation.budget", check: func(cfg *Config) error { return checkBudget(cfg.AI.Investigation.Budget) }},
 	}
 }
 
@@ -455,14 +472,122 @@ func checkKeep(keep int) error {
 // space, which is several entries written as one.
 func checkEntries(entries Entries) error {
 	for _, entry := range entries {
-		switch {
-		case entry == "":
-			return message("empty entry")
-		case entry == "-":
-			return message(`"-" removes nothing: write "-entry" to remove one entry or "-*" to remove them all`)
-		case strings.ContainsFunc(entry, unicode.IsSpace):
+		if err := checkRemoval(entry); err != nil {
+			return err
+		}
+
+		if strings.ContainsFunc(entry, unicode.IsSpace) {
 			return message(fmt.Sprintf("entry %q contains a space: write each one as its own entry", entry))
 		}
+	}
+
+	return nil
+}
+
+// checkDirectories rejects an entry that is no absolute directory; a
+// removal names an entry added earlier, whatever it is.
+func checkDirectories(entries Entries) error {
+	for _, entry := range entries {
+		if err := checkRemoval(entry); err != nil {
+			return err
+		}
+
+		if strings.HasPrefix(entry, "-") {
+			continue
+		}
+
+		if !path.IsAbs(entry) {
+			return message(fmt.Sprintf("directory %q is not an absolute path", entry))
+		}
+	}
+
+	return nil
+}
+
+// shellSyntax holds the characters of shell syntax, which the command of
+// an investigation cannot have: no shell runs it.
+const shellSyntax = "|&;<>()$`\\\"'?[]{}~!#\n\t"
+
+// checkInvestigationCommands rejects a command of an investigation that
+// runs no program, or that has shell syntax, or a * other than its last
+// word, or a program with a relative path; when mayRun, the commands are
+// those an investigation may run, which never elevate. A removal names an
+// entry added earlier, whatever it is.
+func checkInvestigationCommands(entries Entries, mayRun bool) error {
+	for _, entry := range entries {
+		if err := checkRemoval(entry); err != nil {
+			return err
+		}
+
+		if strings.HasPrefix(entry, "-") {
+			continue
+		}
+
+		if err := checkInvestigationCommand(entry, mayRun); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// checkInvestigationCommand rejects command as checkInvestigationCommands
+// does.
+func checkInvestigationCommand(command string, mayRun bool) error {
+	if index := strings.IndexAny(command, shellSyntax); index >= 0 {
+		return message(fmt.Sprintf("command %q has %q: no shell runs it, so it takes no shell syntax",
+			command, command[index:index+1]))
+	}
+
+	words := strings.Fields(command)
+
+	switch {
+	case len(words) == 0 || words[0] == "*":
+		return message(fmt.Sprintf("command %q has no program", command))
+	case starOutOfPlace(words):
+		return message(fmt.Sprintf("command %q: * goes only last, for any arguments after the others", command))
+	case strings.Contains(words[0], "/") && !path.IsAbs(words[0]):
+		return message(fmt.Sprintf("command %q: the program is a relative path", command))
+	case mayRun && slices.Contains(elevatingPrograms(), path.Base(words[0])):
+		return message(fmt.Sprintf("command %q runs as root: an investigation never does", command))
+	}
+
+	return nil
+}
+
+// starOutOfPlace reports whether a word of words, a command line, has a *
+// other than its last word, a * alone.
+func starOutOfPlace(words []string) bool {
+	for index, word := range words {
+		if strings.Contains(word, "*") && (word != "*" || index != len(words)-1) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// elevatingPrograms are the programs that run a command as root.
+func elevatingPrograms() []string {
+	return []string{"sudo", "doas", "run0", "su", "pkexec"}
+}
+
+// checkRemoval rejects an empty entry, and "-", which removes nothing.
+func checkRemoval(entry string) error {
+	switch entry {
+	case "":
+		return message("empty entry")
+	case "-":
+		return message(`"-" removes nothing: write "-entry" to remove one entry or "-*" to remove them all`)
+	}
+
+	return nil
+}
+
+// checkBudget rejects a budget that is no sum of dollars, 0 or more.
+func checkBudget(budget float64) error {
+	if budget < 0 || math.IsNaN(budget) || math.IsInf(budget, 0) {
+		return message("must be 0 or more; 0 sets no limit")
 	}
 
 	return nil
@@ -587,7 +712,7 @@ func describeKind(kind unstable.Kind) string {
 	names := map[unstable.Kind]string{
 		unstable.String:        "a string",
 		unstable.Integer:       anInteger,
-		unstable.Float:         "a number",
+		unstable.Float:         aNumber,
 		unstable.Bool:          aBool,
 		unstable.Array:         aList,
 		unstable.InlineTable:   aTable,

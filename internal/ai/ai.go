@@ -25,6 +25,12 @@ var explainFailure string
 //go:embed explain-news.txt
 var explainNews string
 
+// investigateFailure is what emergup asks of the AI that investigates a
+// failed step.
+//
+//go:embed investigate-failure.txt
+var investigateFailure string
+
 // proposeNews is what emergup asks of the AI about the news items just
 // read: the commands they need.
 //
@@ -69,6 +75,13 @@ func ExplainFailure(parts ...Part) Request {
 // parts, a part for each item, and the profile of the system.
 func ExplainNews(parts ...Part) Request {
 	return Request{Instructions: explainNews, Parts: parts}
+}
+
+// InvestigateFailure returns the request to investigate a failed step from
+// parts, such as its failure report, where its files are and the profile
+// of the system.
+func InvestigateFailure(parts ...Part) Request {
+	return Request{Instructions: investigateFailure, Parts: parts}
 }
 
 // ProposeNews returns the request for the commands the news items just

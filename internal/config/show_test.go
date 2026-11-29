@@ -140,7 +140,14 @@ func TestWriteTOMLWritesTheDefaults(t *testing.T) {
 		"notice = \"magenta\"  # default\n")
 	assert.Contains(t, out, "\n[runs]\nkeep = 10  # default\n")
 	assert.Contains(t, out, "\n[ai]\nbackend = \"none\"  # default\n\n[ai.claude-code]\n"+
-		"command = [\"claude\", \"--safe-mode\"]  # default\n\n[ai.command]\ncommand = []  # default\n")
+		"command = [\"claude\", \"--safe-mode\"]  # default\n\n[ai.command]\ncommand = []  # default\n\n"+
+		"[ai.investigation]\ndirectories = [\"/etc/portage\", \"/var/db/repos\", \"/var/db/pkg\", \"/var/log/portage\", "+
+		"\"/var/tmp/portage\", \"/usr/src/linux\"]  # default\n"+
+		"commands = [\"emerge --pretend *\", \"emerge --info\", \"emerge --version\", \"portageq *\", \"qlist *\", "+
+		"\"qfile *\", \"qdepends *\", \"quse *\", \"qsize *\", \"equery *\", \"eix *\", \"eselect profile show\", "+
+		"\"eselect profile list\", \"gcc --version\", \"uname -a\", \"df -h\", \"free -h\"]  # default\n"+
+		"denied-commands = [\"ps\", \"hostname\", \"who\", \"w\", \"last\"]  # default\n"+
+		"budget = 1  # default\n")
 	assert.NotContains(t, out, "[steps]\n", "a table without values of its own has no header")
 	assert.True(t, len(out) > 0 && out[len(out)-1] == '\n' && out[len(out)-2] != '\n', "ends with exactly one newline")
 }

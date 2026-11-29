@@ -1012,9 +1012,38 @@ check before the run (6.2, 6.4).
         runner, elevated as its own. `runner.CommandLine` shows a command
         as the log does. AI-7 is done; AI-8 stays partial until the
         investigation.
-- [ ] **9.5** A failed step: explain and investigate it, and apply the fix
+- [x] **9.5** A failed step: explain and investigate it, and apply the fix
       proposed after confirmation; the investigation's read-only commands in
-      the configuration, with generic defaults (AI-4).
+      the configuration, with generic defaults (AI-4). Decided with the
+      maintainer on 2026-11-28, after verifying Claude Code 2.1.325 on a
+      synthetic sandbox (refusals without asking, of reads outside the
+      allowed directories, writes, redirections, chained commands, `env`):
+      - `i` with Claude Code: `-p --tools Read,Grep,Glob,Bash
+        --permission-mode dontAsk`, the readable directories through
+        `--add-dir`, the read-only commands as `--allowedTools`, the denied
+        ones as `--disallowedTools` (which win over the commands Claude
+        Code approves by itself, such as `ps`), `--max-budget-usd`, in the
+        state directory and the question's session.
+      - Readable: the state directory and `directories`, not the home
+        directory (narrower than AI-4's "the files the user can read").
+      - `[ai.investigation]`: `directories`, `commands` ("x" exact, "x *"
+        any arguments; never sudo), `denied-commands` (ps, hostname, who,
+        w, last), `budget` (1 dollar, 0 none); generic defaults.
+      - Each file read and command run is shown as it happens, refusals
+        too; the end is a diagnosis and a proposal, run through
+        `ai.RunProposal`; then the failed step's question again.
+      - Built: `[ai.investigation]` in the configuration (its lists add up
+        across files; commands checked: no shell syntax, `*` only last, no
+        elevation); `ai.Investigator`, `ClaudeCode.Investigate` with the
+        options above, each tool's use shown once its result comes, "may
+        not" for a refusal, control characters shown as `?`, the budget's
+        end said; the `i` action of `ai.Assistant` (`ai.Offers`,
+        `ai.Investigating`): the limits on the screen before AI-2's, then
+        `internal/ai/investigate-failure.txt`, whose answer, a diagnosis
+        and a proposal, `ai.ParseFinding` reads strictly; the fix through
+        `ai.RunProposal`. The request also says where the failure report
+        is. AI-4 and AI-8 are done; AI-1 stays partial until the API
+        backend (9.7).
 - [ ] **9.6** Explain the plans of the update and of the depclean (AI-12).
 - [ ] **9.7** Anthropic API backend (official Go SDK).
 - **9.8** Generic command backend: moved into 9.2.

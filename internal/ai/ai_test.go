@@ -83,6 +83,16 @@ func TestProposingForTheNewsHasItsInstructions(t *testing.T) {
 	assert.Equal(t, []ai.Part{item}, request.Parts)
 }
 
+func TestInvestigatingAFailureHasItsInstructions(t *testing.T) {
+	t.Parallel()
+
+	request := ai.InvestigateFailure(failure().Parts...)
+	assert.Contains(t, request.Instructions, "Investigate the failure.")
+	assert.Contains(t, request.Instructions, "answer with one JSON object and\nnothing else")
+	assert.Contains(t, request.Instructions, `"diagnosis"`)
+	assert.Equal(t, failure().Parts, request.Parts)
+}
+
 func TestTheCommandBackendSendsTheRequestOnItsStandardInput(t *testing.T) {
 	t.Parallel()
 

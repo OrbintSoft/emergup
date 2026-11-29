@@ -50,9 +50,10 @@ func TestDefault(t *testing.T) {
 		},
 		Runs: Runs{Keep: 10},
 		AI: AI{
-			Backend:    BackendNone,
-			ClaudeCode: ClaudeCodeBackend{Command: []string{claude, safeMode}},
-			Command:    CommandBackend{Command: []string{}},
+			Backend:       BackendNone,
+			ClaudeCode:    ClaudeCodeBackend{Command: []string{claude, safeMode}},
+			Command:       CommandBackend{Command: []string{}},
+			Investigation: defaultInvestigation(),
 		},
 	}
 

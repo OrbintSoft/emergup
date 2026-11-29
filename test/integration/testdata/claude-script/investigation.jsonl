@@ -1,0 +1,7 @@
+{"type":"system","subtype":"init","session_id":"@SESSION@"}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"A piece of the investigation, never shown."}},"session_id":"@SESSION@"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/etc/portage/make.conf"}}]},"session_id":"@SESSION@"}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"1\tCOMMON_FLAGS=\"-O2\"","is_error":false}]},"session_id":"@SESSION@"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"cat /home/tester/.ssh/id_ed25519"}}]},"session_id":"@SESSION@"}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"Permission to use Bash has been denied because Claude Code is running in don't ask mode.","is_error":true}]},"session_id":"@SESSION@"}
+{"type":"result","subtype":"success","is_error":false,"result":"{\"diagnosis\": \"The compile phase of emergup-test/upgrade-1.2 dies: this version does not build.\", \"commands\": [{\"command\": [\"touch\", \"/var/tmp/emergup-test-fix\"], \"root\": true, \"why\": \"Marks, as root, that the fix of the integration tests ran.\"}], \"notes\": \"Mask emergup-test/upgrade-1.2 if it keeps failing.\"}","session_id":"@SESSION@"}

@@ -3,6 +3,7 @@
 package cli_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -191,7 +192,7 @@ func sessionOf(t *testing.T, args []string) (string, string) {
 func TestClaudeCodeExplainsAndChatsInOneSession(t *testing.T) {
 	t.Parallel()
 
-	const claudePrompt = "==> Run this step again? [r/s/a/e/c/?] "
+	const claudePrompt = "==> Run this step again? [r/s/a/e/i/c/?] "
 
 	sess := failingBuild(t, withClaude, 'y', 'e', 'y', 'c', 'a')
 	claudeAnswers(sess, "The sources do not compile.")
@@ -263,4 +264,138 @@ func TestTheCommandBackendHasNoChat(t *testing.T) {
 
 	_, stdout, _ := sess.run(t, commandRun)
 	assert.Contains(t, stdout, "==> Run this step again? [r/s/a/e/?] end the run\n")
+}
+
+// The question after a failure with Claude Code, and the findings of its
+// investigations in the tests.
+const (
+	investigatePrompt = "==> Run this step again? [r/s/a/e/i/c/?] "
+	aFix              = `{"diagnosis": "The sources do not compile.", "commands": [{"command": ` +
+		`["emerge", "--oneshot", "sys-devel/gcc"], "root": true, "why": "A newer compiler."}], "notes": ""}`
+	noFix = `{"diagnosis": "The sources do not compile.", "commands": []}`
+)
+
+// claudeFinds makes Claude Code answer every request of sess with the
+// events of an investigation that reads the failure report and ends with
+// finding.
+func claudeFinds(t *testing.T, sess *session, finding string) {
+	t.Helper()
+
+	result, err := json.Marshal(finding)
+	require.NoError(t, err)
+
+	sess.runner.outputs["claude --safe-mode"] = `{"type":"system","subtype":"init","session_id":"s"}` + "\n" +
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read",` +
+		`"input":{"file_path":"` + runDir + `/failure/summary.txt"}}]},"session_id":"s"}` + "\n" +
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"Step: build",` +
+		`"is_error":false}]},"session_id":"s"}` + "\n" +
+		`{"type":"result","subtype":"success","is_error":false,"result":` + string(result) + `,"session_id":"s"}` + "\n"
+}
+
+// claudeInput returns what sess sent the only Claude Code it ran.
+func claudeInput(t *testing.T, sess *session) string {
+	t.Helper()
+
+	for index, command := range sess.runner.Commands() {
+		if command.Args[0] == claudeCode {
+			return sess.runner.recorded.Inputs()[index]
+		}
+	}
+
+	require.Fail(t, "Claude Code did not run")
+
+	return ""
+}
+
+func TestAFailedStepIsInvestigatedWithClaudeCode(t *testing.T) {
+	t.Parallel()
+
+	sess := failingBuild(t, withClaude, 'y', 'i', 'y', 'r', 'a')
+	claudeFinds(t, sess, aFix)
+
+	code, stdout, _ := sess.run(t, commandRun)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stdout, investigatePrompt+"investigate the failure\n"+
+		"==> What claude may do while it investigates:\n"+
+		"    read the run directories and their failure reports, and the files of /etc/portage, /var/db/repos, "+
+		"/var/db/pkg, /var/log/portage, /var/tmp/portage, /usr/src/linux\n", "the limits of the configuration")
+	assert.Contains(t, stdout, "==> The investigation of claude:\n"+
+		"==> claude reads "+runDir+"/failure/summary.txt\n"+
+		"==> The diagnosis of claude:\n    The sources do not compile.\n")
+	assert.Contains(t, stdout, "==> Command 1 of 1, as root: emerge --oneshot sys-devel/gcc\n"+
+		"==> Run it? [r/s/a/?] run it\n"+investigatePrompt+"end the run\n", "then the question again")
+
+	runs := claudeRuns(sess)
+	require.Len(t, runs, 1)
+	assert.Subset(t, runs[0].Args, []string{
+		"--permission-mode", "dontAsk", "--add-dir", "/etc/portage", "/usr/src/linux", "--max-budget-usd", "1",
+		"Bash(emerge --info)", "Bash(ps *)",
+	})
+	assert.Equal(t, stateDir, runs[0].Dir, "in the state directory, where the reports are")
+	assert.False(t, runs[0].Root, "the agent runs as the invoking user")
+
+	input := claudeInput(t, sess)
+	assert.Contains(t, input, "Investigate the failure.")
+	assert.Contains(t, input, "\n## The failure report's summary\n\n")
+	assert.Contains(t, input, "\n## Where the failure report is\n\n"+runDir+"/failure\n")
+	assert.Contains(t, input, "\n## The system (emerge --version)\n\n"+emergeVersion+"\n")
+
+	assert.Contains(t, sess.runner.Commands(), runner.Command{
+		Args: append([]string{sudo}, strings.Fields("emerge --oneshot sys-devel/gcc")...), Mode: runner.Stream, Root: true,
+	}, "the fix confirmed runs elevated, as the steps' commands do")
+}
+
+func TestAnInvestigationHasTheLimitsOfTheConfiguration(t *testing.T) {
+	t.Parallel()
+
+	sess := failingBuild(t, withClaude+"\n[ai.investigation]\ndirectories = [\"-*\"]\n"+
+		"commands = [\"-*\", \"qlist *\"]\ndenied-commands = [\"-*\"]\nbudget = 0\n", 'y', 'i', 'y', 'a')
+	claudeFinds(t, sess, noFix)
+
+	code, stdout, _ := sess.run(t, commandRun)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stdout, "==> What claude may do while it investigates:\n"+
+		"    read the run directories and their failure reports\n"+
+		"    run qlist *\n"+
+		"    spend with no limit\n")
+	assert.Contains(t, stdout, "==> claude proposes no command.\n"+investigatePrompt+"end the run\n")
+
+	runs := claudeRuns(sess)
+	require.Len(t, runs, 1)
+	assert.Subset(t, runs[0].Args, []string{"--allowedTools", "Bash(qlist *)"})
+
+	for _, option := range []string{"--add-dir", "--max-budget-usd", "--disallowedTools"} {
+		assert.NotContains(t, runs[0].Args, option)
+	}
+}
+
+func TestTheCommandBackendDoesNotInvestigate(t *testing.T) {
+	t.Parallel()
+
+	sess := failingBuild(t, withAI, 'y', 'i', 'a')
+
+	_, stdout, _ := sess.run(t, commandRun)
+	assert.Contains(t, stdout, "==> Run this step again? [r/s/a/e/?] \n"+
+		"==> Not an answer: press one of the keys in brackets, or ? for the list.\n", "i is not an answer")
+}
+
+func TestAnInvestigationSaysWhereTheReportOfItsFailureIs(t *testing.T) {
+	t.Parallel()
+
+	const where = "\n## Where the failure report is\n\n"
+
+	sess := failingBuild(t, withClaude, 'y', 'r', 'i', 'y', 'a')
+	claudeFinds(t, sess, noFix)
+
+	code, _, _ := sess.run(t, commandRun)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, claudeInput(t, sess), where+runDir+"/failure-2\n", "the report of the second failure")
+
+	unwritten := failingBuild(t, withClaude, 'y', 'r', 'i', 'y', 'a')
+	unwritten.reports.dirs = map[string]*memoryReport{runDir + "/failure-2": nil}
+	claudeFinds(t, unwritten, noFix)
+
+	code, _, _ = unwritten.run(t, commandRun)
+	assert.Equal(t, 1, code)
+	assert.NotContains(t, claudeInput(t, unwritten), where, "the second report could not be written: none is named")
 }

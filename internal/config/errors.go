@@ -61,6 +61,7 @@ func fileError(file string, err error) *Error {
 const (
 	aBool     = "true or false"
 	anInteger = "an integer"
+	aNumber   = "a number"
 	aList     = "a list"
 	aTable    = "a table"
 
@@ -141,6 +142,7 @@ func describeGoType(name string) string {
 	described := map[string]string{
 		"bool":                   aBool,
 		"int":                    anInteger,
+		"float64":                aNumber,
 		"string":                 "a string",
 		"[]string":               aListOfStrings,
 		"[]int":                  aListOfIntegers,
@@ -170,7 +172,7 @@ func describeTOMLType(name string) string {
 	case "integer":
 		return anInteger
 	case "float":
-		return "a number"
+		return aNumber
 	case "bool", "boolean":
 		return aBool
 	case "array":
