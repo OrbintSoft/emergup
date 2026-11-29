@@ -20,7 +20,7 @@ import (
 var (
 	errNoProgram   = errors.New("no program to run")
 	errUnknownMode = errors.New("unknown mode")
-	errNoInto      = errors.New("a Save command needs somewhere to write")
+	errNoInto      = errors.New("a Save or Quiet command needs somewhere to write")
 	errTerminalIn  = errors.New("a Terminal command reads emergup's own standard input, not one of its own")
 )
 
@@ -45,6 +45,11 @@ const (
 	// command whose output is the content of a file, which neither the
 	// terminal nor the log is to get; standard error is shown and logged.
 	Save
+	// Quiet writes standard output and standard error, in the order they
+	// come and without the terminal's escape sequences, to Command.Into,
+	// and shows nothing; the log records only the command and its end: for
+	// a command whose output only an AI reads.
+	Quiet
 )
 
 // Command is a program to run, with its arguments, and its Mode.
@@ -63,7 +68,8 @@ type Command struct {
 	// at a time: a way to look at the output of a command without keeping
 	// it. A Terminal command gives it nothing.
 	Watch io.Writer
-	// Into gets the standard output of a Save command.
+	// Into gets the standard output of a Save command, and the output of a
+	// Quiet one.
 	Into io.Writer
 	// Stdin, when set, is the standard input of the command, such as a
 	// request it reads; without it the command reads nothing. A Terminal
@@ -179,8 +185,8 @@ func (e *Exec) Run(ctx context.Context, cmd Command) (Result, error) {
 
 // connect gives child the standard streams of cmd's mode: its input is
 // cmd.Stdin, output to show goes to emergup's own streams, output to
-// collect to output, output to save to cmd.Into, and what is logged to log
-// and watch. Each stream has
+// collect to output, output to save or keep quiet to cmd.Into, and what is
+// logged to log and watch. Each stream has
 // its own plainWriter: they are written to at the same time, and an escape
 // sequence of one must not end in the other.
 func (e *Exec) connect(child *exec.Cmd, cmd Command, log io.Writer, watch *watcher, output io.Writer) error {
@@ -204,16 +210,33 @@ func (e *Exec) connect(child *exec.Cmd, cmd Command, log io.Writer, watch *watch
 	case StreamCapture:
 		child.Stdout = io.MultiWriter(orDiscard(e.Stdout), logged(), output)
 		child.Stderr = io.MultiWriter(orDiscard(e.Stderr), logged())
-	case Save:
-		if cmd.Into == nil {
-			return errNoInto
-		}
-
-		child.Stdout = cmd.Into
-		child.Stderr = io.MultiWriter(orDiscard(e.Stderr), logged())
+	case Save, Quiet:
+		return e.connectInto(child, cmd, logged)
 	default:
 		return fmt.Errorf("%w %d", errUnknownMode, cmd.Mode)
 	}
+
+	return nil
+}
+
+// connectInto gives child the output streams of cmd, a Save or Quiet
+// command, which write to cmd.Into; logged returns a writer to the log.
+func (e *Exec) connectInto(child *exec.Cmd, cmd Command, logged func() io.Writer) error {
+	if cmd.Into == nil {
+		return errNoInto
+	}
+
+	if cmd.Mode == Quiet {
+		// One writer for both, which exec gives a single pipe: the output
+		// keeps its order.
+		both := newPlainWriter(cmd.Into)
+		child.Stdout, child.Stderr = both, both
+
+		return nil
+	}
+
+	child.Stdout = cmd.Into
+	child.Stderr = io.MultiWriter(orDiscard(e.Stderr), logged())
 
 	return nil
 }

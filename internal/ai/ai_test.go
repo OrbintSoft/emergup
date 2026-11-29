@@ -207,7 +207,7 @@ func TestTheProfileIsTheLineOfEmergeVersion(t *testing.T) {
 
 	commands := fake.Commands()
 	require.Len(t, commands, 1)
-	assert.Equal(t, []string{"emerge", "--version"}, commands[0].Args)
+	assert.Equal(t, []string{emerge, "--version"}, commands[0].Args)
 	assert.Equal(t, runner.Capture, commands[0].Mode)
 	assert.False(t, commands[0].Root, "it changes nothing")
 }
@@ -227,7 +227,7 @@ func TestTheInfoIsEmergeInfo(t *testing.T) {
 
 	commands := fake.Commands()
 	require.Len(t, commands, 1)
-	assert.Equal(t, []string{"emerge", "--info"}, commands[0].Args)
+	assert.Equal(t, []string{emerge, "--info"}, commands[0].Args)
 	assert.False(t, commands[0].Root)
 }
 

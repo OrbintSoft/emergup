@@ -15,16 +15,18 @@ import (
 )
 
 // Limits are what the agent of an investigation may do, besides reading the
-// files of the directory it runs in: read the files of Directories, run
+// files of emergup's state directory: read the files of Directories, run
 // the commands of Commands, each a program and its arguments run exactly
 // so, or ending with " *" for any arguments after them, and never those of
-// DeniedCommands, with any arguments. Budget is the most it spends, in
-// dollars; 0 sets no limit.
+// DeniedCommands, with any arguments. Budget is the most Claude Code
+// spends, in dollars, and Tokens the most an investigation through the
+// API reads and writes, as its task budget counts them; 0 sets no limit.
 type Limits struct {
 	Directories    []string
 	Commands       []string
 	DeniedCommands []string
 	Budget         float64
+	Tokens         int
 }
 
 // Investigator is a backend that also investigates: an agent that reads the
@@ -36,6 +38,9 @@ type Investigator interface {
 	// what limits allow, shows what it does as it does it, and returns its
 	// answer, which it shows to nobody.
 	Investigate(ctx context.Context, conversation *Conversation, request Request, limits Limits) (string, error)
+	// Spending says what the agent may spend of limits, as the list of what
+	// it may do says it.
+	Spending(limits Limits) string
 }
 
 // errBudgetReached is the error of a request that reached the most it may
@@ -61,6 +66,15 @@ func (c ClaudeCode) Investigate(ctx context.Context, conversation *Conversation,
 	}
 
 	return answer, err
+}
+
+// Spending implements Investigator: Budget, in dollars.
+func (c ClaudeCode) Spending(limits Limits) string {
+	if limits.Budget > 0 {
+		return "spend at most $" + strconv.FormatFloat(limits.Budget, 'f', -1, 64)
+	}
+
+	return "spend with no limit"
 }
 
 // investigationOptions returns the options of Claude Code that let it do
@@ -147,12 +161,7 @@ func (a *toolActivity) read(kind string, content json.RawMessage) {
 			}
 
 			delete(a.uses, block.ToolUseID)
-
-			if block.IsError && refused(block.Content) {
-				a.printer.Notice(a.agent + " may not " + action.do + " " + printable(action.what))
-			} else {
-				a.printer.Info(a.agent + " " + action.does + " " + printable(action.what))
-			}
+			showUse(a.printer, a.agent, action, block.IsError && refused(block.Content))
 		}
 	}
 }
@@ -170,17 +179,25 @@ func actionOf(name string, input json.RawMessage) toolAction {
 
 	switch name {
 	case "Read":
-		return toolAction{does: "reads", do: "read", what: fields.FilePath}
+		return reading(fields.FilePath)
 	case "Bash":
-		return toolAction{does: "runs", do: "run", what: fields.Command}
+		return running(fields.Command)
 	case "Grep":
-		return toolAction{does: "searches", do: "search", what: "for " + strconv.Quote(fields.Pattern) + in(fields.Path)}
+		return searching("for " + strconv.Quote(fields.Pattern) + in(fields.Path))
 	case "Glob":
-		return toolAction{does: "lists", do: "list", what: fields.Pattern + in(fields.Path)}
+		return listing(fields.Pattern + in(fields.Path))
 	}
 
-	return toolAction{does: "uses", do: "use", what: name}
+	return using(name)
 }
+
+// The actions of the tools, which read, run, search, list, or anything
+// else, what.
+func reading(what string) toolAction   { return toolAction{does: "reads", do: "read", what: what} }
+func running(what string) toolAction   { return toolAction{does: "runs", do: "run", what: what} }
+func searching(what string) toolAction { return toolAction{does: "searches", do: "search", what: what} }
+func listing(what string) toolAction   { return toolAction{does: "lists", do: "list", what: what} }
+func using(what string) toolAction     { return toolAction{does: "uses", do: "use", what: what} }
 
 // in returns " in dir", or nothing when dir is not given: the directory
 // the agent runs in.

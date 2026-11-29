@@ -148,7 +148,7 @@ func TestWriteTOMLWritesTheDefaults(t *testing.T) {
 		"\"qfile *\", \"qdepends *\", \"quse *\", \"qsize *\", \"equery *\", \"eix *\", \"eselect profile show\", "+
 		"\"eselect profile list\", \"gcc --version\", \"uname -a\", \"df -h\", \"free -h\"]  # default\n"+
 		"denied-commands = [\"ps\", \"hostname\", \"who\", \"w\", \"last\"]  # default\n"+
-		"budget = 1  # default\n")
+		"budget = 1  # default\ntokens = 250000  # default\n")
 	assert.NotContains(t, out, "[steps]\n", "a table without values of its own has no header")
 	assert.True(t, len(out) > 0 && out[len(out)-1] == '\n' && out[len(out)-2] != '\n', "ends with exactly one newline")
 }

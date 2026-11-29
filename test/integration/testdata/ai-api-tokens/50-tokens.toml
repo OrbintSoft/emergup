@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# An investigation through the API that may read and write a single token:
+# it ends after its first turn.
+
+[ai.investigation]
+tokens = 1

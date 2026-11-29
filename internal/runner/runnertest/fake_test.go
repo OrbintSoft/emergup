@@ -100,6 +100,21 @@ func TestFakeSavesTheOutputOfASaveCommand(t *testing.T) {
 	assert.Empty(t, result.Output, "a Save command collects nothing")
 }
 
+func TestFakeWritesTheOutputOfAQuietCommand(t *testing.T) {
+	t.Parallel()
+
+	var fake runnertest.Fake
+
+	fake.Script(runnertest.Answer{Result: runner.Result{ExitCode: 0, Output: []byte("the output\n")}})
+
+	var into strings.Builder
+
+	result, err := fake.Run(t.Context(), runner.Command{Args: []string{"qlist"}, Mode: runner.Quiet, Into: &into})
+	require.NoError(t, err)
+	assert.Equal(t, "the output\n", into.String())
+	assert.Empty(t, result.Output, "a Quiet command collects nothing")
+}
+
 func TestFakeReadsTheStandardInputOfACommand(t *testing.T) {
 	t.Parallel()
 

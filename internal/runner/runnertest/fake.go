@@ -83,8 +83,8 @@ func (f *Fake) Run(ctx context.Context, cmd runner.Command) (runner.Result, erro
 		_, _ = io.WriteString(cmd.Watch, answer.Watched)
 	}
 
-	// A Save command writes its output to Into and collects none.
-	if cmd.Mode == runner.Save && cmd.Into != nil {
+	// A Save or Quiet command writes its output to Into and collects none.
+	if (cmd.Mode == runner.Save || cmd.Mode == runner.Quiet) && cmd.Into != nil {
 		_, _ = cmd.Into.Write(answer.Result.Output)
 		answer.Result.Output = nil
 	}

@@ -40,12 +40,15 @@ type AI struct {
 // arguments, run exactly so, or ending with " *" for any arguments after
 // them. The commands of DeniedCommands, with any arguments, are refused
 // even when the backend deems them read-only. Budget is the most an
-// investigation spends, in dollars; 0 sets no limit.
+// investigation by Claude Code spends, in dollars, and Tokens the most an
+// investigation through the API reads and writes, in tokens, without what
+// it reads again from the API's cache; 0 sets no limit.
 type Investigation struct {
 	Directories    Entries `toml:"directories"`
 	Commands       Entries `toml:"commands"`
 	DeniedCommands Entries `toml:"denied-commands"`
 	Budget         float64 `toml:"budget"`
+	Tokens         int     `toml:"tokens"`
 }
 
 // ClaudeCodeBackend is Claude Code, run as the invoking user.
@@ -322,9 +325,13 @@ const defaultInterval = Duration(24 * time.Hour)
 // logs.
 const defaultKeep = 10
 
-// defaultBudget is the most an investigation spends by default, in
-// dollars.
+// defaultBudget is the most an investigation by Claude Code spends by
+// default, in dollars.
 const defaultBudget = 1.0
+
+// defaultTokens is the most an investigation through the API reads and
+// writes by default: about what defaultBudget buys of the default model.
+const defaultTokens = 250000
 
 // Default returns the generic defaults, a new value on every call. They suit
 // any Gentoo system: every built-in step enabled, running Portage's own tools,
@@ -384,6 +391,7 @@ func Default() Config {
 				},
 				DeniedCommands: Entries{"ps", "hostname", "who", "w", "last"},
 				Budget:         defaultBudget,
+				Tokens:         defaultTokens,
 			},
 		},
 	}

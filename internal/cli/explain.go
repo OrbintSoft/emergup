@@ -126,6 +126,7 @@ func limitsOf(investigation config.Investigation) ai.Limits {
 		Commands:       investigation.Commands,
 		DeniedCommands: investigation.DeniedCommands,
 		Budget:         investigation.Budget,
+		Tokens:         investigation.Tokens,
 	}
 }
 
@@ -173,8 +174,9 @@ func newsAssistant(cfg config.AI, env Env, run runner.Runner, menu ui.Menu) *ai.
 }
 
 // aiBackend returns the backend that cfg chooses, which runs with run, or
-// nil for none; Claude Code runs in stateDir, and it and the API show their
-// answers with printer; the API calls the client env gives.
+// nil for none; Claude Code runs in stateDir, the API's investigations run
+// their commands there, and both show their answers with printer; the API
+// calls the client env gives.
 //
 //nolint:ireturn // The backend that the configuration chooses.
 func aiBackend(cfg config.AI, env Env, run runner.Runner, stateDir string, printer ui.Printer) ai.Backend {
@@ -186,7 +188,10 @@ func aiBackend(cfg config.AI, env Env, run runner.Runner, stateDir string, print
 	case config.BackendClaudeCode:
 		return ai.ClaudeCode{Runner: run, Args: cfg.ClaudeCode.Command, Dir: stateDir, Printer: printer}
 	case config.BackendAPI:
-		return ai.API{Client: env.apiClient(), Model: cfg.API.Model, Effort: cfg.API.Effort.String(), Printer: printer}
+		return ai.API{
+			Client: env.apiClient(), Model: cfg.API.Model, Effort: cfg.API.Effort.String(), Printer: printer, Runner: run,
+			Dir: stateDir,
+		}
 	}
 
 	return nil

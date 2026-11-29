@@ -28,6 +28,7 @@ const (
 	emptyEntry     = "empty entry"
 	emptyProgram   = "empty program"
 	otherFile      = "/f.toml"
+	notAnInteger   = "expected an integer, found a string"
 )
 
 // problems returns every *Error that err joins, in order.
@@ -164,7 +165,7 @@ func TestLoadReportsWhereEachProblemIs(t *testing.T) {
 		},
 		{
 			"string for an integer", "[runs]\nkeep = \"ten\"\n",
-			2, 8, keyKeep, "expected an integer, found a string",
+			2, 8, keyKeep, notAnInteger,
 		},
 		{
 			"empty target", "[steps.update]\ntarget = \"\"\n",

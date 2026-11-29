@@ -280,17 +280,21 @@
 
 [ai.investigation]
 # What the agent that investigates a failed step may do, with Claude Code
-# (i at the question after it), as the user who started emergup: read the
-# files of emergup's state directory, where the failure report is, and of
-# directories; and run the commands of commands, each a program and its
-# arguments, run exactly so, or ending with " *" for any arguments after
-# them. No shell runs them, and none runs as root. Claude Code may also run
-# commands it deems read-only, such as date, on those files only; the
-# commands of denied-commands, with any arguments, are refused even then.
-# Anything else it tries is refused. budget is the most an investigation
-# spends, in dollars; 0 sets no limit. The lists add up across the files,
-# as exclude does: a drop-in may add a command and take a directory away,
-# for example,
+# or the API (i at the question after it), as the user who started
+# emergup: read the files of emergup's state directory, where the failure
+# report is, and of directories; and run the commands of commands, each a
+# program and its arguments, run exactly so, or ending with " *" for any
+# arguments after them. No shell runs them, and none runs as root. Claude
+# Code may also run commands it deems read-only, such as date, on those
+# files only; the commands of denied-commands, with any arguments, are
+# refused even then. Anything else it tries is refused. The arguments a *
+# lets through may name any file, which the program then reads: end with *
+# only a command whose reading anywhere is fine to send. budget is the
+# most an investigation by Claude Code spends, in dollars; tokens the most
+# an investigation through the API reads and writes, in tokens, as the API
+# counts them, without what it reads again from its cache; 0 sets no
+# limit. The lists add up across the files, as exclude does: a drop-in may
+# add a command and take a directory away, for example,
 #
 # commands = ["eix-diff *"]
 # directories = ["-/usr/src/linux"]
@@ -299,3 +303,4 @@
 #commands = ["emerge --pretend *", "emerge --info", "emerge --version", "portageq *", "qlist *", "qfile *", "qdepends *", "quse *", "qsize *", "equery *", "eix *", "eselect profile show", "eselect profile list", "gcc --version", "uname -a", "df -h", "free -h"]
 #denied-commands = ["ps", "hostname", "who", "w", "last"]
 #budget = 1
+#tokens = 250000

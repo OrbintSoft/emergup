@@ -5,7 +5,7 @@ with the next step, or end the run.
 
 Below are the failure report emergup collected, where its files are, and a
 profile of the system. Investigate the failure. You may read the files of
-the directory you run in, where the run directories and their failure
+emergup's state directory, where the run directories and their failure
 reports are, and of the directories you were given, and run the read-only
 commands you were allowed; anything else is refused, and you cannot change
 the system. Look for the cause, then answer with one JSON object and

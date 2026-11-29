@@ -116,6 +116,7 @@ func valueRules() []valueRule {
 			},
 		},
 		{key: "ai.investigation.budget", check: func(cfg *Config) error { return checkBudget(cfg.AI.Investigation.Budget) }},
+		{key: "ai.investigation.tokens", check: func(cfg *Config) error { return checkTokens(cfg.AI.Investigation.Tokens) }},
 	}
 }
 
@@ -597,6 +598,15 @@ func checkModel(model string) error {
 // checkBudget rejects a budget that is no sum of dollars, 0 or more.
 func checkBudget(budget float64) error {
 	if budget < 0 || math.IsNaN(budget) || math.IsInf(budget, 0) {
+		return message("must be 0 or more; 0 sets no limit")
+	}
+
+	return nil
+}
+
+// checkTokens rejects a limit of tokens below 0.
+func checkTokens(tokens int) error {
+	if tokens < 0 {
 		return message("must be 0 or more; 0 sets no limit")
 	}
 

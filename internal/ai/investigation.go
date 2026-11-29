@@ -4,7 +4,6 @@ package ai
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"github.com/OrbintSoft/emergup/internal/runner"
@@ -36,7 +35,7 @@ func (a *Assistant) investigate(subject string, investigating *Investigating, in
 		Do: func(ctx context.Context) error {
 			name := a.Backend.Name()
 
-			showLimits(a.Menu.Printer, name, investigating.Limits)
+			showLimits(a.Menu.Printer, name, investigating.Limits, investigator.Spending(investigating.Limits))
 
 			request, send, err := Confirm(ctx, a.Menu, name, a.complete(ctx, investigating.Request(ctx)), a.Extras)
 			if err != nil || !send {
@@ -67,8 +66,9 @@ func (a *Assistant) investigate(subject string, investigating *Investigating, in
 }
 
 // showLimits writes with printer what the agent named agent may do within
-// limits, before the user says whether to send the request.
-func showLimits(printer ui.Printer, agent string, limits Limits) {
+// limits, and spending, what it may spend, before the user says whether to
+// send the request.
+func showLimits(printer ui.Printer, agent string, limits Limits, spending string) {
 	printer.Info("What " + agent + " may do while it investigates:")
 
 	read := "read the run directories and their failure reports"
@@ -88,11 +88,7 @@ func showLimits(printer ui.Printer, agent string, limits Limits) {
 		printer.Row(ui.KindPlain, "not run "+strings.Join(limits.DeniedCommands, ", "))
 	}
 
-	if limits.Budget > 0 {
-		printer.Row(ui.KindPlain, "spend at most $"+strconv.FormatFloat(limits.Budget, 'f', -1, 64))
-	} else {
-		printer.Row(ui.KindPlain, "spend with no limit")
-	}
+	printer.Row(ui.KindPlain, spending)
 
 	printer.Row(ui.KindPlain, "anything else it tries is refused, not asked")
 }

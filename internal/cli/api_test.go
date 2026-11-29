@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 
@@ -15,28 +16,36 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/OrbintSoft/emergup/internal/runner"
 )
 
-// The API backend of the tests, and the question after a failure with it.
+// The API backend of the tests, the question after a failure with it, the
+// key of the effort it is sent, and the program of emerge.
 const (
 	withAPI   = "\n[ai]\nbackend = \"api\"\n"
-	apiPrompt = "==> Run this step again? [r/s/a/e/?] "
+	apiPrompt = "==> Run this step again? [r/s/a/e/i/?] "
+	effortKey = "effort"
+	emerge    = "emerge"
 )
 
-// fakeAPI is a fake of the Anthropic API that answers every request with
+// fakeAPI is a fake of the Anthropic API that answers each request with
+// the next of its answers, files of testdata, then with
 // testdata/api_answer.sse, and keeps the bodies it is sent.
 type fakeAPI struct {
-	t      *testing.T
-	server *httptest.Server
-	mu     sync.Mutex
-	bodies []map[string]any
+	t       *testing.T
+	server  *httptest.Server
+	mu      sync.Mutex
+	answers []string
+	bodies  []map[string]any
 }
 
-// newFakeAPI starts a fake API that the session's API backend calls.
-func newFakeAPI(t *testing.T, sess *session) *fakeAPI {
+// newFakeAPI starts a fake API that the session's API backend calls, which
+// gives answers first.
+func newFakeAPI(t *testing.T, sess *session, answers ...string) *fakeAPI {
 	t.Helper()
 
-	fake := &fakeAPI{t: t}
+	fake := &fakeAPI{t: t, answers: answers}
 	fake.server = httptest.NewServer(fake)
 	t.Cleanup(fake.server.Close)
 	sess.api = fake
@@ -56,9 +65,14 @@ func (f *fakeAPI) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 
 	f.mu.Lock()
 	f.bodies = append(f.bodies, body)
+
+	file := "api_answer.sse"
+	if len(f.answers) > 0 {
+		file, f.answers = f.answers[0], f.answers[1:]
+	}
 	f.mu.Unlock()
 
-	answer, err := os.ReadFile("testdata/api_answer.sse")
+	answer, err := os.ReadFile("testdata/" + file)
 	if !assert.NoError(f.t, err) {
 		http.Error(writer, "no answer", http.StatusInternalServerError)
 
@@ -116,14 +130,14 @@ func TestAFailedStepIsExplainedByTheAPI(t *testing.T) {
 	code, stdout, _ := sess.run(t, commandRun)
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stdout, apiPrompt+"explain the failure\n==> To send to claude-opus-5-5:\n",
-		"e only: the API neither investigates nor chats")
+		"e and i: the API investigates, and does not chat")
 	assert.Contains(t, stdout, "==> The answer of claude-opus-5-5:\nThe sources do not compile.\n"+
 		apiPrompt+"end the run\n")
 
 	requests := fake.requests()
 	require.Len(t, requests, 1)
 	assert.Equal(t, "claude-opus-5-5", requests[0]["model"])
-	assert.Equal(t, map[string]any{"effort": "medium"}, requests[0]["output_config"])
+	assert.Equal(t, map[string]any{effortKey: "medium"}, requests[0]["output_config"])
 
 	text := firstText(t, requests[0])
 	assert.Contains(t, text, "A step of the update has just\nfailed")
@@ -146,7 +160,7 @@ func TestTheAPIBackendHasTheModelAndTheEffortOfTheConfiguration(t *testing.T) {
 	requests := fake.requests()
 	require.Len(t, requests, 1)
 	assert.Equal(t, "claude-sonnet-5-5", requests[0]["model"])
-	assert.Equal(t, map[string]any{"effort": "high"}, requests[0]["output_config"])
+	assert.Equal(t, map[string]any{effortKey: "high"}, requests[0]["output_config"])
 }
 
 func TestThereIsNoAPIAsRoot(t *testing.T) {
@@ -160,4 +174,42 @@ func TestThereIsNoAPIAsRoot(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stdout, noAIQuestion+"end the run\n", "AI is off as root")
 	assert.Empty(t, fake.requests())
+}
+
+func TestAFailedStepIsInvestigatedByTheAPI(t *testing.T) {
+	t.Parallel()
+
+	sess := failingBuild(t, withAPI+"\n[ai.investigation]\ntokens = 30000\n", 'y', 'i', 'y', 'a')
+	fake := newFakeAPI(t, sess, "api_tools.sse", "api_finding.sse")
+
+	code, stdout, _ := sess.run(t, commandRun)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stdout, apiPrompt+"investigate the failure\n"+
+		"==> What claude-opus-5-5 may do while it investigates:\n")
+	assert.Contains(t, stdout, "    read and write at most 30000 tokens, in at most 50 turns\n", "the tokens configured")
+	assert.Contains(t, stdout, "==> claude-opus-5-5 runs emerge --info\n")
+	assert.Contains(t, stdout, "==> claude-opus-5-5 proposes no command.\n"+apiPrompt+"end the run\n")
+
+	index := slices.IndexFunc(sess.runner.Commands(), func(command runner.Command) bool {
+		return command.Mode == runner.Quiet
+	})
+	require.GreaterOrEqual(t, index, 0, "the command of the investigation ran")
+
+	command := sess.runner.Commands()[index]
+	assert.Equal(t, []string{emerge, "--info"}, command.Args)
+	assert.False(t, command.Root, "as the invoking user")
+	assert.Equal(t, stateDir, command.Dir, "in the state directory")
+
+	requests := fake.requests()
+	require.Len(t, requests, 2)
+	assert.Equal(t, map[string]any{
+		effortKey: "medium", "task_budget": map[string]any{"type": "tokens", "total": float64(30000)},
+	}, requests[0]["output_config"])
+
+	system, isList := requests[0]["system"].([]any)
+	require.True(t, isList)
+	require.Len(t, system, 1)
+	assert.Contains(t, system[0], "text")
+	assert.Contains(t, system[0].(map[string]any)["text"], "\n- "+stateDir+"\n- /etc/portage\n", //nolint:forcetypeassert,lll // A block.
+		"it reads the state directory and the directories of the configuration")
 }
