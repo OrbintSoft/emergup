@@ -141,6 +141,7 @@ func TestWriteTOMLWritesTheDefaults(t *testing.T) {
 	assert.Contains(t, out, "\n[runs]\nkeep = 10  # default\n")
 	assert.Contains(t, out, "\n[ai]\nbackend = \"none\"  # default\n\n[ai.claude-code]\n"+
 		"command = [\"claude\", \"--safe-mode\"]  # default\n\n[ai.command]\ncommand = []  # default\n\n"+
+		"[ai.api]\nmodel = \"claude-opus-5-5\"  # default\neffort = \"medium\"  # default\n\n"+
 		"[ai.investigation]\ndirectories = [\"/etc/portage\", \"/var/db/repos\", \"/var/db/pkg\", \"/var/log/portage\", "+
 		"\"/var/tmp/portage\", \"/usr/src/linux\"]  # default\n"+
 		"commands = [\"emerge --pretend *\", \"emerge --info\", \"emerge --version\", \"portageq *\", \"qlist *\", "+

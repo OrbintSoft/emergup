@@ -52,7 +52,8 @@ func main() {
 		OpenReport: func(path string) (cli.ReportDir, error) {
 			return report.OpenDir(path)
 		},
-		Temp: tempfile.Files{Dir: ""},
+		Temp:         tempfile.Files{Dir: ""},
+		NewAPIClient: nil,
 	}
 	code := cli.Main(ctx, env, os.Args[0], os.Args[1:])
 

@@ -139,10 +139,10 @@ their path in the repository.
 | `internal/pipeline` | Running the steps of an update in order: each announced and confirmed, how it ended and how long it took, and the summary of the run. |
 | `internal/steps` | The built-in steps, in the order of the `[steps]` section, as the configuration sets them up. |
 | `internal/report` | The failure report of a step that fails: the packages emerge names as failed, their build logs and the queries about them, and the summary. |
-| `internal/ai` | The requests to an AI backend: what each holds, shown and confirmed before it is sent, the instructions to the AI, and the backends: a command, and Claude Code; the AI actions of a question, which share one conversation, and the question that offers them; the commands an AI proposes, read strictly, each run only once the user confirms it; the investigation of a failed step by an agent held to the limits of the configuration; and whether Claude Code is ready for the invoking user. |
+| `internal/ai` | The requests to an AI backend: what each holds, shown and confirmed before it is sent, the instructions to the AI, and the backends: a command, and Claude Code; the AI actions of a question, which share one conversation, and the question that offers them; the commands an AI proposes, read strictly, each run only once the user confirms it; the investigation of a failed step by an agent held to the limits of the configuration; the API backend, which calls the Anthropic API through its official SDK; and whether Claude Code is ready for the invoking user. |
 | `internal/tempfile` | The temporary files a command run as root reads, such as a file it puts in place: the invoking user's, readable by no other user. |
 | `internal/version` | The version `emergup version` reports. |
-| `test/integration` | The integration tests and the image they run in. |
+| `test/integration` | The integration tests and the image they run in; `fakeapi`, a fake of the Anthropic API that `make integration` builds and every container mounts, which the tests of the API backend start. |
 | `examples/etc/emergup` | The example configuration; `make test` checks that it loads and that the main file shows the generic defaults. |
 | `docs/FEATURES.md` | What emergup promises its users, one entry per feature. |
 

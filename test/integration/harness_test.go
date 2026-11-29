@@ -35,14 +35,20 @@ const (
 	imageVariable = "EMERGUP_TEST_IMAGE"
 	// The absolute path of the emergup binary under test.
 	binaryVariable = "EMERGUP_TEST_BINARY"
+	// The absolute path of the fake Anthropic API.
+	apiVariable = "EMERGUP_TEST_API"
 	// The version stamped in that binary.
 	versionVariable = "EMERGUP_TEST_VERSION"
 	// The command that runs the containers; docker when it is not set.
 	dockerVariable = "EMERGUP_TEST_DOCKER"
 )
 
-// program is emergup's command in the container: the binary under test.
-const program = "emergup"
+// program is emergup's command in the container: the binary under test;
+// fakeAPI is the fake Anthropic API.
+const (
+	program = "emergup"
+	fakeAPI = "/usr/local/bin/emergup-test-api"
+)
 
 // interactive is the option of exec that gives a command its standard
 // input.
@@ -111,6 +117,7 @@ func start(t *testing.T) *container {
 
 	started := ctr.command(t.Context(), nil, "run", "--detach", "--rm", "--network", "none",
 		"--volume", setting(t, binaryVariable)+":/usr/local/bin/emergup:ro",
+		"--volume", setting(t, apiVariable)+":"+fakeAPI+":ro",
 		setting(t, imageVariable), "sleep", "infinity")
 	require.Equal(t, 0, started.code, "the container does not start: %s", started.stderr)
 
@@ -157,6 +164,15 @@ func (c *container) emergupAs(user, input string, args ...string) result {
 func (c *container) emergupWith(env []string, args ...string) result {
 	c.t.Helper()
 
+	return c.emergupInputWith(env, "", args...)
+}
+
+// emergupInputWith runs emergup with args as tester, with input on its
+// standard input and the variables of env, each NAME=value, added to its
+// environment.
+func (c *container) emergupInputWith(env []string, input string, args ...string) result {
+	c.t.Helper()
+
 	options := make([]string, 0, 1+2*len(env))
 	options = append(options, interactive)
 
@@ -166,7 +182,7 @@ func (c *container) emergupWith(env []string, args ...string) result {
 
 	args = append([]string{program}, args...)
 
-	return c.command(c.t.Context(), strings.NewReader(""), c.execArgs(tester, options, args)...)
+	return c.command(c.t.Context(), strings.NewReader(input), c.execArgs(tester, options, args)...)
 }
 
 // emergupRun runs `emergup run` with options as tester, with input on its

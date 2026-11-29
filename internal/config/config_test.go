@@ -53,6 +53,7 @@ func TestDefault(t *testing.T) {
 			Backend:       BackendNone,
 			ClaudeCode:    ClaudeCodeBackend{Command: []string{claude, safeMode}},
 			Command:       CommandBackend{Command: []string{}},
+			API:           APIBackend{Model: "claude-opus-5-5", Effort: EffortMedium},
 			Investigation: defaultInvestigation(),
 		},
 	}

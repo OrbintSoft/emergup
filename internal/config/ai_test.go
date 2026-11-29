@@ -19,7 +19,14 @@ const (
 )
 
 // backendNames is how a problem with the backend says what it can be.
-const backendNames = "expected one of none, command, claude-code"
+const backendNames = "expected one of none, command, claude-code, api"
+
+// The key of the API's effort, and how a problem with it says what it can
+// be.
+const (
+	keyEffort    = "ai.api.effort"
+	effortChoice = "expected one of low, medium, high, xhigh, max"
+)
 
 // noCommand is what config check says of a command backend without one.
 const noCommand = "the command backend has no command: give the program that answers in [ai.command] command"
@@ -47,8 +54,32 @@ func TestTheDefaultHasNoAIBackend(t *testing.T) {
 		Backend:       BackendNone,
 		ClaudeCode:    ClaudeCodeBackend{Command: []string{claude, safeMode}},
 		Command:       CommandBackend{Command: []string{}},
+		API:           APIBackend{Model: "claude-opus-5-5", Effort: EffortMedium},
 		Investigation: defaultInvestigation(),
 	}, Default().AI)
+}
+
+func TestLoadReadsTheAPIBackend(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load(t.Context(), fstest.MapFS{
+		MainFile: file("[ai]\nbackend = \"api\"\n\n[ai.api]\nmodel = \"claude-sonnet-5-5\"\neffort = \"high\"\n"),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, BackendAPI, cfg.AI.Backend)
+	assert.Equal(t, APIBackend{Model: "claude-sonnet-5-5", Effort: EffortHigh}, cfg.AI.API)
+
+	for name, effort := range map[string]Effort{
+		"low": EffortLow, "medium": EffortMedium, "high": EffortHigh, "xhigh": EffortXHigh, "max": EffortMax,
+	} {
+		cfg, err := Load(t.Context(), fstest.MapFS{MainFile: file("[ai.api]\neffort = \"" + name + "\"\n")})
+		require.NoError(t, err, name)
+		assert.Equal(t, effort, cfg.AI.API.Effort, name)
+
+		text, err := effort.MarshalText()
+		require.NoError(t, err)
+		assert.Equal(t, name, string(text), "written as it is read")
+	}
 }
 
 func TestTheFilesAddUpWhatAnInvestigationMayDo(t *testing.T) {
@@ -244,6 +275,10 @@ func TestLoadRejectsWrongAIValues(t *testing.T) {
 		{"a list for the backend", "[ai]\nbackend = [\"none\"]\n", 2, keyBackend, backendNames + ", found a list"},
 		{"an empty program", "[ai.command]\ncommand = [\"\"]\n", 2, keyAICommand, emptyProgram},
 		{"no Claude Code command", "[ai.claude-code]\ncommand = []\n", 2, "ai.claude-code.command", emptyCommand},
+		{"no model", "[ai.api]\nmodel = \"\"\n", 2, "ai.api.model", "empty model: name the model that answers"},
+		{"a blank model", "[ai.api]\nmodel = \"  \"\n", 2, "ai.api.model", "empty model"},
+		{"an unknown effort", "[ai.api]\neffort = \"huge\"\n", 2, keyEffort, `"huge", ` + effortChoice},
+		{"an integer for the effort", "[ai.api]\neffort = 3\n", 2, keyEffort, effortChoice + ", found an integer"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
