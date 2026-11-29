@@ -314,6 +314,8 @@ type session struct {
 	lock      locker
 	color     bool
 	reports   reports
+	// api, when set, is the fake Anthropic API the API backend calls.
+	api *fakeAPI
 }
 
 // newSession returns a system without configuration files, where an
@@ -359,6 +361,11 @@ func (s *session) run(t *testing.T, args ...string) (int, string, string) {
 		Now:        func() time.Time { return time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC) },
 		OpenReport: s.reports.open,
 	}
+
+	if s.api != nil {
+		env.NewAPIClient = s.api.client
+	}
+
 	code := cli.Main(t.Context(), env, "emergup", args)
 
 	return code, stdout.String(), stderr.String()

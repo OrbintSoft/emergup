@@ -27,6 +27,8 @@ type AI struct {
 	ClaudeCode ClaudeCodeBackend `toml:"claude-code"`
 	// Command is the command backend.
 	Command CommandBackend `toml:"command"`
+	// API is the Anthropic API backend.
+	API APIBackend `toml:"api"`
 	// Investigation is what the agent that investigates a failed step may
 	// do.
 	Investigation Investigation `toml:"investigation"`
@@ -65,6 +67,29 @@ const (
 	BackendCommand
 	// BackendClaudeCode runs Claude Code.
 	BackendClaudeCode
+	// BackendAPI calls the Anthropic API.
+	BackendAPI
+)
+
+// APIBackend is the Anthropic API, which emergup calls as the invoking
+// user, with that user's credentials: Model answers, thinking as much as
+// Effort says.
+type APIBackend struct {
+	Model  string `toml:"model"`
+	Effort Effort `toml:"effort"`
+}
+
+// Effort is how much a model thinks before it answers, and how much it
+// writes; the configuration writes it by name, see String.
+type Effort int
+
+// The efforts, from the least to the most.
+const (
+	EffortLow Effort = iota
+	EffortMedium
+	EffortHigh
+	EffortXHigh
+	EffortMax
 )
 
 // CommandBackend is a program that reads a request on its standard input
@@ -346,6 +371,7 @@ func Default() Config {
 			Backend:    BackendNone,
 			ClaudeCode: ClaudeCodeBackend{Command: []string{"claude", "--safe-mode"}},
 			Command:    CommandBackend{Command: []string{}},
+			API:        APIBackend{Model: "claude-opus-5-5", Effort: EffortMedium},
 			Investigation: Investigation{
 				Directories: Entries{
 					"/etc/portage", "/var/db/repos", "/var/db/pkg", "/var/log/portage", "/var/tmp/portage",

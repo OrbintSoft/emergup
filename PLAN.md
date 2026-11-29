@@ -1057,7 +1057,35 @@ check before the run (6.2, 6.4).
         (its output as captured, without escapes);
         `internal/ai/explain-update.txt` and `explain-depclean.txt`
         (`ai.ExplainUpdate`, `ai.ExplainDepclean`). AI-12 is done.
-- [ ] **9.7** Anthropic API backend (official Go SDK).
+- [ ] **9.7** Anthropic API backend (official Go SDK), in two items.
+- [x] **9.7a** The API backend for `e` and `d` (AI-1, AI-9, AI-13).
+      Decided with the maintainer on 2026-11-29:
+      - `[ai] backend = "api"`, `[ai.api]` `model` (`claude-opus-5-5`)
+        and `effort` (`medium`, Opus 5.5's default).
+      - Credentials only the invoking user's, as the SDK finds them
+        (`ANTHROPIC_API_KEY`, the profile of `ant auth login`), never in
+        the configuration, which every user can read.
+      - Streaming; the reasoning not shown; the conversation of a question
+        kept in memory; no chat. Server-side fallbacks on (`"default"`,
+        beta); a refusal said with its category; the SDK's errors said
+        plainly; Ctrl-C cancels.
+      - `github.com/anthropics/anthropic-sdk-go/v2` (Apache-2.0), recorded in
+        COPYRIGHT.md and DEPENDENCIES.md.
+      - Tests: unit against an httptest server; integration against a fake
+        API server in the container, through `ANTHROPIC_BASE_URL`.
+      - Built: `[ai.api]` (`model`, `effort`), `ai.API` (the beta Messages
+        API streamed, `fallbacks: "default"`, the conversation's messages in
+        `ai.Conversation`, a refusal and the API's errors said), the cli's
+        `Env.NewAPIClient` (nil: `anthropic.NewClient()`), and
+        `test/integration/fakeapi`, a fake API in Go that `make integration`
+        builds and every container mounts. The SDK sends the key as
+        `Authorization: Bearer`. AI-1, AI-9 and AI-13 are done; AI-8 stays
+        partial until 9.7b.
+- [ ] **9.7b** `i` with the API (AI-4, AI-8): tools emergup implements,
+      held to `[ai.investigation]`: reading and searching files only in its
+      directories, the paths resolved; running only its commands, matched,
+      without a shell, unprivileged; a budget the API can keep. FEATURES
+      first.
 - **9.8** Generic command backend: moved into 9.2.
 
 ## Phase 10 — Config-file updates without dispatch-conf  `[ ]`  (ETC-*)

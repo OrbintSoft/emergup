@@ -100,6 +100,7 @@ func valueRules() []valueRule {
 		{key: "runs.keep", check: func(cfg *Config) error { return checkKeep(cfg.Runs.Keep) }},
 		{key: "ai.command.command", check: func(cfg *Config) error { return checkTableCommand(cfg.AI.Command.Command) }},
 		commandRule("ai.claude-code.command", func(cfg *Config) []string { return cfg.AI.ClaudeCode.Command }),
+		{key: "ai.api.model", check: func(cfg *Config) error { return checkModel(cfg.AI.API.Model) }},
 		{
 			key:   "ai.investigation.directories",
 			check: func(cfg *Config) error { return checkDirectories(cfg.AI.Investigation.Directories) },
@@ -579,6 +580,15 @@ func checkRemoval(entry string) error {
 		return message("empty entry")
 	case "-":
 		return message(`"-" removes nothing: write "-entry" to remove one entry or "-*" to remove them all`)
+	}
+
+	return nil
+}
+
+// checkModel rejects an API backend without a model to answer.
+func checkModel(model string) error {
+	if strings.TrimSpace(model) == "" {
+		return message("empty model: name the model that answers, such as claude-opus-5-5")
 	}
 
 	return nil

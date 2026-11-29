@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The Anthropic API as the backend, with its default model and effort; the
+# tests point it at the fake API of the container through ANTHROPIC_BASE_URL.
+
+[ai]
+backend = "api"

@@ -140,7 +140,7 @@ func newAssistant(cfg config.AI, env Env, run runner.Runner, menu ui.Menu, state
 		return nil
 	}
 
-	backend := aiBackend(cfg, run, stateDir, menu.Printer)
+	backend := aiBackend(cfg, env, run, stateDir, menu.Printer)
 	if backend == nil {
 		return nil
 	}
@@ -173,11 +173,11 @@ func newsAssistant(cfg config.AI, env Env, run runner.Runner, menu ui.Menu) *ai.
 }
 
 // aiBackend returns the backend that cfg chooses, which runs with run, or
-// nil for none; Claude Code runs in stateDir and shows its answers with
-// printer.
+// nil for none; Claude Code runs in stateDir, and it and the API show their
+// answers with printer; the API calls the client env gives.
 //
 //nolint:ireturn // The backend that the configuration chooses.
-func aiBackend(cfg config.AI, run runner.Runner, stateDir string, printer ui.Printer) ai.Backend {
+func aiBackend(cfg config.AI, env Env, run runner.Runner, stateDir string, printer ui.Printer) ai.Backend {
 	switch cfg.Backend {
 	case config.BackendNone:
 		return nil
@@ -185,6 +185,8 @@ func aiBackend(cfg config.AI, run runner.Runner, stateDir string, printer ui.Pri
 		return ai.Command{Runner: run, Args: cfg.Command.Command}
 	case config.BackendClaudeCode:
 		return ai.ClaudeCode{Runner: run, Args: cfg.ClaudeCode.Command, Dir: stateDir, Printer: printer}
+	case config.BackendAPI:
+		return ai.API{Client: env.apiClient(), Model: cfg.API.Model, Effort: cfg.API.Effort.String(), Printer: printer}
 	}
 
 	return nil

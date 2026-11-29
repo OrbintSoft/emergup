@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/anthropics/anthropic-sdk-go/v2"
+
 	"github.com/OrbintSoft/emergup/internal/ui"
 )
 
@@ -133,6 +135,9 @@ type Conversation struct {
 	ID string
 	// Started reports whether the backend has started it.
 	Started bool
+	// messages are the messages of the conversation so far, for a backend
+	// that keeps them in emergup's memory, the API.
+	messages []anthropic.BetaMessageParam
 }
 
 // NewConversation returns a conversation not started yet, named by a new
@@ -145,8 +150,9 @@ func NewConversation() *Conversation {
 	random[8] = random[8]&variantMask | variantRFC
 
 	return &Conversation{
-		ID:      fmt.Sprintf("%x-%x-%x-%x-%x", random[0:4], random[4:6], random[6:8], random[8:10], random[10:]),
-		Started: false,
+		ID:       fmt.Sprintf("%x-%x-%x-%x-%x", random[0:4], random[4:6], random[6:8], random[8:10], random[10:]),
+		Started:  false,
+		messages: nil,
 	}
 }
 

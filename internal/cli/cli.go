@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anthropics/anthropic-sdk-go/v2"
+
 	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/elevation"
@@ -94,6 +96,10 @@ type Env struct {
 	OpenReport func(path string) (ReportDir, error)
 	// Temp writes the temporary files that a command run as root reads.
 	Temp TempFiles
+	// NewAPIClient returns the client of the Anthropic API, for the API
+	// backend; nil means anthropic.NewClient, with the credentials of the
+	// invoking user that the SDK finds.
+	NewAPIClient func() anthropic.Client
 }
 
 // TempFiles writes the temporary files that a command run as root reads.
@@ -471,6 +477,15 @@ func (env Env) openReport() func(path string) (ReportDir, error) {
 	}
 
 	return func(path string) (ReportDir, error) { return report.OpenDir(path) }
+}
+
+// apiClient returns the client of the Anthropic API that env gives.
+func (env Env) apiClient() anthropic.Client {
+	if env.NewAPIClient != nil {
+		return env.NewAPIClient()
+	}
+
+	return anthropic.NewClient()
 }
 
 // now returns env's clock.

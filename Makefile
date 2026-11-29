@@ -57,6 +57,8 @@ BINARY   := emergup
 DOCKER              ?= docker
 INTEGRATION_IMAGE   ?= emergup-integration
 INTEGRATION_BINARY  := $(BUILDDIR)/integration/$(BINARY)
+# The fake Anthropic API the integration tests run in their containers.
+INTEGRATION_API     := $(BUILDDIR)/integration/emergup-test-api
 INTEGRATION_VERSION := 0.0.0-integration
 # A pattern of `go test -run` that picks the tests to run; all of them when
 # empty.
@@ -92,8 +94,9 @@ vet: ## Run go vet, on the integration tests too
 
 integration: integration-docker ## Run the integration tests in Docker containers
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(STAMP)$(INTEGRATION_VERSION)' -o $(INTEGRATION_BINARY) ./cmd/emergup
+	CGO_ENABLED=0 $(GO) build -trimpath -o $(INTEGRATION_API) ./test/integration/fakeapi
 	$(DOCKER) build --tag $(INTEGRATION_IMAGE) test/integration/image
-	EMERGUP_TEST_DOCKER='$(DOCKER)' EMERGUP_TEST_IMAGE='$(INTEGRATION_IMAGE)' EMERGUP_TEST_BINARY='$(abspath $(INTEGRATION_BINARY))' EMERGUP_TEST_VERSION='$(INTEGRATION_VERSION)' $(GO) test -tags integration -count=1 -timeout 30m -run '$(INTEGRATION_RUN)' ./test/integration/...
+	EMERGUP_TEST_DOCKER='$(DOCKER)' EMERGUP_TEST_IMAGE='$(INTEGRATION_IMAGE)' EMERGUP_TEST_BINARY='$(abspath $(INTEGRATION_BINARY))' EMERGUP_TEST_API='$(abspath $(INTEGRATION_API))' EMERGUP_TEST_VERSION='$(INTEGRATION_VERSION)' $(GO) test -tags integration -count=1 -timeout 30m -run '$(INTEGRATION_RUN)' ./test/integration/...
 
 integration-docker:
 	@command -v $(firstword $(DOCKER)) > /dev/null || { echo 'integration: the integration tests need $(firstword $(DOCKER)), which is not installed' >&2; exit 1; }

@@ -100,7 +100,7 @@ func (m *ElevationMethod) UnmarshalText(text []byte) error {
 // aiBackendNames are the names of the AI backends, in the order of their
 // constants.
 func aiBackendNames() []string {
-	return []string{"none", "command", "claude-code"}
+	return []string{"none", "command", "claude-code", "api"}
 }
 
 // String returns the name the configuration uses for the backend.
@@ -126,6 +126,39 @@ func (b *AIBackend) UnmarshalText(text []byte) error {
 	}
 
 	*b = AIBackend(index)
+
+	return nil
+}
+
+// effortNames are the names of the efforts, in the order of their
+// constants.
+func effortNames() []string {
+	return []string{"low", "medium", "high", "xhigh", "max"}
+}
+
+// String returns the name the configuration uses for the effort.
+func (e Effort) String() string {
+	return nameOf("Effort", int(e), effortNames())
+}
+
+// MarshalText writes the name of the effort.
+func (e Effort) MarshalText() ([]byte, error) {
+	return []byte(e.String()), nil
+}
+
+// expected says what an effort looks like in a configuration file.
+func (*Effort) expected() string {
+	return "one of " + strings.Join(effortNames(), ", ")
+}
+
+// UnmarshalText reads the name of an effort.
+func (e *Effort) UnmarshalText(text []byte) error {
+	index, err := indexOf("effort", string(text), effortNames())
+	if err != nil {
+		return err
+	}
+
+	*e = Effort(index)
 
 	return nil
 }

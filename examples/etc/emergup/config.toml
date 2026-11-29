@@ -239,7 +239,8 @@
 #
 #   none          no AI assistance;
 #   claude-code   Claude Code, as [ai.claude-code] runs it;
-#   command       the program of [ai.command].
+#   command       the program of [ai.command];
+#   api           the Anthropic API, as [ai.api] sets it up.
 #
 #backend = "none"
 
@@ -262,6 +263,20 @@
 # command = ["/usr/local/bin/ask-ai"]
 #
 #command = []
+
+[ai.api]
+# The Anthropic API, which emergup calls itself, as the user who started
+# it. Its credentials are that user's, never in these files, which every
+# user can read: ANTHROPIC_API_KEY in the user's environment, or the
+# profile that `ant auth login` keeps. model is the model that answers;
+# effort how much it thinks before it does, one of low, medium, high, xhigh
+# and max; for example
+#
+# model = "claude-sonnet-5-5"
+# effort = "high"
+#
+#model = "claude-opus-5-5"
+#effort = "medium"
 
 [ai.investigation]
 # What the agent that investigates a failed step may do, with Claude Code

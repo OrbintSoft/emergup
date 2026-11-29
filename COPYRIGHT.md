@@ -36,6 +36,22 @@ Compiled into the distributed binary:
 - **[sys](https://pkg.go.dev/golang.org/x/sys)** (`golang.org/x/sys`), which
   discards the keys typed before a question, and which term uses —
   BSD-3-Clause.
+- **[anthropic-sdk-go](https://github.com/anthropics/anthropic-sdk-go)**
+  (`github.com/anthropics/anthropic-sdk-go/v2`), which calls the Anthropic API
+  for the API backend of AI assistance — Apache-2.0. It needs:
+  - **gjson**, **sjson**, **match** and **pretty**
+    (`github.com/tidwall/…`) — MIT;
+  - **jsonparser** (`github.com/buger/jsonparser`) — MIT;
+  - **jsonschema** (`github.com/invopop/jsonschema`) — MIT;
+  - **ordered-map** (`github.com/pb33f/ordered-map/v2`) — Apache-2.0;
+  - **generic-list-go** (`github.com/bahlo/generic-list-go`) — BSD-3-Clause;
+  - **standard-webhooks** (`github.com/standard-webhooks/standard-webhooks/libraries`)
+    — MIT;
+  - **logr** and **stdr** (`github.com/go-logr/…`) — Apache-2.0;
+  - **OpenTelemetry** (`go.opentelemetry.io/otel`, with `metric`, `trace` and
+    `auto/sdk`) — Apache-2.0;
+  - **yaml** (`go.yaml.in/yaml/v4`) — MIT and Apache-2.0;
+  - **sync** (`golang.org/x/sync`) — BSD-3-Clause.
 
 Used only by the tests, not compiled into the binary:
 

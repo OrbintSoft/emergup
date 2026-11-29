@@ -68,6 +68,7 @@ shellcheck come from the image.
 | `github.com/pelletier/go-toml/v2` | Reading the TOML configuration files; compiled into the binary. It has no dependencies of its own. | Pinned in [go.mod](go.mod); Dependabot and Renovate bump it. |
 | `golang.org/x/term` | Reading the answer to a question one key at a time, with the terminal in raw mode only while the key is read; compiled into the binary. | Pinned in [go.mod](go.mod); Dependabot and Renovate bump it. |
 | `golang.org/x/sys` | Discarding the keys typed before a question, and required by `golang.org/x/term`; compiled into the binary. | Pinned in [go.mod](go.mod); Dependabot and Renovate bump it. |
+| `github.com/anthropics/anthropic-sdk-go/v2` | The Anthropic API backend of AI assistance (`[ai] backend = "api"`): the Messages API, streamed, as the invoking user, with the credentials the SDK finds for that user; compiled into the binary, with the modules it needs: `github.com/tidwall/gjson`, `sjson`, `match` and `pretty`, `github.com/buger/jsonparser`, `github.com/invopop/jsonschema`, `github.com/pb33f/ordered-map/v2`, `github.com/bahlo/generic-list-go`, `github.com/standard-webhooks/standard-webhooks/libraries`, `github.com/go-logr/logr` and `stdr`, `go.opentelemetry.io/otel` (with `metric`, `trace` and `auto/sdk`), `go.yaml.in/yaml/v4`, `golang.org/x/sync`. | Pinned in [go.mod](go.mod); Dependabot and Renovate bump it, and the modules it needs follow it. |
 | `github.com/stretchr/testify` | Assertions in the unit tests; not compiled into the binary. | Pinned in [go.mod](go.mod); Dependabot and Renovate bump it. |
 | `go.yaml.in/yaml/v3` | Required by testify (indirect). | Pinned in [go.mod](go.mod); follows testify. |
 
@@ -88,3 +89,7 @@ own: emergup does not pin or update them.
 | `claude` | The Claude Code backend of AI assistance, when the configuration chooses it: explaining a question's material (`claude -p`, the answer streamed), chatting about it (`claude --resume`) and investigating a failed step (`claude -p` with `--tools`, `--permission-mode dontAsk`, `--add-dir`, `--allowedTools`, `--disallowedTools` and `--max-budget-usd`, checked with Claude Code 2.1.325), as the invoking user, in emergup's state directory. `emergup config ai` asks it whether the invoking user is logged in (`claude auth status`). Optional. | `dev-util/claude-code` |
 | `install` | Putting the drop-in of `emergup config ai` in `/etc/emergup/config.d/`, elevated, from a temporary file of the invoking user. | `sys-apps/coreutils` |
 | `sudo`, `doas` or `run0` | Running the commands that need root, when emergup is not root; the first one installed, or the one the configuration names. With sudo, `sudo -v` first authenticates the invoking user before each of them, unless `[elevation] validate` is false. | `app-admin/sudo`, `app-admin/doas`, `sys-apps/systemd` |
+
+With the API backend of AI assistance, emergup also connects to the Anthropic
+API, `https://api.anthropic.com`, or the address of `ANTHROPIC_BASE_URL`, as
+the invoking user, with that user's credentials.
