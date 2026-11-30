@@ -394,7 +394,7 @@ split into sub-steps in a gitignored `<activity>-steps.md`.
       - The tag itself is pushed with the maintainer's approval. `v0.1.0` was
         published on 2026-11-24: a pre-release with the two archives, the
         vendored modules and `SHA256SUMS`.
-      - Releases by hand gave way to automatic ones in 11.0.
+      - Releases by hand gave way to automatic ones in 12.0.
 - [x] **4.9** Ebuild `app-portage/emergup` in the orbintsoft overlay
       (`orbintsoft-ebuild` repository), from `v0.1.0` on: the tool is
       packaged as soon as it can be used, and each pre-release bumps it.
@@ -598,7 +598,7 @@ check before the run (6.2, 6.4).
       (HOOK-5).
       - `interactive-only = true` skips the hook when the run answers the
         questions by itself, under `--yes` and in the unattended runs of
-        phase 13: a notice at its place, on the terminal and so in the log,
+        phase 14: a notice at its place, on the terminal and so in the log,
         and the run goes on as if the hook had passed. A hook skipped so has
         not failed, and the summary does not list it.
       - `remedy-interactive-only = true` keeps a check running but offers
@@ -740,7 +740,7 @@ check before the run (6.2, 6.4).
         them (AI-7).
       - With `--yes` the rows are listed and the items left unread, with
         a notice, and the run goes on: nobody would read them. Whether an
-        unattended run should rather stop on news belongs to phase 13.
+        unattended run should rather stop on news belongs to phase 14.
       - `--pretend` lists the unread items, which only reads files, and
         says what it would run, and as whom.
 - [x] **7.2** `emergup news` (NEWS-2).
@@ -1127,14 +1127,142 @@ check before the run (6.2, 6.4).
 
 ## Phase 10 — Config-file updates without dispatch-conf  `[ ]`  (ETC-*)
 
-- [ ] **10.1** Find pending `._cfg*` files under `CONFIG_PROTECT` (ETC-1).
+- [x] **10.1** Find pending `._cfg*` files under `CONFIG_PROTECT` (ETC-1):
+      done in 4.5, where the config-files step finds them, as root and
+      read-only, and lists the files they would replace.
 - [ ] **10.2** Per-file actions with configurable diff and merge tools, applied
       through elevation, with a backup of the replaced file (ETC-2).
+      Proposed on 2026-11-29, to settle when the phase starts:
+      - `[steps.config-files] mode`: `"tool"` runs `command`
+        (`dispatch-conf`) as now; `"emergup"` asks about each file.
+      - The question of a file: `d` shows the differences (a configured
+        `diff-command`, `diff --unified --color=always` by default, run as
+        root: some files only root reads, and none is copied where the
+        invoking user can read it), then asks again; `k` keeps the old file
+        (the update removed); `t` takes the new one (the old one backed up,
+        then the update renamed onto it, keeping the owner and mode the
+        package gave); `m` merges them with a configured `merge-command`
+        (`sdiff --suppress-common-lines --output={output} {old} {new}` by
+        default), next to the file, with its owner and mode, shown as a
+        diff and confirmed before it replaces the file; `p` postpones.
+        Several updates of one file: the newest is asked about, the older
+        ones removed once it is decided, as `dispatch-conf` does. A file
+        that is a symbolic link is not replaced: postponed, saying why.
+      - Each change is one elevated command (`cp --archive`, `mv`, `rm`,
+        `chown` and `chmod --reference`), shown and logged; the diff and
+        merge tools run elevated on the terminal, as `dispatch-conf` does.
+      - Under `--yes` everything is postponed, saying so; `--pretend`
+        lists the files and elevates nothing.
+      - Open points: (1) the default mode, `"tool"` as proposed, or
+        `"emergup"`; (2) the updates that need no decision (the file never
+        changed since it was installed, `dispatch-conf`'s
+        `replace-unmodified`; only comments or whitespace differ): taken by
+        themselves, or a later item, as proposed; (3) where the backups go:
+        `backup-dir`, by default `/var/lib/emergup/config-backups/<run>/`,
+        root's and 0700 (not the run directory, which the invoking user
+        reads), or `/etc/config-archive`, as `dispatch-conf` keeps them.
 - [ ] **10.3** AI explanation and proposed merge (AI-5).
 
-## Phase 11 — Documentation, packaging, release  `[~]`
+## Phase 11 — Kernel upgrades  `[ ]`  (KRN-*)
 
-- [x] **11.0** Automatic releases, as redo-backups cuts them; brought
+Asked on 2026-11-29: emergup should take over the maintainer's script that
+upgrades a kernel built from sources, as a command of its own with a flow
+of its own, made to work on any system; what the script shows along the
+way becomes options. Proposed the same day; the open points at the end are
+settled in 11.0.
+
+- **The command:** `emergup kernel`, beside `emergup run` and `emergup
+  news`: a run of its own on the same engine, with its run directory and
+  log, a question at each step, the summary, the failure report, and at a
+  failed step the AI's `e` and `i` (a kernel that does not build is where
+  an investigation helps most); `--pretend` and `--yes` as for `run`. It is
+  for kernels built from sources: the distribution kernels
+  (`sys-kernel/gentoo-kernel`, `gentoo-kernel-bin`) are built and installed
+  by the update itself, through `installkernel`.
+- **The steps**, each in `[kernel.steps.<name>]` with `enabled` and its
+  command; each command that needs root elevated, one at a time, as those
+  of `run`:
+  1. `backup`: runs whenever it is enabled, whether or not there is a new
+     kernel: saves the running kernel's configuration (`/proc/config.gz`,
+     or `/boot/config-<release>`), and runs a backup command when one is
+     configured (none by default).
+  2. `sources`: updates the packages of the kernel sources: by default the
+     one that owns the running kernel's tree, which emergup finds; others,
+     such as `sys-kernel/linux-headers`, can be added.
+  3. `select`: the running kernel (`uname -r`; not the `eselect kernel`
+     link, which a failed upgrade may have moved) against the installed
+     trees. The question offers the newest and refuses one that is not
+     newer; with none newer, the steps that follow are skipped without a
+     question (`backup` has run).
+  4. `configure`: from the running kernel's configuration, `make
+     olddefconfig`. Options, each on or off: list the tree's files; show
+     the configuration it starts from; show the new options (`make
+     listnewconfig`), the removed and the changed ones; open the
+     configuration tool (`menuconfig` by default, `nconfig` or another),
+     always or when asked, never under `--yes`.
+  5. `build`: `make modules_prepare` and `make`, with Portage's `MAKEOPTS`.
+  6. `modules`: `emerge @module-rebuild`, skipped when there is nothing to
+     rebuild.
+  7. `install`: `make modules_install` and `make install` (`installkernel`).
+  8. `initramfs`: a configured command (none by default: `installkernel`
+     may make the image), and a check that the image exists and is not
+     empty.
+  9. `bootloader`: a configured command, and a check that its configuration
+     names the new kernel: a missing entry, or one without its initramfs,
+     fails at the next boot, not here.
+  10. `clean`: the trees of the running and the new kernel kept in the world
+      set, the older ones taken out of it; the depclean; and a configured
+      cleaner of the old kernels (such as `eclean-kernel`), with how many to
+      keep.
+- No default encodes one system (rule 10): the sources package, the
+  initramfs and bootloader tools, the jobs, how many kernels to keep are
+  found or configured; the maintainer's own values go only in the example
+  configuration.
+- `emergup run`, when its held-back report finds a newer kernel source that
+  the update excludes (EXC-2), says that `emergup kernel` builds it.
+- Tests: the integration suite gets a synthetic kernel sources package in
+  the test repository, whose tree has a small Makefile with the targets the
+  steps call, and fake initramfs and bootloader commands: no real kernel is
+  built.
+
+- [ ] **11.0** Design, written into docs/FEATURES.md (KRN-*) and the
+      configuration, settling the open points below.
+- [ ] **11.1** `emergup kernel`, with `backup` and `select`.
+- [ ] **11.2** `sources`, and `configure` with its options.
+- [ ] **11.3** `build`, `modules` and `install`.
+- [ ] **11.4** `initramfs` and `bootloader`, with their checks.
+- [ ] **11.5** `clean`.
+- [ ] **11.6** The AI on the new options (`e` at the question that lists
+      them), and the hint of `emergup run`.
+
+Open points, to settle in 11.0:
+
+1. `backup`: saving the kernel's configuration, running a system backup
+   command, or both, as proposed.
+2. The name: `emergup kernel`, as proposed, or `emergup upgrade-kernel`.
+3. Root or not: the tree under `/usr/src` is root's, so the build runs
+   elevated, as the script does; or out of the tree (`O=`), in a directory of
+   the invoking user, with only the installation elevated (least privilege,
+   rule 11), if every target the steps need builds so.
+4. `--yes`: whether a kernel is built and installed with nobody there (the
+   newest tree, the configuration tool never opened), or whether `--yes`
+   stops at `select`; it goes with phase 14.
+5. The check of `bootloader`: one generic check (a configured file names
+   the kernel's release), or one per bootloader (GRUB, systemd-boot, an EFI
+   stub, …).
+6. The world set: keeping the trees by their slots (`emerge --noreplace
+   <package>:<slot>`) suits `gentoo-sources`; whether every sources package
+   is slotted so, and what to do for one that is not.
+7. `sys-kernel/linux-headers`: with the sources, or left to the update; the
+   headers follow the C library, not the running kernel.
+8. A failure after `install` (the initramfs or the bootloader): the new
+   kernel is installed but would not boot. Whether emergup undoes the
+   installation, or says so loudly with what to run.
+9. The end: whether emergup offers to reboot, or only says to.
+
+## Phase 12 — Documentation, packaging, release  `[~]`
+
+- [x] **12.0** Automatic releases, as redo-backups cuts them; brought
       forward on 2026-11-27, before phases 7 to 10.
       - The release workflow runs on every push to `master` that changes a
         Go file (`**.go`), and on demand (`workflow_dispatch`) for a change
@@ -1147,7 +1275,7 @@ check before the run (6.2, 6.4).
         conventional commits (github-tag-action, as in redo-backups):
         `feat` bumps the minor version, anything else the patch. A commit
         marked as breaking (`!`, `BREAKING CHANGE`) would make it 1.0.0, so
-        none is until 11.2. The workflow creates the tag itself, since a
+        none is until 12.2. The workflow creates the tag itself, since a
         tag pushed with the workflow's token starts no other workflow.
       - Then `make dist` and the GitHub release, as in 4.8; `0.x` stays a
         pre-release. Tagging and publishing are separate jobs: re-running a
@@ -1160,53 +1288,55 @@ check before the run (6.2, 6.4).
         nothing. The first automatic release, `v0.2.0`, was cut on demand
         on 2026-11-27: a pre-release with the two archives, the vendored
         modules and `SHA256SUMS`.
-- [ ] **11.1** User docs: configuration, hooks, AI, installation; README overhaul.
-- [ ] **11.2** The first stable release, `v1.0.0`, through the release workflow
-      of 11.0 (no GoReleaser, see 4.8).
-- [ ] **11.3** Ebuild bumped to the first stable release.
-- [ ] **11.4** Point the old script to emergup and retire it.
+- [ ] **12.1** User docs: configuration, hooks, AI, installation; README overhaul.
+- [ ] **12.2** The first stable release, `v1.0.0`, through the release workflow
+      of 12.0 (no GoReleaser, see 4.8).
+- [ ] **12.3** Ebuild bumped to the first stable release.
+- [ ] **12.4** Point the old scripts to emergup and retire them: the update
+      script, and the kernel-upgrade script once phase 11 covers it.
 
-## Phase 12 — Ideas from gentup  `[ ]`  (to discuss)
+## Phase 13 — Ideas from gentup  `[ ]`  (to discuss)
 
 Evaluated on 2026-11-24 from [gentup](https://github.com/jhelliwe/gentup), a
 Gentoo updater in Rust (GPL-3.0). Nothing here is decided: each item is
 discussed when the phase comes, and may be dropped.
 
-- [ ] **12.1** Update first: a configurable list of packages updated before
+- [ ] **13.1** Update first: a configurable list of packages updated before
       `@world` when they have an update, `sys-apps/portage` by default, as
       Portage itself advises; gentup also updates `sys-devel/gcc` first.
-- [ ] **12.2** The elog messages of the packages merged in a run, shown at its
+- [ ] **13.2** The elog messages of the packages merged in a run, shown at its
       end and kept in its log (gentup runs elogv).
-- [ ] **12.3** Notifications at the end of a run: a mail through `sendmail`,
+- [ ] **13.3** Notifications at the end of a run: a mail through `sendmail`,
       or any configured command, with the summary and the news; it goes with
-      phase 13 and the hooks of 6.1.
-- [ ] **12.4** A clear error when the system is not Gentoo.
-- [ ] **12.5** As optional custom steps (6.3), shown in the example
+      phase 14 and the hooks of 6.1.
+- [ ] **13.4** A clear error when the system is not Gentoo.
+- [ ] **13.5** As optional custom steps (6.3), shown in the example
       configuration: `revdep-rebuild`, `eix-update`, `eix-test-obsolete`,
       `eclean-dist` and `eclean-pkg`, `eclean-kernel`. To decide: whether
-      cleaning the distfiles and the old kernels deserves a built-in step,
-      with a pretend and a question as the depclean.
+      cleaning the distfiles deserves a built-in step, with a pretend and a
+      question as the depclean; the old kernels are cleaned by the `clean`
+      step of `emergup kernel` (phase 11).
 - Not proposed: installing emergup's own dependencies (the ebuild's job),
   baseline packages for a new install (provisioning, not updating),
   pre-fetching the sources (Portage's `parallel-fetch` does it; at most a
   `--fetchonly` option), an interactive `--setup` (the configuration files
   and `config check`/`show` serve; perhaps a `config init` later).
 
-## Phase 13 — Unattended runs  `[ ]`  (to discuss)
+## Phase 14 — Unattended runs  `[ ]`  (to discuss)
 
 Asked on 2026-11-24: a silent mode with the logs, and a cron job for
 automatic updates.
 
-- [ ] **13.1** A quiet mode: the whole output in the run's log, and on the
+- [ ] **14.1** A quiet mode: the whole output in the run's log, and on the
       terminal only the failures or the summary, so that cron mails only what
       matters.
-- [ ] **13.2** What the interactive or destructive steps do with nobody
+- [ ] **14.2** What the interactive or destructive steps do with nobody
       there: config-files is skipped already; the depclean perhaps only
       shown, or as the configuration says.
-- [ ] **13.3** `emergup cron install` and its removal: shows the entry, then
+- [ ] **14.3** `emergup cron install` and its removal: shows the entry, then
       writes it through elevation, as `emergup config ai` does (9.3); finds the
       scheduler (cronie and `/etc/cron.d`, fcron, dcron, a systemd timer).
-- [ ] **13.4** Elevation with nobody there: a sudo rule for those commands
+- [ ] **14.4** Elevation with nobody there: a sudo rule for those commands
       only, or root's crontab (PRIV-4). A root run and a user's run are not
       kept apart by the per-user lock.
-- [ ] **13.5** The notifications of 12.3 as the report of an unattended run.
+- [ ] **14.5** The notifications of 13.3 as the report of an unattended run.
