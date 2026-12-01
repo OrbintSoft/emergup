@@ -97,9 +97,26 @@
 #command = ["emerge", "@preserved-rebuild"]
 
 [steps.config-files]
-# Merges the pending configuration-file updates.
+# Settles the configuration-file updates the packages left pending, the
+# ._cfg0000_ files next to the files they would replace.
 #enabled = true
+# Who asks about them: "tool" runs command, which asks itself; "emergup"
+# asks about each file: view the differences, keep the current file, take
+# the new one or postpone it. Under --yes the tool mode skips the step,
+# and the emergup mode removes the updates identical to their file and
+# postpones the others.
+#mode = "tool"
 #command = ["dispatch-conf"]
+# Shows the differences between a file and its update in the emergup
+# mode; emergup adds the two files after it. It runs as the invoking user
+# when they can read both, as root otherwise.
+#diff-command = ["diff", "--unified", "--color=auto"]
+# In the emergup mode, a file is copied here before it is replaced, in a
+# directory of the run's that only root can read.
+#backup-dir = "/var/lib/emergup/config-backups"
+# In the emergup mode, the version of each file its package distributed,
+# kept by root as the base of the next update's merge.
+#archive-dir = "/var/lib/emergup/config-archive"
 
 [steps.depclean]
 # Removes the packages nothing needs any more; emergup runs it with

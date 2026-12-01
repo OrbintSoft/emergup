@@ -206,7 +206,7 @@ func readNews(ctx context.Context, env pipeline.Env, step config.Step, root bool
 // stop the run.
 func goOnAfterReading(ctx context.Context, env pipeline.Env, helps []ai.Help) pipeline.Outcome {
 	goOn := ui.Action{Key: 'y', Name: "go on with the run"}
-	abort := ui.Action{Key: 'a', Name: "abort the run"}
+	abort := ui.Action{Key: 'a', Name: abortAction}
 
 	action, err := ai.Offer(ctx, env.Printer, env.Menu.Ask, "Go on with the run?", []ui.Action{goOn, abort}, helps)
 

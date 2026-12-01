@@ -196,6 +196,40 @@ func (m *LiveRebuildMode) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// configFilesModeNames are the names of the config-files modes, in the
+// order of their constants.
+func configFilesModeNames() []string {
+	return []string{"tool", "emergup"}
+}
+
+// String returns the name the configuration uses for the mode.
+func (m FileUpdatesMode) String() string {
+	return nameOf("FileUpdatesMode", int(m), configFilesModeNames())
+}
+
+// MarshalText writes the name of the mode.
+func (m FileUpdatesMode) MarshalText() ([]byte, error) {
+	return []byte(m.String()), nil
+}
+
+// expected says what a config-files mode looks like in a configuration
+// file.
+func (*FileUpdatesMode) expected() string {
+	return "one of " + strings.Join(configFilesModeNames(), ", ")
+}
+
+// UnmarshalText reads the name of a config-files mode.
+func (m *FileUpdatesMode) UnmarshalText(text []byte) error {
+	index, err := indexOf("config-files mode", string(text), configFilesModeNames())
+	if err != nil {
+		return err
+	}
+
+	*m = FileUpdatesMode(index)
+
+	return nil
+}
+
 // nameOf returns names[index], or a Go-like rendering of a value that has no
 // name, such as "LiveRebuildMode(7)".
 func nameOf(typeName string, index int, names []string) string {

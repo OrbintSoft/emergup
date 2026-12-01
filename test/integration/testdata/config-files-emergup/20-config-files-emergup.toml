@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The configuration files settled by emergup itself, which asks about each.
+
+[steps.config-files]
+mode = "emergup"

@@ -4,6 +4,7 @@ package steps_test
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -25,6 +26,7 @@ const (
 	configFilesQuestion = "==> Update them with dispatch-conf? [Y/s/a/?] "
 	pendingRows         = "    /etc/conf.d/bar\n    /etc/foo.conf\n    /usr/share/gnupg/qualified.txt\n"
 	findPattern         = "._cfg????_*"
+	findProgram         = "find"
 )
 
 // The commands of the config-files step.
@@ -35,11 +37,11 @@ var (
 	}
 	//nolint:gochecknoglobals // The search in the protected directories.
 	findInDirs = runner.Command{
-		Args: []string{"find", "/etc", "-name", findPattern, "-print"}, Mode: runner.Capture, Root: true,
+		Args: []string{findProgram, "/etc", "-name", findPattern, "-print"}, Mode: runner.Capture, Root: true,
 	}
 	//nolint:gochecknoglobals // The search next to the protected files.
 	findNextToFiles = runner.Command{
-		Args: []string{"find", "/usr/share/gnupg", "-maxdepth", "1", "-name", findPattern, "-print"},
+		Args: []string{findProgram, "/usr/share/gnupg", "-maxdepth", "1", "-name", findPattern, "-print"},
 		Mode: runner.Capture, Root: true,
 	}
 	//nolint:gochecknoglobals // The tool, attached to the terminal.
@@ -50,11 +52,16 @@ var (
 // file /usr/share/gnupg/qualified.txt are protected, /usr/share/missing
 // is protected but does not exist, and /etc/env.d is masked.
 type configFilesRun struct {
-	cfg    config.Step
+	cfg    config.FileUpdates
 	yes    bool
+	color  bool
 	keys   keys
 	runner runnertest.Fake
 	out    bytes.Buffer
+	// files are more files of the root file system, by path without the
+	// leading /, and unreadable the paths the user cannot read.
+	files      map[string]string
+	unreadable []string
 }
 
 // answers are what portageq and the two finds print.
@@ -105,18 +112,24 @@ func (r *configFilesRun) step(t *testing.T) pipeline.Step {
 }
 
 func (r *configFilesRun) env() pipeline.Env {
-	printer := ui.Printer{Out: &r.out, Colors: config.Default().Colors, Color: false, Log: nil}
+	printer := ui.Printer{Out: &r.out, Colors: config.Default().Colors, Color: r.color, Log: nil}
+
+	root := fstest.MapFS{
+		"etc/hostname":                  {Data: []byte("host\n")},
+		"usr/share/gnupg/qualified.txt": {Data: []byte("\n")},
+	}
+	for name, data := range r.files {
+		root[name] = &fstest.MapFile{Data: []byte(data)}
+	}
 
 	return pipeline.Env{
-		Runner:  &r.runner,
-		Printer: printer,
-		Menu:    ui.Menu{Printer: printer, Keyboard: &r.keys, Yes: r.yes},
-		Now:     func() time.Time { return now },
-		Root: fstest.MapFS{
-			"etc/hostname":                  {Data: []byte("host\n")},
-			"usr/share/gnupg/qualified.txt": {Data: []byte("\n")},
-		},
+		Runner:   &r.runner,
+		Printer:  printer,
+		Menu:     ui.Menu{Printer: printer, Keyboard: &r.keys, Yes: r.yes},
+		Now:      func() time.Time { return now },
+		Root:     root,
 		LookPath: nil,
+		CanRead:  func(name string) bool { return !slices.Contains(r.unreadable, name) },
 	}
 }
 
