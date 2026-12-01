@@ -45,6 +45,8 @@ func TestDefault(t *testing.T) {
 					"sdiff", "--suppress-common-lines", "--output={output}", "{current}", "{new}",
 				},
 				DispatchConfArchive: "/etc/config-archive",
+				VisualDiffCommand:   []string{},
+				VisualMergeCommand:  []string{},
 			},
 			Depclean: Step{Enabled: true, Command: []string{emerge, "--depclean"}},
 		},

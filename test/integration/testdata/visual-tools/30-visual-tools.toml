@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The graphical tools of the integration tests, which record how they are
+# run; the merge takes the package's version.
+
+[steps.config-files]
+visual-diff-command = ["/usr/local/bin/emergup-test-visual", "diff", "{current}", "{new}"]
+visual-merge-command = ["/usr/local/bin/emergup-test-visual", "merge", "{output}", "{new}"]

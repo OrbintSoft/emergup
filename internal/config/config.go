@@ -252,6 +252,11 @@ type FileUpdates struct {
 	// DispatchConfArchive is dispatch-conf's archive, whose copy of a file
 	// is its base when ArchiveDir has none; empty for none.
 	DispatchConfArchive string `toml:"dispatch-conf-archive"`
+	// VisualDiffCommand and VisualMergeCommand show the differences and
+	// merge in a window, in a graphical session, with the placeholders of
+	// MergeCommand; empty, they are not offered.
+	VisualDiffCommand  []string `toml:"visual-diff-command"`
+	VisualMergeCommand []string `toml:"visual-merge-command"`
 }
 
 // The placeholders of MergeCommand: the current file, its update, the base
@@ -393,6 +398,8 @@ func defaultFileUpdates() FileUpdates {
 			"sdiff", "--suppress-common-lines", "--output=" + PlaceholderOutput, PlaceholderCurrent, PlaceholderNew,
 		},
 		DispatchConfArchive: "/etc/config-archive",
+		VisualDiffCommand:   []string{},
+		VisualMergeCommand:  []string{},
 	}
 }
 

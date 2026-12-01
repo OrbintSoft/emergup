@@ -27,6 +27,10 @@ const (
 	twoConflicts    = "<<<<<<< a\n<x/>\n=======\ny\n>>>>>>> b\nz\n<<<<<<< a\nu\n=======\nv\n>>>>>>> b\n"
 	mergedNote      = "1 configuration file merged with its update:"
 	baseHolder      = "{base}"
+	outputHolder    = "{output}"
+	currentHolder   = "{current}"
+	newHolder       = "{new}"
+	displayVariable = "DISPLAY"
 	vimdiff         = "vimdiff"
 )
 
@@ -195,7 +199,7 @@ func TestFileUpdatesMergesWithoutABase(t *testing.T) {
 	t.Parallel()
 
 	run := newFileUpdatesRun(t, "", "f /etc/foo.conf\n", 'm', 'y')
-	run.cfg.MergeCommand = []string{"meld", "--output={output}", "{current}", baseHolder, "{new}"}
+	run.cfg.MergeCommand = []string{"meld", "--output=" + outputHolder, currentHolder, baseHolder, newHolder}
 
 	run.step(t).Run(t.Context(), run.env())
 	assert.Equal(t, append(searches(fooConf),
@@ -213,7 +217,7 @@ func TestFileUpdatesGivesTheToolACopyOfTheBase(t *testing.T) {
 	t.Parallel()
 
 	run := newMergeRun(t, fooArchived, 1, twoConflicts, 'm', 'n', 'p')
-	run.cfg.MergeCommand = []string{vimdiff, "{output}", baseHolder}
+	run.cfg.MergeCommand = []string{vimdiff, outputHolder, baseHolder}
 	run.runner.Script(answer(0, ""), answer(0, "base\n"))
 
 	run.step(t).Run(t.Context(), run.env())
@@ -229,7 +233,7 @@ func TestFileUpdatesMergesAsRootAFileTheUserCannotRead(t *testing.T) {
 
 	run := newFileUpdatesRun(t, "", "f /etc/foo.conf\nf "+fooArchived+"\n", 'm', 'y')
 	run.unreadable = []string{fooNewest}
-	run.cfg.MergeCommand = []string{vimdiff, "{output}", baseHolder}
+	run.cfg.MergeCommand = []string{vimdiff, outputHolder, baseHolder}
 	run.runner.Script(answer(1, ""), answer(1, twoConflicts))
 
 	run.step(t).Run(t.Context(), run.env())

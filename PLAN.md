@@ -1257,7 +1257,23 @@ check before the run (6.2, 6.4).
         postponed under `--yes`, then merged by the command as the user
         with a copy of the base; a file only root reads, merged as root.
         ETC-4 is done.
-- [ ] **10.4** The graphical tools (ETC-5).
+- [x] **10.4** The graphical tools (ETC-5).
+      - `visual-diff-command` and `visual-merge-command`, unset by default,
+        with the placeholders of `merge-command`; the example shows VS
+        Code's. Offered in a graphical session (`DISPLAY` or
+        `WAYLAND_DISPLAY` set and not empty) for a file whose merge is made
+        as the invoking user: `w` after `v`, `g` after `m`
+        (`[P/v/w/k/t/m/g/a/?]`, or `[M/g/v/w/k/t/p/a/?]` for a merge
+        without conflicts), only the keys of the commands set. In a
+        graphical session, a file only root can read gets a notice that
+        they are not offered for it, and why.
+      - Built: `w` runs the graphical diff as the invoking user, attached
+        to the terminal, and comes back to the question; `g` is the merge
+        of 10.3 with the graphical command, which runs even when the merge
+        has no conflicts (`runTool`, shared with `merge-command`). In the
+        integration tests, a graphical tool that records how it runs
+        (`visual-script`, `visual-tools`) and three ETC-5 tests. ETC-5 is
+        done.
 - [ ] **10.5** The AI on a config-file update (AI-5, AI-8's `d`).
 - [ ] **10.6** Updates that differ only in comments or whitespace
       (dispatch-conf's `replace-wscomments`): to discuss, taken by
