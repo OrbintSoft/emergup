@@ -223,7 +223,7 @@ func pretend(ctx context.Context, env Env, cfg config.Config, printer ui.Printer
 
 	sayWhatDoasMustKeep(printer, program, cfg.Elevation.KeepEnv, stepsEnv.Hooks)
 
-	return exitStatus(pipeline.Pretend(ctx, stepsEnv, stepsOf(cfg, options, nil)))
+	return exitStatus(pipeline.Pretend(ctx, stepsEnv, stepsOf(cfg, options, nil, "")))
 }
 
 // runSteps runs the built-in steps while it holds the lock, with a log in
@@ -290,7 +290,7 @@ func runSteps(ctx context.Context, env Env, cfg config.Config, printer ui.Printe
 
 	sayWhatDoasMustKeep(printer, program, cfg.Elevation.KeepEnv, stepsEnv.Hooks)
 
-	result := pipeline.Run(ctx, stepsEnv, stepsOf(cfg, options, assistant)).Result
+	result := pipeline.Run(ctx, stepsEnv, stepsOf(cfg, options, assistant, run.Dir)).Result
 
 	for _, dir := range failures.written {
 		printer.Info("The failure report is in " + dir)
@@ -401,9 +401,10 @@ func sayWhatDoasMustKeep(printer ui.Printer, program string, keep []string, hook
 
 // stepsOf returns the steps of the run, the built-in ones and the custom
 // ones, as cfg and the options of the run set them up, with assistant, nil
-// for none, for the AI actions of their questions.
-func stepsOf(cfg config.Config, options runOptions, assistant *ai.Assistant) []pipeline.Step {
-	return steps.All(cfg, steps.Options{ForceSync: options.forceSync, Assistant: assistant})
+// for none, for the AI actions of their questions, and runDir, the run's
+// directory, "" for a pretend, which has none.
+func stepsOf(cfg config.Config, options runOptions, assistant *ai.Assistant, runDir string) []pipeline.Step {
+	return steps.All(cfg, steps.Options{ForceSync: options.forceSync, Assistant: assistant, RunDir: runDir})
 }
 
 // newStepsEnv returns what the steps work with: commands run as root

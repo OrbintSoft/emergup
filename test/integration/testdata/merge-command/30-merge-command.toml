@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The merge command of the integration tests, which settles a merge by
+# taking its base.
+
+[steps.config-files]
+merge-command = ["/usr/local/bin/emergup-test-merge", "{output}", "{base}"]

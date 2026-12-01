@@ -14,8 +14,8 @@ import (
 // What the emergup mode of the config-files step asks and writes about
 // the configuration file of emergup-test/conf.
 const (
-	confQuestion = "==> What to do with the update of " + confFile + "? [P/v/k/t/a/?] "
-	confRow      = "\n    " + confFile + "  1 update\n"
+	confQuestion = "==> What to do with the update of " + confFile + "? [P/v/k/t/m/a/?] "
+	confRow      = "\n    " + confFile + "  1 update, no base\n"
 	confArchived = "/var/lib/emergup/config-archive" + confFile
 	confBackups  = "/var/lib/emergup/config-backups"
 	confDiff     = "\n-edited\n+1.1\n"

@@ -17,19 +17,21 @@ const brokenFile = "/etc/emergup/config.d/10-broken.toml"
 
 // Values that several cases share.
 const (
-	keyExclude     = "steps.update.exclude"
-	keyKeepEnv     = "elevation.keep-env"
-	keyMinInterval = "steps.sync.min-interval"
-	keyMode        = "steps.live-rebuild.mode"
-	keyFilesMode   = "steps.config-files.mode"
-	keyHeading     = "colors.heading"
-	keyKeep        = "runs.keep"
-	unknownKey     = "unknown key"
-	emptyCommand   = "empty command"
-	emptyEntry     = "empty entry"
-	emptyProgram   = "empty program"
-	otherFile      = "/f.toml"
-	notAnInteger   = "expected an integer, found a string"
+	keyExclude      = "steps.update.exclude"
+	keyKeepEnv      = "elevation.keep-env"
+	keyMinInterval  = "steps.sync.min-interval"
+	keyMode         = "steps.live-rebuild.mode"
+	keyFilesMode    = "steps.config-files.mode"
+	keyMergeCommand = "steps.config-files.merge-command"
+	rootDirectory   = "cannot be the root directory"
+	keyHeading      = "colors.heading"
+	keyKeep         = "runs.keep"
+	unknownKey      = "unknown key"
+	emptyCommand    = "empty command"
+	emptyEntry      = "empty entry"
+	emptyProgram    = "empty program"
+	otherFile       = "/f.toml"
+	notAnInteger    = "expected an integer, found a string"
 )
 
 // problems returns every *Error that err joins, in order.
@@ -185,12 +187,28 @@ func TestLoadReportsWhereEachProblemIs(t *testing.T) {
 			2, 1, "steps.config-files.backup-dir", `directory "" is not an absolute path`,
 		},
 		{
+			"empty merge command", "[steps.config-files]\nmerge-command = []\n",
+			2, 1, keyMergeCommand, emptyCommand,
+		},
+		{
+			"merge command without its output", "[steps.config-files]\nmerge-command = [\"vimdiff\", \"{current}\"]\n",
+			2, 1, keyMergeCommand, "the command must name {output}, the file the merge is written to",
+		},
+		{
+			"relative dispatch-conf archive", "[steps.config-files]\ndispatch-conf-archive = \"etc\"\n",
+			2, 1, "steps.config-files.dispatch-conf-archive", `directory "etc" is not an absolute path`,
+		},
+		{
+			"root as dispatch-conf's archive", "[steps.config-files]\ndispatch-conf-archive = \"/\"\n",
+			2, 1, "steps.config-files.dispatch-conf-archive", rootDirectory,
+		},
+		{
 			"root as the archive directory", "[steps.config-files]\narchive-dir = \"/\"\n",
-			2, 1, "steps.config-files.archive-dir", "cannot be the root directory",
+			2, 1, "steps.config-files.archive-dir", rootDirectory,
 		},
 		{
 			"archive directory with a ..", "[steps.config-files]\narchive-dir = \"/var/lib/../../\"\n",
-			2, 1, "steps.config-files.archive-dir", "cannot be the root directory",
+			2, 1, "steps.config-files.archive-dir", rootDirectory,
 		},
 		{
 			"negative number of runs to keep", "[runs]\nkeep = -1\n",
@@ -300,6 +318,17 @@ func TestLoadGoesOnAfterAValueInAnInlineTable(t *testing.T) {
 	require.Len(t, list, 2)
 	require.ErrorContains(t, list[0], "expected a list of strings, found an integer")
 	assert.Equal(t, keyKeep, list[1].Key)
+}
+
+func TestLoadTakesNoArchiveOfDispatchConf(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load(t.Context(), fstest.MapFS{
+		dropIn("10-none.toml"): file("[steps.config-files]\ndispatch-conf-archive = \"\"\n" +
+			"merge-command = [\"meld\", \"--output={output}\", \"{current}\", \"{base}\", \"{new}\"]\n"),
+	})
+	require.NoError(t, err)
+	assert.Empty(t, cfg.Steps.ConfigFiles.DispatchConfArchive)
 }
 
 func TestLoadGoesOnPastQuotedKeys(t *testing.T) {

@@ -245,7 +245,23 @@ type FileUpdates struct {
 	// ArchiveDir holds the version of each file the package last
 	// distributed, the base of the next merge.
 	ArchiveDir string `toml:"archive-dir"`
+	// MergeCommand merges a file and its update when they do not merge
+	// by themselves: emergup replaces the placeholders of its arguments
+	// with the files' paths, see the Placeholder constants.
+	MergeCommand []string `toml:"merge-command"`
+	// DispatchConfArchive is dispatch-conf's archive, whose copy of a file
+	// is its base when ArchiveDir has none; empty for none.
+	DispatchConfArchive string `toml:"dispatch-conf-archive"`
 }
+
+// The placeholders of MergeCommand: the current file, its update, the base
+// they both come from, and the file the merge is written to.
+const (
+	PlaceholderCurrent = "{current}"
+	PlaceholderNew     = "{new}"
+	PlaceholderBase    = "{base}"
+	PlaceholderOutput  = "{output}"
+)
 
 // CustomSteps maps the name of each custom step to the step. A file adds a
 // custom step with a table of its own, [custom-steps.<name>], and a later
@@ -373,6 +389,10 @@ func defaultFileUpdates() FileUpdates {
 		DiffCommand: []string{"diff", "--unified", "--color=auto"},
 		BackupDir:   "/var/lib/emergup/config-backups",
 		ArchiveDir:  "/var/lib/emergup/config-archive",
+		MergeCommand: []string{
+			"sdiff", "--suppress-common-lines", "--output=" + PlaceholderOutput, PlaceholderCurrent, PlaceholderNew,
+		},
+		DispatchConfArchive: "/etc/config-archive",
 	}
 }
 

@@ -41,6 +41,10 @@ func TestDefault(t *testing.T) {
 				DiffCommand: []string{"diff", "--unified", "--color=auto"},
 				BackupDir:   "/var/lib/emergup/config-backups",
 				ArchiveDir:  "/var/lib/emergup/config-archive",
+				MergeCommand: []string{
+					"sdiff", "--suppress-common-lines", "--output={output}", "{current}", "{new}",
+				},
+				DispatchConfArchive: "/etc/config-archive",
 			},
 			Depclean: Step{Enabled: true, Command: []string{emerge, "--depclean"}},
 		},
