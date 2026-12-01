@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -33,10 +34,23 @@ const pendingPattern = "._cfg????_*"
 // the file it would replace.
 var pendingName = regexp.MustCompile(`^\._cfg[0-9]{4}_(.+)$`)
 
-// configFilesStep has the configured tool, dispatch-conf by default, merge
-// the configuration files that updates left pending.
+// configFilesStep settles the configuration-file updates that the packages
+// left pending: the configured tool, dispatch-conf by default, asks about
+// them, or emergup asks about each file itself.
 type configFilesStep struct {
-	config config.Step
+	config config.FileUpdates
+}
+
+// pendingFile is a file with the updates Portage left pending for it, in
+// the order Portage numbered them, the newest last.
+type pendingFile struct {
+	path    string
+	updates []string
+}
+
+// newest returns the newest update of the file.
+func (p pendingFile) newest() string {
+	return p.updates[len(p.updates)-1]
 }
 
 // Name implements pipeline.Step.
@@ -55,15 +69,20 @@ func (configFilesStep) ConfirmsItself() bool { return true }
 // Pretend implements pipeline.Step. Looking for the pending files needs
 // root, which a pretend does not use: it says what the step would do.
 func (c configFilesStep) Pretend(context.Context, pipeline.Env) ([]string, error) {
-	return []string{"would look for the pending configuration files, as root, then run: " +
-		strings.Join(c.config.Command, " ")}, nil
+	const search = "would look for the pending configuration files, as root, then "
+
+	if c.config.Mode == config.FileUpdatesEmergup {
+		return []string{search + "ask about each"}, nil
+	}
+
+	return []string{search + "run: " + strings.Join(c.config.Command, " ")}, nil
 }
 
-// Run implements pipeline.Step. The tool reads the user's keys, so it is
-// attached to the terminal; with --yes nobody is there to answer, and it
-// does not run.
+// Run implements pipeline.Step. In the tool mode the tool reads the user's
+// keys, so it is attached to the terminal; with --yes nobody is there to
+// answer, and it does not run.
 func (c configFilesStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome {
-	pending, err := pendingFiles(ctx, env)
+	pending, err := pendingUpdates(ctx, env)
 	if err != nil {
 		return pipeline.Fail(err.Error())
 	}
@@ -72,8 +91,12 @@ func (c configFilesStep) Run(ctx context.Context, env pipeline.Env) pipeline.Out
 		return pipeline.Skip(nothingToMergeIn)
 	}
 
+	if c.config.Mode == config.FileUpdatesEmergup {
+		return settleEach(ctx, env, c.config, pending)
+	}
+
 	for _, file := range pending {
-		env.Printer.Row(ui.KindPlain, file)
+		env.Printer.Row(ui.KindPlain, file.path)
 	}
 
 	tool := filepath.Base(c.config.Command[0])
@@ -92,11 +115,11 @@ func (c configFilesStep) Run(ctx context.Context, env pipeline.Env) pipeline.Out
 	return runElevatedIn(ctx, env, runner.Terminal, c.config.Command, tool)
 }
 
-// pendingFiles returns the files that a pending update would replace, in
-// order. The protected directories are searched as root: some of them can
-// be read by root alone, and an update in them would be missed otherwise.
-// The search changes nothing.
-func pendingFiles(ctx context.Context, env pipeline.Env) ([]string, error) {
+// pendingUpdates returns the files that a pending update would replace, in
+// order, each with its updates. The protected directories are searched as
+// root: some of them can be read by root alone, and an update in them would
+// be missed otherwise. The search changes nothing.
+func pendingUpdates(ctx context.Context, env pipeline.Env) ([]pendingFile, error) {
 	protected, masked, err := protectedPaths(ctx, env.Runner)
 	if err != nil {
 		return nil, err
@@ -126,10 +149,26 @@ func pendingFiles(ctx context.Context, env pipeline.Env) ([]string, error) {
 		return nil, err
 	}
 
-	pending := slices.Concat(filterPending(found, masked, nil), filterPending(nextToFiles, masked, files))
-	slices.Sort(pending)
+	return byFile(slices.Concat(filterPending(found, masked, nil), filterPending(nextToFiles, masked, files))), nil
+}
 
-	return slices.Compact(pending), nil
+// byFile gathers updates by the file each would replace, the files in
+// order, the updates of each in the order of their numbers, each once.
+func byFile(updates []update) []pendingFile {
+	gathered := map[string][]string{}
+	for _, update := range updates {
+		gathered[update.target] = append(gathered[update.target], update.path)
+	}
+
+	pending := make([]pendingFile, 0, len(gathered))
+
+	for _, target := range slices.Sorted(maps.Keys(gathered)) {
+		paths := gathered[target]
+		slices.Sort(paths)
+		pending = append(pending, pendingFile{path: target, updates: slices.Compact(paths)})
+	}
+
+	return pending
 }
 
 // protectedPaths asks Portage which paths CONFIG_PROTECT protects and
@@ -195,25 +234,32 @@ func findPending(ctx context.Context, run runner.Runner, dirs []string, shallow 
 	return strings.Fields(string(result.Output)), nil
 }
 
-// filterPending keeps the pending updates of found that Portage counts, as
-// the files they would replace: not under a masked path, not an editor's
-// copy or a backup, and, when files is not nil, only those of files.
-func filterPending(found, masked, files []string) []string {
-	var pending []string
+// update is a pending update at path, of the file target.
+type update struct {
+	path   string
+	target string
+}
 
-	for _, update := range found {
-		match := pendingName.FindStringSubmatch(path.Base(update))
+// filterPending keeps the pending updates of found that Portage counts,
+// with the files they would replace: not under a masked path, not an
+// editor's copy or a backup, and, when files is not nil, only those of
+// files.
+func filterPending(found, masked, files []string) []update {
+	var pending []update
+
+	for _, candidate := range found {
+		match := pendingName.FindStringSubmatch(path.Base(candidate))
 
 		switch {
-		case match == nil, strings.HasSuffix(update, "~"), strings.HasSuffix(strings.ToLower(update), ".bak"):
+		case match == nil, strings.HasSuffix(candidate, "~"), strings.HasSuffix(strings.ToLower(candidate), ".bak"):
 			continue
-		case slices.ContainsFunc(masked, func(mask string) bool { return isUnder(update, mask) }):
+		case slices.ContainsFunc(masked, func(mask string) bool { return isUnder(candidate, mask) }):
 			continue
 		}
 
-		target := path.Join(path.Dir(update), match[1])
+		target := path.Join(path.Dir(candidate), match[1])
 		if files == nil || slices.Contains(files, target) {
-			pending = append(pending, target)
+			pending = append(pending, update{path: candidate, target: target})
 		}
 	}
 

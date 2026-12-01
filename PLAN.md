@@ -1170,7 +1170,9 @@ check before the run (6.2, 6.4).
         `mv`, `rm`, `chown` and `chmod --reference`), shown and logged,
         keeping the owner and mode the package gave. When the invoking
         user can read the current file and its update, every tool runs as
-        the user on copies in a private directory of the run's (0700),
+        the user, on the files themselves, so that a diff names them by
+        their paths, and a merge writes its output, with a base taken out
+        of root's archive, in a private directory of the run's (0700),
         removed once the file is settled; otherwise the terminal tools run
         as root, as dispatch-conf's do, and neither the graphical tools
         nor the AI are offered, saying why: a file only root reads may
@@ -1199,11 +1201,30 @@ check before the run (6.2, 6.4).
 - [x] **10.1** Find pending `._cfg*` files under `CONFIG_PROTECT` (ETC-1):
       done in 4.5, where the config-files step finds them, as root and
       read-only, and lists the files they would replace.
-- [ ] **10.2** The question of each file (ETC-2): `mode`, `v`, `k`, `t`,
+- [x] **10.2** The question of each file (ETC-2): `mode`, `v`, `k`, `t`,
       `p`; the identical, several and symbolic-link updates; the backups;
-      the archive of the bases written; the private copies and the
-      privileges; `--yes` postpones all but the identical updates;
-      `--pretend`.
+      the archive of the bases written; the privileges; `--yes` postpones
+      all but the identical updates; `--pretend`.
+      - `v` runs `diff-command` on the files themselves, not on copies, so
+        that the diff names them by their paths; copies come with what is
+        written, the merge of 10.3. The backups of a run are named after
+        the time the step ran, the path of each said on the terminal and
+        in the log.
+      - Built: `[steps.config-files]` `mode`, `diff-command`, `backup-dir`,
+        `archive-dir` (`config.FileUpdates`; a directory must be absolute
+        and not `/`); `pipeline.Env.CanRead` (access(2) as the invoking
+        user); the updates gathered by file, the newest last
+        (`pendingUpdates`); `settleEach` (`internal/steps/fileupdates.go`):
+        the kind of each file from one elevated, read-only `find
+        -maxdepth 0 -printf`, the identical updates read as the user or
+        compared by `cmp` as root, the rows, the question, and each change
+        one elevated command (`mkdir --parents --mode=0700` once, `cp
+        --archive --parents`, `install -D --mode=0600` into the archive,
+        `mv --no-target-directory`, `rm`); the note of the files
+        postponed. In the integration tests, `config-files-emergup` and
+        five ETC-2 tests (view, postpone, keep and the archive; take and
+        the backup, the mode of the update kept; `--yes`; a file only root
+        reads; a symbolic link). ETC-2 is done.
 - [ ] **10.3** The merge (ETC-4): the base, from the archive or
       dispatch-conf's; `diff3` and the row of each file; `m` and
       `merge-command`; the result confirmed; `--yes` installs the merges

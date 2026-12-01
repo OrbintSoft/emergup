@@ -21,6 +21,7 @@ const (
 	keyKeepEnv     = "elevation.keep-env"
 	keyMinInterval = "steps.sync.min-interval"
 	keyMode        = "steps.live-rebuild.mode"
+	keyFilesMode   = "steps.config-files.mode"
 	keyHeading     = "colors.heading"
 	keyKeep        = "runs.keep"
 	unknownKey     = "unknown key"
@@ -158,6 +159,38 @@ func TestLoadReportsWhereEachProblemIs(t *testing.T) {
 		{
 			"empty smart command", "[steps.live-rebuild]\nsmart-command = []\n",
 			2, 1, "steps.live-rebuild.smart-command", emptyCommand,
+		},
+		{
+			"integer for the config-files mode", "[steps.config-files]\nmode = 1\n",
+			2, 1, keyFilesMode, "expected one of tool, emergup, found an integer",
+		},
+		{
+			"list for the config-files mode", "[steps.config-files]\nmode = [\"tool\"]\n",
+			2, 1, keyFilesMode, "expected one of tool, emergup, found a list",
+		},
+		{
+			"unknown config-files mode", "[steps.config-files]\nmode = \"etc-update\"\n",
+			2, 8, keyFilesMode, `unknown config-files mode "etc-update"`,
+		},
+		{
+			"empty diff command", "[steps.config-files]\ndiff-command = []\n",
+			2, 1, "steps.config-files.diff-command", emptyCommand,
+		},
+		{
+			"relative backup directory", "[steps.config-files]\nbackup-dir = \"var/backups\"\n",
+			2, 1, "steps.config-files.backup-dir", `directory "var/backups" is not an absolute path`,
+		},
+		{
+			"empty backup directory", "[steps.config-files]\nbackup-dir = \"\"\n",
+			2, 1, "steps.config-files.backup-dir", `directory "" is not an absolute path`,
+		},
+		{
+			"root as the archive directory", "[steps.config-files]\narchive-dir = \"/\"\n",
+			2, 1, "steps.config-files.archive-dir", "cannot be the root directory",
+		},
+		{
+			"archive directory with a ..", "[steps.config-files]\narchive-dir = \"/var/lib/../../\"\n",
+			2, 1, "steps.config-files.archive-dir", "cannot be the root directory",
 		},
 		{
 			"negative number of runs to keep", "[runs]\nkeep = -1\n",
@@ -342,6 +375,7 @@ func TestTextKeysAreTheNamedValuesDurationsAndStyles(t *testing.T) {
 		keyMinInterval,
 		keyMode,
 		"steps.live-rebuild.interval",
+		keyFilesMode,
 		keyHeading,
 		"colors.prompt",
 		"colors.success",

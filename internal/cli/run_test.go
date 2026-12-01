@@ -136,6 +136,8 @@ func (s system) LookupEnv(name string) (string, bool) {
 
 func (s system) CanWrite(name string) bool { return slices.Contains(s.writable, name) }
 
+func (system) CanRead(string) bool { return true }
+
 // keys answers the questions with its keys, then with the end of the input.
 // When silent, a question fails the test.
 type keys struct {

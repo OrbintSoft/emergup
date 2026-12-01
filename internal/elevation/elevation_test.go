@@ -66,6 +66,8 @@ func (fakeSystem) LookupEnv(name string) (string, bool) {
 
 func (fakeSystem) CanWrite(string) bool { return false }
 
+func (fakeSystem) CanRead(string) bool { return false }
+
 func TestResolve(t *testing.T) {
 	t.Parallel()
 

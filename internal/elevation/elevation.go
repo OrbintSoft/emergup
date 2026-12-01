@@ -51,6 +51,9 @@ type System interface {
 	// at the absolute path name, as access(2) tells: a command that
 	// writes only there needs no elevation then.
 	CanWrite(name string) bool
+	// CanRead reports whether emergup can read the file at the absolute
+	// path name, as access(2) tells.
+	CanRead(name string) bool
 }
 
 // OS is the System emergup runs on.
@@ -79,6 +82,11 @@ func (OS) LookupEnv(name string) (string, bool) {
 // CanWrite implements System.
 func (OS) CanWrite(name string) bool {
 	return unix.Access(name, unix.W_OK) == nil
+}
+
+// CanRead implements System.
+func (OS) CanRead(name string) bool {
+	return unix.Access(name, unix.R_OK) == nil
 }
 
 // IsRoot reports whether emergup runs as root on system.

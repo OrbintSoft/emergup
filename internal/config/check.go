@@ -92,6 +92,16 @@ func valueRules() []valueRule {
 		commandRule("steps.preserved-rebuild.command",
 			func(cfg *Config) []string { return cfg.Steps.PreservedRebuild.Command }),
 		commandRule("steps.config-files.command", func(cfg *Config) []string { return cfg.Steps.ConfigFiles.Command }),
+		commandRule("steps.config-files.diff-command",
+			func(cfg *Config) []string { return cfg.Steps.ConfigFiles.DiffCommand }),
+		{
+			key:   "steps.config-files.backup-dir",
+			check: func(cfg *Config) error { return checkDirectory(cfg.Steps.ConfigFiles.BackupDir) },
+		},
+		{
+			key:   "steps.config-files.archive-dir",
+			check: func(cfg *Config) error { return checkDirectory(cfg.Steps.ConfigFiles.ArchiveDir) },
+		},
 		commandRule("steps.depclean.command", func(cfg *Config) []string { return cfg.Steps.Depclean.Command }),
 		{key: "steps.update.target", check: func(cfg *Config) error { return checkTarget(cfg.Steps.Update.Target) }},
 		{key: "steps.update.exclude", check: func(cfg *Config) error { return checkEntries(cfg.Steps.Update.Exclude) }},
@@ -501,6 +511,19 @@ func checkDirectories(entries Entries) error {
 		if !path.IsAbs(entry) {
 			return message(fmt.Sprintf("directory %q is not an absolute path", entry))
 		}
+	}
+
+	return nil
+}
+
+// checkDirectory rejects a directory emergup writes into as root that is
+// not an absolute path, or that is the root directory.
+func checkDirectory(dir string) error {
+	switch {
+	case !path.IsAbs(dir):
+		return message(fmt.Sprintf("directory %q is not an absolute path", dir))
+	case path.Clean(dir) == "/":
+		return message("cannot be the root directory")
 	}
 
 	return nil

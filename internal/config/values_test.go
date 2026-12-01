@@ -69,6 +69,28 @@ func TestLiveRebuildModeNames(t *testing.T) {
 	}
 }
 
+func TestFileUpdatesModeNames(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		mode FileUpdatesMode
+	}{
+		{"tool", FileUpdatesTool},
+		{"emergup", FileUpdatesEmergup},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.name, tt.mode.String())
+
+			var mode FileUpdatesMode
+			require.NoError(t, mode.UnmarshalText([]byte(tt.name)))
+			assert.Equal(t, tt.mode, mode)
+		})
+	}
+}
+
 func TestUnknownNames(t *testing.T) {
 	t.Parallel()
 
@@ -83,10 +105,17 @@ func TestUnknownNames(t *testing.T) {
 	err = mode.UnmarshalText([]byte("smrt"))
 	require.ErrorContains(t, err, `"smrt"`)
 	require.ErrorContains(t, err, "auto, smart, interval, always")
+
+	var filesMode FileUpdatesMode
+
+	err = filesMode.UnmarshalText([]byte("dispatch-conf"))
+	require.ErrorContains(t, err, `unknown config-files mode "dispatch-conf"`)
+	require.ErrorContains(t, err, "tool, emergup")
 }
 
 func TestNameOfAValueOutOfRange(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, "ElevationMethod(9)", ElevationMethod(9).String())
 	assert.Equal(t, "LiveRebuildMode(-1)", LiveRebuildMode(-1).String())
+	assert.Equal(t, "FileUpdatesMode(2)", FileUpdatesMode(2).String())
 }

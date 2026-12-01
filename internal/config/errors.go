@@ -152,6 +152,7 @@ func describeGoType(name string) string {
 		"config.AIBackend":       (*AIBackend)(nil).expected(),
 		"config.Effort":          (*Effort)(nil).expected(),
 		"config.LiveRebuildMode": (*LiveRebuildMode)(nil).expected(),
+		"config.FileUpdatesMode": (*FileUpdatesMode)(nil).expected(),
 		"config.HookPlace":       hookPlaceExpected(nil),
 		"config.HookFailure":     (*HookFailure)(nil).expected(),
 	}

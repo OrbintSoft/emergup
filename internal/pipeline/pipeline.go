@@ -114,6 +114,10 @@ type Env struct {
 	// directory at the absolute path name, so that a command that writes
 	// only there runs elevated only when it must.
 	CanWrite func(name string) bool
+	// CanRead reports whether the invoking user can read the file at the
+	// absolute path name, so that a command that only reads it runs
+	// elevated only when it must.
+	CanRead func(name string) bool
 	// Hooks are the hooks of the run, in the order they run at each place.
 	Hooks []Hook
 	// HookEnv holds the variables, NAME=value, that every hook gets, such as

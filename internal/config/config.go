@@ -148,7 +148,7 @@ type Steps struct {
 	Update           Update      `toml:"update"`
 	LiveRebuild      LiveRebuild `toml:"live-rebuild"`
 	PreservedRebuild Step        `toml:"preserved-rebuild"`
-	ConfigFiles      Step        `toml:"config-files"`
+	ConfigFiles      FileUpdates `toml:"config-files"`
 	Depclean         Step        `toml:"depclean"`
 }
 
@@ -215,6 +215,36 @@ type LiveRebuild struct {
 	// upstream has changed: emergup adds --pretend after its program, and
 	// the step's Command rebuilds the packages it lists.
 	SmartCommand []string `toml:"smart-command"`
+}
+
+// FileUpdatesMode chooses who settles the pending configuration-file
+// updates; the configuration writes it by name, see String.
+type FileUpdatesMode int
+
+// The config-files modes.
+const (
+	// FileUpdatesTool runs the step's Command, which asks about the files.
+	FileUpdatesTool FileUpdatesMode = iota
+	// FileUpdatesEmergup has emergup ask about each file itself.
+	FileUpdatesEmergup
+)
+
+// FileUpdates settles the configuration-file updates that the packages left
+// pending: Command, such as dispatch-conf, does it in the tool mode, and
+// emergup asks about each file in its own mode.
+type FileUpdates struct {
+	Step
+
+	Mode FileUpdatesMode `toml:"mode"`
+	// DiffCommand shows the differences between a file and its update,
+	// which emergup names after it.
+	DiffCommand []string `toml:"diff-command"`
+	// BackupDir holds a directory for each run, with the files it replaced
+	// as they were.
+	BackupDir string `toml:"backup-dir"`
+	// ArchiveDir holds the version of each file the package last
+	// distributed, the base of the next merge.
+	ArchiveDir string `toml:"archive-dir"`
 }
 
 // CustomSteps maps the name of each custom step to the step. A file adds a
@@ -333,6 +363,19 @@ const defaultBudget = 1.0
 // writes by default: about what defaultBudget buys of the default model.
 const defaultTokens = 250000
 
+// defaultFileUpdates returns the default of the config-files step:
+// dispatch-conf settles the updates, and emergup's own mode keeps its
+// backups and its archive under /var/lib/emergup.
+func defaultFileUpdates() FileUpdates {
+	return FileUpdates{
+		Step:        Step{Enabled: true, Command: []string{"dispatch-conf"}},
+		Mode:        FileUpdatesTool,
+		DiffCommand: []string{"diff", "--unified", "--color=auto"},
+		BackupDir:   "/var/lib/emergup/config-backups",
+		ArchiveDir:  "/var/lib/emergup/config-archive",
+	}
+}
+
 // Default returns the generic defaults, a new value on every call. They suit
 // any Gentoo system: every built-in step enabled, running Portage's own tools,
 // nothing excluded or always synced, and no custom steps or hooks. The colours are among the sixteen
@@ -360,7 +403,7 @@ func Default() Config {
 				SmartCommand: []string{"smart-live-rebuild"},
 			},
 			PreservedRebuild: Step{Enabled: true, Command: []string{emerge, "@preserved-rebuild"}},
-			ConfigFiles:      Step{Enabled: true, Command: []string{"dispatch-conf"}},
+			ConfigFiles:      defaultFileUpdates(),
 			Depclean:         Step{Enabled: true, Command: []string{emerge, "--depclean"}},
 		},
 		CustomSteps: CustomSteps{},

@@ -15,6 +15,9 @@ import (
 // the run.
 const abortedRun = "you aborted the run"
 
+// abortAction names the answer that stops the run at a step's question.
+const abortAction = "abort the run"
+
 // confirm asks a step's own question, with goOn as the usual action, skip
 // and abort the run, then the AI actions of helps, and reports whether to
 // go on; when not, it returns the step's outcome: skipped saying skipped,
@@ -23,7 +26,7 @@ const abortedRun = "you aborted the run"
 func confirm(ctx context.Context, env pipeline.Env, question string, goOn, skip ui.Action,
 	skipped string, helps []ai.Help,
 ) (pipeline.Outcome, bool) {
-	abort := ui.Action{Key: 'a', Name: "abort the run"}
+	abort := ui.Action{Key: 'a', Name: abortAction}
 
 	action, err := ai.Offer(ctx, env.Printer, env.Menu.Ask, question, []ui.Action{goOn, skip, abort}, helps)
 
