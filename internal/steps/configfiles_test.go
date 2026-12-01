@@ -62,6 +62,8 @@ type configFilesRun struct {
 	// leading /, and unreadable the paths the user cannot read.
 	files      map[string]string
 	unreadable []string
+	// runDir is the run's directory.
+	runDir string
 }
 
 // answers are what portageq and the two finds print.
@@ -100,7 +102,7 @@ func (r *configFilesRun) step(t *testing.T) pipeline.Step {
 	cfg := config.Default()
 	cfg.Steps.ConfigFiles = r.cfg
 
-	for _, step := range steps.BuiltIn(cfg, steps.Options{}) {
+	for _, step := range steps.BuiltIn(cfg, steps.Options{RunDir: r.runDir}) {
 		if step.Name() == configFilesName {
 			return step
 		}

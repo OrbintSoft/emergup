@@ -1172,8 +1172,8 @@ check before the run (6.2, 6.4).
         user can read the current file and its update, every tool runs as
         the user, on the files themselves, so that a diff names them by
         their paths, and a merge writes its output, with a base taken out
-        of root's archive, in a private directory of the run's (0700),
-        removed once the file is settled; otherwise the terminal tools run
+        of root's archive, in the run directory (0700), kept with the run;
+        otherwise the terminal tools run
         as root, as dispatch-conf's do, and neither the graphical tools
         nor the AI are offered, saying why: a file only root reads may
         hold secrets, and a graphical program never runs as root. What
@@ -1225,10 +1225,38 @@ check before the run (6.2, 6.4).
         five ETC-2 tests (view, postpone, keep and the archive; take and
         the backup, the mode of the update kept; `--yes`; a file only root
         reads; a symbolic link). ETC-2 is done.
-- [ ] **10.3** The merge (ETC-4): the base, from the archive or
+- [x] **10.3** The merge (ETC-4): the base, from the archive or
       dispatch-conf's; `diff3` and the row of each file; `m` and
       `merge-command`; the result confirmed; `--yes` installs the merges
       without conflicts.
+      - `diff3` runs as root, which alone reads the archive, and its
+        output, the content of files, is kept by emergup (the runner's
+        Save mode), never on the terminal or in the log. A merge is
+        written to `{output}` as the invoking user, in the run directory,
+        when they can read the file and its update, and as root, in the
+        run's directory of backups, otherwise; to install it, emergup
+        reads a merge of the user's as the user and hands it to root on
+        its standard input (`cp -- /dev/stdin <update>`), so root never
+        opens a file of the user's, and writes it into the update, which
+        keeps the owner and mode the package gave it, then renames the
+        update onto the file. `{output}` starts with the merge and its
+        conflicts marked, or the current file without a base, for a tool
+        that edits it; `{base}` is `/dev/null` without one, and a copy for
+        a tool run as the user.
+      - Built: `merge-command` (it must name `{output}`) and
+        `dispatch-conf-archive` (`""` for none); `steps.Options.RunDir`;
+        `internal/steps/filemerge.go` (the bases found by the same
+        elevated `find` as the kinds, `diff3 -mE` with the files' paths as
+        labels, the rows, `m`, the merge command, "Install this merge in
+        place of …?", the note of the files merged). In the integration
+        tests, `emergup-test/settings`, whose file has several lines (1.0,
+        1.1), the user's changes in `edited-settings`, a merge command
+        that keeps the base (`merge-script`, `merge-command`), and four
+        ETC-4 tests: a merge from the archive, shown, confirmed and kept
+        with the run; dispatch-conf's base under `--yes`; conflicts
+        postponed under `--yes`, then merged by the command as the user
+        with a copy of the base; a file only root reads, merged as root.
+        ETC-4 is done.
 - [ ] **10.4** The graphical tools (ETC-5).
 - [ ] **10.5** The AI on a config-file update (AI-5, AI-8's `d`).
 - [ ] **10.6** Updates that differ only in comments or whitespace

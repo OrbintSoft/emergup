@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"path"
 	"path/filepath"
@@ -47,26 +48,38 @@ type fileToSettle struct {
 	// readable is whether the invoking user can read the file and its
 	// newest update.
 	readable bool
+	// base is the version the file and its update both come from, "" when
+	// there is none.
+	base string
+	// merge is the merge of the file and its newest update from base.
+	merge merge
 }
 
 // settleEach asks about each pending file in turn, the emergup mode of the
 // step: it removes the updates identical to their file without asking, and
 // postpones those of a file it cannot replace.
-func settleEach(ctx context.Context, env pipeline.Env, cfg config.FileUpdates, pending []pendingFile) pipeline.Outcome {
-	files, err := inspect(ctx, env, pending)
+//
+// runDir is the run's directory, where the merge of a file the invoking
+// user can read is kept.
+func settleEach(ctx context.Context, env pipeline.Env, cfg config.FileUpdates, runDir string,
+	pending []pendingFile,
+) pipeline.Outcome {
+	settler := &settler{
+		config:    cfg,
+		env:       env,
+		runDir:    runDir,
+		backupRun: path.Join(cfg.BackupDir, env.Now().Format(backupLayout)),
+		madeDirs:  map[string]bool{},
+		merged:    nil,
+	}
+
+	files, err := settler.inspect(ctx, pending)
 	if err != nil {
 		return pipeline.Fail(err.Error())
 	}
 
 	for _, row := range rows(decisionsOf(files)) {
 		env.Printer.Row(row.kind, row.text)
-	}
-
-	settler := &settler{
-		config:    cfg,
-		env:       env,
-		backupRun: path.Join(cfg.BackupDir, env.Now().Format(backupLayout)),
-		madeDirs:  map[string]bool{},
 	}
 
 	postponed, outcome, goOn := settler.settleUnasked(ctx, files)
@@ -89,7 +102,7 @@ func settleEach(ctx context.Context, env pipeline.Env, cfg config.FileUpdates, p
 		}
 	}
 
-	return settledOutcome(files, postponed)
+	return settledOutcome(files, postponed, settler.merged)
 }
 
 // settleUnasked removes the updates identical to their file, and returns
@@ -113,12 +126,9 @@ func (s *settler) settleUnasked(ctx context.Context, files []fileToSettle) (map[
 }
 
 // settledOutcome is how the step ends once every file is settled or
-// postponed: postponed holds the row of the note of each postponed file.
-func settledOutcome(files []fileToSettle, postponed map[string]string) pipeline.Outcome {
-	if len(postponed) == 0 {
-		return pipeline.Success()
-	}
-
+// postponed: postponed holds the row of the note of each postponed file,
+// and merged the files merged with their update.
+func settledOutcome(files []fileToSettle, postponed map[string]string, merged []string) pipeline.Outcome {
 	var rows []string
 
 	for _, file := range files {
@@ -127,12 +137,25 @@ func settledOutcome(files []fileToSettle, postponed map[string]string) pipeline.
 		}
 	}
 
-	text := fmt.Sprintf("%d configuration files have their update postponed:", len(rows))
-	if len(rows) == 1 {
-		text = "1 configuration file has its update postponed:"
+	var notes []pipeline.Note
+
+	if len(rows) > 0 {
+		text := fmt.Sprintf("%d configuration files have their update postponed:", len(rows))
+		if len(rows) == 1 {
+			text = "1 configuration file has its update postponed:"
+		}
+
+		notes = append(notes, pipeline.Note{Text: text, Rows: rows})
 	}
 
-	notes := []pipeline.Note{{Text: text, Rows: rows}}
+	if len(merged) > 0 {
+		text := fmt.Sprintf("%d configuration files merged with their update:", len(merged))
+		if len(merged) == 1 {
+			text = "1 configuration file merged with its update:"
+		}
+
+		notes = append(notes, pipeline.Note{Text: text, Rows: merged})
+	}
 
 	if len(rows) == len(files) {
 		return pipeline.Outcome{Status: pipeline.Skipped, Reason: allPostponed, Notes: notes}
@@ -142,16 +165,11 @@ func settledOutcome(files []fileToSettle, postponed map[string]string) pipeline.
 }
 
 // inspect finds, for each pending file, whether it can be replaced, whether
-// its newest update is identical to it, and whether the invoking user can
-// read them. The kinds of the files are read as root, as some directories
-// can be traversed by root alone.
-func inspect(ctx context.Context, env pipeline.Env, pending []pendingFile) ([]fileToSettle, error) {
-	paths := make([]string, 0, len(pending))
-	for _, file := range pending {
-		paths = append(paths, file.path)
-	}
-
-	kinds, err := kindsOf(ctx, env.Runner, paths)
+// its newest update is identical to it, whether the invoking user can read
+// them, and how they merge. The kinds of the files and of their bases are
+// read as root, as some directories can be traversed by root alone.
+func (s *settler) inspect(ctx context.Context, pending []pendingFile) ([]fileToSettle, error) {
+	kinds, err := kindsOf(ctx, s.env.Runner, s.candidates(pending))
 	if err != nil {
 		return nil, fmt.Errorf("could not look at the configuration files to update: %w", err)
 	}
@@ -163,13 +181,25 @@ func inspect(ctx context.Context, env pipeline.Env, pending []pendingFile) ([]fi
 			pendingFile:   file,
 			unreplaceable: unreplaceable(kinds[file.path]),
 			identical:     false,
-			readable:      env.CanRead(file.path) && env.CanRead(file.newest()),
+			readable:      s.env.CanRead(file.path) && s.env.CanRead(file.newest()),
+			base:          "",
+			merge:         merge{state: mergeNoBase, conflicts: 0, output: nil},
 		}
 
 		if settle.unreplaceable == "" {
-			settle.identical, err = identical(ctx, env, settle)
+			settle.identical, err = identical(ctx, s.env, settle)
 			if err != nil {
 				return nil, err
+			}
+		}
+
+		if settle.unreplaceable == "" && !settle.identical {
+			settle.base = s.baseOf(file.path, kinds)
+			if settle.base != "" {
+				settle.merge, err = s.mergeOf(ctx, settle)
+				if err != nil {
+					return nil, err
+				}
 			}
 		}
 
@@ -270,7 +300,9 @@ func decisionsOf(files []fileToSettle) []decision {
 		case file.identical:
 			decisions = append(decisions, decision{name: file.path, act: true, reason: "identical to its update: removed"})
 		default:
-			decisions = append(decisions, decision{name: file.path, act: true, reason: updatesCount(len(file.updates))})
+			decisions = append(decisions, decision{
+				name: file.path, act: true, reason: updatesCount(len(file.updates)) + ", " + file.merge.describe(),
+			})
 		}
 	}
 
@@ -296,6 +328,11 @@ type settler struct {
 	backupRun string
 	// madeDirs holds the directories made already.
 	madeDirs map[string]bool
+	// runDir is the run's directory, where the merge of a file the invoking
+	// user can read is kept; "" for none.
+	runDir string
+	// merged lists the files merged with their update, in order.
+	merged []string
 }
 
 // The answers of the question about a file.
@@ -306,6 +343,7 @@ var (
 	viewFile     = ui.Action{Key: 'v', Name: "view the differences"}
 	keepFile     = ui.Action{Key: 'k', Name: "keep the current file"}
 	takeFile     = ui.Action{Key: 't', Name: "take the new one"}
+	mergeFile    = ui.Action{Key: 'm', Name: "merge them"}
 	abortRun     = ui.Action{Key: 'a', Name: abortAction}
 )
 
@@ -315,37 +353,73 @@ var (
 func (s *settler) ask(ctx context.Context, file fileToSettle) (bool, pipeline.Outcome, bool) {
 	question := "What to do with the update of " + file.path + "?"
 
+	actions := []ui.Action{postponeFile, viewFile, keepFile, takeFile, mergeFile, abortRun}
+	if file.merge.state == mergeClean {
+		actions = []ui.Action{mergeFile, viewFile, keepFile, takeFile, postponeFile, abortRun}
+	}
+
 	for {
-		action, err := s.env.Menu.Ask(ctx, question, postponeFile, viewFile, keepFile, takeFile, abortRun)
+		action, err := s.env.Menu.Ask(ctx, question, actions...)
 
 		switch {
 		case errors.Is(err, ui.ErrAborted), err == nil && action == abortRun:
 			return false, pipeline.Abort(abortedRun), false
 		case err != nil:
 			return false, pipeline.Fail(err.Error()), false
-		case action == viewFile:
-			s.view(ctx, file)
-
-			continue
-		case action == keepFile:
-			outcome, done := s.keep(ctx, file)
-			if done {
-				s.env.Printer.Success("kept " + file.path + " and removed " + its(len(file.updates)))
-			}
-
-			return done, outcome, done
-		case action == takeFile:
-			outcome, done := s.take(ctx, file)
-			if done {
-				s.env.Printer.Success("took the update of " + file.path + "; the old file is in " +
-					path.Join(s.backupRun, file.path))
-			}
-
-			return done, outcome, done
 		}
 
-		return false, pipeline.Success(), true
+		if answer := s.answer(ctx, file, action); !answer.again {
+			return answer.settled, answer.outcome, answer.goOn
+		}
 	}
+}
+
+// answered is what an answer about a file did.
+type answered struct {
+	// settled is whether the update is settled, goOn whether the step goes
+	// on, with outcome when it does not, and again whether to ask about the
+	// file again.
+	settled bool
+	outcome pipeline.Outcome
+	goOn    bool
+	again   bool
+}
+
+// answer does what action says to the update of file; postponing does
+// nothing.
+func (s *settler) answer(ctx context.Context, file fileToSettle, action ui.Action) answered {
+	backupNote := "; the old file is in " + path.Join(s.backupRun, file.path)
+
+	switch action {
+	case viewFile:
+		s.show(ctx, file.path, file.newest(), !file.readable)
+
+		return answered{settled: false, outcome: pipeline.Success(), goOn: true, again: true}
+	case mergeFile:
+		installed, outcome, goOn := s.mergeAndInstall(ctx, file)
+		if installed {
+			s.merged = append(s.merged, file.path)
+			s.env.Printer.Success("merged " + file.path + " with its update" + backupNote)
+		}
+
+		return answered{settled: installed, outcome: outcome, goOn: goOn, again: !installed && goOn}
+	case keepFile:
+		outcome, done := s.keep(ctx, file)
+		if done {
+			s.env.Printer.Success("kept " + file.path + " and removed " + its(len(file.updates)))
+		}
+
+		return answered{settled: done, outcome: outcome, goOn: done, again: false}
+	case takeFile:
+		outcome, done := s.take(ctx, file)
+		if done {
+			s.env.Printer.Success("took the update of " + file.path + backupNote)
+		}
+
+		return answered{settled: done, outcome: outcome, goOn: done, again: false}
+	}
+
+	return answered{settled: false, outcome: pipeline.Success(), goOn: true, again: false}
 }
 
 // its names the updates of a file, as many as count.
@@ -357,15 +431,14 @@ func its(count int) string {
 	return "its updates"
 }
 
-// view shows the differences between file and its newest update with the
-// diff command, attached to the terminal: as the invoking user when they
-// can read both files, as root otherwise. A diff that fails is said, and
-// the question comes back all the same.
-func (s *settler) view(ctx context.Context, file fileToSettle) {
-	command := slices.Concat(s.config.DiffCommand, []string{file.path, file.newest()})
+// show shows the differences between current and other with the diff
+// command, attached to the terminal, as root or as the invoking user. A
+// diff that fails is said, and the question comes back all the same.
+func (s *settler) show(ctx context.Context, current, other string, root bool) {
+	command := slices.Concat(s.config.DiffCommand, []string{current, other})
 
 	result, err := s.env.Runner.Run(ctx, runner.Command{
-		Args: command, Mode: runner.Terminal, Root: !file.readable, Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",
+		Args: command, Mode: runner.Terminal, Root: root, Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",
 	})
 
 	switch {
@@ -387,10 +460,19 @@ func (s *settler) keep(ctx context.Context, file fileToSettle) (pipeline.Outcome
 	return s.change(ctx, slices.Concat([]string{"rm", "--"}, file.updates)...)
 }
 
-// take replaces file with its newest update, the file backed up first and
-// the update archived as the next merge's base; the rename keeps the owner
-// and mode the package gave the update. The older updates are removed.
+// take replaces file with its newest update.
 func (s *settler) take(ctx context.Context, file fileToSettle) (pipeline.Outcome, bool) {
+	return s.replace(ctx, file, nil)
+}
+
+// replace replaces file with its newest update, the file backed up first
+// and the update archived as the next merge's base; put, when not nil,
+// then writes what replaces the file into the update, and the rename keeps
+// the owner and mode the package gave the update. The older updates are
+// removed.
+func (s *settler) replace(ctx context.Context, file fileToSettle,
+	put func(context.Context) (pipeline.Outcome, bool),
+) (pipeline.Outcome, bool) {
 	if outcome, done := s.makeDir(ctx, s.backupRun); !done {
 		return outcome, false
 	}
@@ -401,6 +483,12 @@ func (s *settler) take(ctx context.Context, file fileToSettle) (pipeline.Outcome
 
 	if outcome, done := s.archive(ctx, file); !done {
 		return outcome, false
+	}
+
+	if put != nil {
+		if outcome, done := put(ctx); !done {
+			return outcome, false
+		}
 	}
 
 	if outcome, done := s.change(ctx, "mv", "--no-target-directory", "--", file.newest(), file.path); !done {
@@ -441,8 +529,20 @@ func (s *settler) makeDir(ctx context.Context, dir string) (pipeline.Outcome, bo
 // change runs args as root, its output shown and logged, and reports
 // whether it succeeded; when not, it returns the step's outcome.
 func (s *settler) change(ctx context.Context, args ...string) (pipeline.Outcome, bool) {
+	return s.runAs(ctx, true, nil, args...)
+}
+
+// runAs runs args as root or as the invoking user, reading input when it is
+// not nil, its output shown and logged, and reports whether it succeeded;
+// when not, it returns the step's outcome.
+func (s *settler) runAs(ctx context.Context, root bool, input []byte, args ...string) (pipeline.Outcome, bool) {
+	var stdin io.Reader
+	if input != nil {
+		stdin = bytes.NewReader(input)
+	}
+
 	outcome := runCommand(ctx, s.env, runner.Command{
-		Args: args, Mode: runner.Stream, Root: true, Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",
+		Args: args, Mode: runner.Stream, Root: root, Env: nil, Watch: nil, Into: nil, Stdin: stdin, Dir: "",
 	}, args[0])
 
 	return outcome, outcome.Status == pipeline.Succeeded

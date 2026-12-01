@@ -102,6 +102,20 @@ func valueRules() []valueRule {
 			key:   "steps.config-files.archive-dir",
 			check: func(cfg *Config) error { return checkDirectory(cfg.Steps.ConfigFiles.ArchiveDir) },
 		},
+		{
+			key:   "steps.config-files.merge-command",
+			check: func(cfg *Config) error { return checkMergeCommand(cfg.Steps.ConfigFiles.MergeCommand) },
+		},
+		{
+			key: "steps.config-files.dispatch-conf-archive",
+			check: func(cfg *Config) error {
+				if cfg.Steps.ConfigFiles.DispatchConfArchive == "" {
+					return nil
+				}
+
+				return checkDirectory(cfg.Steps.ConfigFiles.DispatchConfArchive)
+			},
+		},
 		commandRule("steps.depclean.command", func(cfg *Config) []string { return cfg.Steps.Depclean.Command }),
 		{key: "steps.update.target", check: func(cfg *Config) error { return checkTarget(cfg.Steps.Update.Target) }},
 		{key: "steps.update.exclude", check: func(cfg *Config) error { return checkEntries(cfg.Steps.Update.Exclude) }},
@@ -511,6 +525,20 @@ func checkDirectories(entries Entries) error {
 		if !path.IsAbs(entry) {
 			return message(fmt.Sprintf("directory %q is not an absolute path", entry))
 		}
+	}
+
+	return nil
+}
+
+// checkMergeCommand rejects a merge command that runs no program, or that
+// does not name the file it writes the merge to.
+func checkMergeCommand(command []string) error {
+	if err := checkCommand(command); err != nil {
+		return err
+	}
+
+	if !slices.ContainsFunc(command, func(arg string) bool { return strings.Contains(arg, PlaceholderOutput) }) {
+		return message("the command must name " + PlaceholderOutput + ", the file the merge is written to")
 	}
 
 	return nil

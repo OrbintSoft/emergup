@@ -39,6 +39,9 @@ var pendingName = regexp.MustCompile(`^\._cfg[0-9]{4}_(.+)$`)
 // them, or emergup asks about each file itself.
 type configFilesStep struct {
 	config config.FileUpdates
+	// runDir is the run's directory, where a merge of files the invoking
+	// user can read is kept.
+	runDir string
 }
 
 // pendingFile is a file with the updates Portage left pending for it, in
@@ -92,7 +95,7 @@ func (c configFilesStep) Run(ctx context.Context, env pipeline.Env) pipeline.Out
 	}
 
 	if c.config.Mode == config.FileUpdatesEmergup {
-		return settleEach(ctx, env, c.config, pending)
+		return settleEach(ctx, env, c.config, c.runDir, pending)
 	}
 
 	for _, file := range pending {

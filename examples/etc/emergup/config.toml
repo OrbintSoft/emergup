@@ -117,6 +117,17 @@
 # In the emergup mode, the version of each file its package distributed,
 # kept by root as the base of the next update's merge.
 #archive-dir = "/var/lib/emergup/config-archive"
+# In the emergup mode, merges a file and its update when they do not merge
+# by themselves: {current} is the file, {new} its update, {base} the
+# version they both come from (/dev/null without one), and {output} the
+# file the merge is written to, which holds the merge with its conflicts
+# marked, or the current file without a base, when the command starts. It
+# runs as the invoking user when they can read both files, as root
+# otherwise.
+#merge-command = ["sdiff", "--suppress-common-lines", "--output={output}", "{current}", "{new}"]
+# dispatch-conf's archive, whose copy of a file is the base of its merge
+# when emergup's archive has none yet; "" for none.
+#dispatch-conf-archive = "/etc/config-archive"
 
 [steps.depclean]
 # Removes the packages nothing needs any more; emergup runs it with

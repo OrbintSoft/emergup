@@ -16,6 +16,10 @@ type Options struct {
 	ForceSync bool
 	// Assistant does the AI actions of the steps' questions; nil for none.
 	Assistant *ai.Assistant
+	// RunDir is the directory of the run, which only the invoking user can
+	// open, where a step keeps the files it makes as that user; "" for a
+	// pretend.
+	RunDir string
 }
 
 // BuiltIn returns the built-in steps that cfg sets up, in the order of the
@@ -29,7 +33,7 @@ func BuiltIn(cfg config.Config, options Options) []pipeline.Step {
 		updateStep{config: built.Update, assistant: options.Assistant},
 		liveStep{config: built.LiveRebuild},
 		preservedStep{config: built.PreservedRebuild},
-		configFilesStep{config: built.ConfigFiles},
+		configFilesStep{config: built.ConfigFiles, runDir: options.RunDir},
 		depcleanStep{config: built.Depclean, assistant: options.Assistant},
 	}
 }

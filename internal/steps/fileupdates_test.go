@@ -19,18 +19,20 @@ import (
 // Where the emergup mode keeps its backups, for a run at now, and its
 // archive of the bases.
 const (
-	backupRun    = "/var/lib/emergup/config-backups/2026-11-24T10-12-00"
-	archiveDir   = "/var/lib/emergup/config-archive"
-	fooConf      = "/etc/foo.conf"
-	fooOlder     = "/etc/._cfg0000_foo.conf"
-	fooNewest    = "/etc/._cfg0001_foo.conf"
-	barConf      = "/etc/conf.d/bar"
-	barUpdate    = "/etc/conf.d/._cfg0000_bar"
-	fooQuestion  = "==> What to do with the update of /etc/foo.conf? [P/v/k/t/a/?] "
-	fooRow       = "    /etc/foo.conf  2 updates\n"
-	postponed    = "every update is postponed"
-	onePostponed = "1 configuration file has its update postponed:"
-	missingFile  = "missing"
+	backupRun           = "/var/lib/emergup/config-backups/2026-11-24T10-12-00"
+	runDir              = "/home/tester/.local/state/emergup/runs/2026-11-24T10-12-00"
+	archiveDir          = "/var/lib/emergup/config-archive"
+	dispatchConfArchive = "/etc/config-archive"
+	fooConf             = "/etc/foo.conf"
+	fooOlder            = "/etc/._cfg0000_foo.conf"
+	fooNewest           = "/etc/._cfg0001_foo.conf"
+	barConf             = "/etc/conf.d/bar"
+	barUpdate           = "/etc/conf.d/._cfg0000_bar"
+	fooQuestion         = "==> What to do with the update of /etc/foo.conf? [P/v/k/t/m/a/?] "
+	fooRow              = "    /etc/foo.conf  2 updates, no base\n"
+	postponed           = "every update is postponed"
+	onePostponed        = "1 configuration file has its update postponed:"
+	missingFile         = "missing"
 )
 
 // The changes the emergup mode makes as root.
@@ -56,9 +58,17 @@ func elevated(args ...string) runner.Command {
 	return runner.Command{Args: args, Mode: runner.Stream, Root: true}
 }
 
-// kindsOf is the read-only query, as root, of the kind of each file.
+// kindsOf is the read-only query, as root, of the kind of each file and of
+// its bases in the two archives.
 func kindsOf(files ...string) runner.Command {
-	args := append(append([]string{findProgram}, files...), "-maxdepth", "0", "-printf", "%y %p\n")
+	args := make([]string, 0, 1+3*len(files)+4)
+
+	args = append(args, findProgram)
+	for _, file := range files {
+		args = append(args, file, archiveDir+file, dispatchConfArchive+file+".dist")
+	}
+
+	args = append(args, "-maxdepth", "0", "-printf", "%y %p\n")
 
 	return runner.Command{Args: args, Mode: runner.Capture, Root: true}
 }
@@ -68,11 +78,11 @@ func compare(file, update string) runner.Command {
 	return runner.Command{Args: []string{"cmp", "--silent", "--", file, update}, Mode: runner.Capture, Root: true}
 }
 
-// diff is the configured diff command on a file and its newest update,
-// attached to the terminal.
-func diff(root bool, file, update string) runner.Command {
+// diff is the configured diff command on /etc/foo.conf and update, its
+// newest update or a merge, attached to the terminal.
+func diff(root bool, update string) runner.Command {
 	return runner.Command{
-		Args: []string{"diff", "--unified", "--color=auto", file, update}, Mode: runner.Terminal, Root: root,
+		Args: []string{"diff", "--unified", "--color=auto", fooConf, update}, Mode: runner.Terminal, Root: root,
 	}
 }
 
@@ -90,6 +100,7 @@ func newFileUpdatesRun(t *testing.T, found, kinds string, keys ...rune) *configF
 
 	run := newConfigFilesRun(t, keys...)
 	run.cfg.Mode = config.FileUpdatesEmergup
+	run.runDir = runDir
 	run.files = map[string]string{
 		"etc/foo.conf":             "old\n",
 		"etc/._cfg0000_foo.conf":   "older\n",
@@ -166,7 +177,7 @@ func TestFileUpdatesShowsTheDifferences(t *testing.T) {
 	assert.Equal(t, pipeline.Skipped, outcome.Status)
 	assert.Equal(t, fooRow+fooQuestion+"view the differences\n"+fooQuestion+"postpone it\n", run.out.String(),
 		"diff's status 1, files that differ, is no failure")
-	assert.Equal(t, append(searches(fooConf), diff(false, fooConf, fooNewest)), run.runner.Commands(),
+	assert.Equal(t, append(searches(fooConf), diff(false, fooNewest)), run.runner.Commands(),
 		"as the user, who can read both files")
 }
 
@@ -200,7 +211,7 @@ func TestFileUpdatesUsesRootForAFileTheUserCannotRead(t *testing.T) {
 	run.runner.Script(answer(1, ""), answer(1, ""))
 
 	run.step(t).Run(t.Context(), run.env())
-	assert.Equal(t, append(searches(fooConf), compare(fooConf, fooNewest), diff(true, fooConf, fooNewest)),
+	assert.Equal(t, append(searches(fooConf), compare(fooConf, fooNewest), diff(true, fooNewest)),
 		run.runner.Commands(), "compared and shown as root")
 }
 
@@ -226,7 +237,7 @@ func TestFileUpdatesRemovesAnUpdateIdenticalToItsFile(t *testing.T) {
 			outcome := run.step(t).Run(t.Context(), run.env())
 			assert.Equal(t, pipeline.Succeeded, outcome.Status, "a file is settled")
 			assert.Equal(t, "    /etc/conf.d/bar  identical to its update: removed\n"+
-				"    /etc/foo.conf    2 updates\n"+fooQuestion+"postpone it\n", run.out.String(),
+				"    /etc/foo.conf    2 updates, no base\n"+fooQuestion+"postpone it\n", run.out.String(),
 				"no question about it")
 
 			want := append(searches(barConf, fooConf), tt.compared...)
@@ -292,8 +303,8 @@ func TestFileUpdatesSettlesEachFileInTurn(t *testing.T) {
 
 	outcome := run.step(t).Run(t.Context(), run.env())
 	assert.Equal(t, pipeline.Success(), outcome)
-	assert.Equal(t, "    /etc/conf.d/bar  1 update\n    /etc/foo.conf    2 updates\n"+
-		"==> What to do with the update of /etc/conf.d/bar? [P/v/k/t/a/?] keep the current file\n"+
+	assert.Equal(t, "    /etc/conf.d/bar  1 update, no base\n    /etc/foo.conf    2 updates, no base\n"+
+		"==> What to do with the update of /etc/conf.d/bar? [P/v/k/t/m/a/?] keep the current file\n"+
 		"==> kept /etc/conf.d/bar and removed its update\n"+
 		fooQuestion+"take the new one\n"+
 		"==> took the update of /etc/foo.conf; the old file is in "+backupRun+"/etc/foo.conf\n", run.out.String())
