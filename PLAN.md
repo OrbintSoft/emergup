@@ -1125,43 +1125,94 @@ check before the run (6.2, 6.4).
         AI-14 are done.
 - **9.8** Generic command backend: moved into 9.2.
 
-## Phase 10 — Config-file updates without dispatch-conf  `[ ]`  (ETC-*)
+## Phase 10 — Config-file updates without dispatch-conf  `[~]`  (ETC-*, AI-5)
 
+- [x] **10.0** Design, written into docs/FEATURES.md (ETC-2 to ETC-5,
+      AI-5, AI-8's `d`), decided with the maintainer on 2026-12-01:
+      - `[steps.config-files] mode`: `"tool"`, the default, runs `command`
+        (`dispatch-conf`) as today (ETC-3); `"emergup"` asks about each
+        file. The default changes nothing for those who update.
+      - Two facts shaped the design. Portage's defaults have
+        `config-protect-if-modified`: a file the user never changed is
+        replaced by Portage itself, with no `._cfg` file, so a pending
+        update almost always belongs to a file the user changed, and
+        taking the new one would drop those changes. And a conflict
+        exists only against a base, the version the package distributed
+        before: dispatch-conf keeps it (`<archive-dir>/<path>.dist`) and
+        merges with `diff3 -mE <current> <base> <new>`, offering the
+        result, never installing it by itself.
+      - The base: emergup's own archive, `archive-dir`
+        (`/var/lib/emergup/config-archive/`, root's, 0700), the new
+        version stored whenever an update is settled (kept, taken or
+        merged: a change the user refused then counts as theirs, and does
+        not come back in the next merge); without one, dispatch-conf's
+        `.dist`, read only (`dispatch-conf-archive`, `/etc/config-archive`
+        by default, `""` for none), so that who comes from dispatch-conf
+        has a base at once. `diff3 -mE` (diffutils, in `@system`) gives a
+        merge without conflicts or the number of its conflicts; changes on
+        adjacent lines are a conflict, as in git.
+      - The question of a file: `v` the differences in the terminal
+        (`diff-command`, `diff --unified --color=auto`); `k` keeps the
+        current file; `t` takes the new one; `m` merges (a merge without
+        conflicts as it is, otherwise `merge-command`, `sdiff
+        --suppress-common-lines --output={output} {current} {new}`); `p`
+        postpones; with a graphical session, `w` and `g` the graphical
+        tools (`visual-diff-command`, `visual-merge-command`, unset; the
+        example shows VS Code's `code --wait --diff` and `--merge`). A
+        merge's result, whatever made it, is shown as its differences from
+        the current file and confirmed before it is installed. The usual
+        action is `m` when the merge has no conflicts, `p` otherwise.
+      - Identical updates are removed without a question; several updates
+        of one file: the newest asked about, the older removed with the
+        answer, as dispatch-conf does; a symbolic link postponed, saying
+        why.
+      - Privileges: each change is one elevated command (`cp --archive`,
+        `mv`, `rm`, `chown` and `chmod --reference`), shown and logged,
+        keeping the owner and mode the package gave. When the invoking
+        user can read the current file and its update, every tool runs as
+        the user on copies in a private directory of the run's (0700),
+        removed once the file is settled; otherwise the terminal tools run
+        as root, as dispatch-conf's do, and neither the graphical tools
+        nor the AI are offered, saying why: a file only root reads may
+        hold secrets, and a graphical program never runs as root. What
+        the tools show is not copied to the log.
+      - Backups: `backup-dir`, `/var/lib/emergup/config-backups/<run>/`,
+        root's and 0700, not the run directory, which the invoking user
+        reads, nor dispatch-conf's archive, whose layout dispatch-conf
+        reads to merge.
+      - `--yes` takes the usual action: identical updates removed, merges
+        without conflicts installed (the current file backed up), every
+        other update postponed; the summary names the files merged and
+        those postponed, and the log has them. No option forces the new
+        version: with nobody there it would drop the user's changes, and a
+        backup does not help a machine nobody can log into any more
+        (`sshd_config`, `sudoers`, `fstab`); it can come later if someone
+        asks. No AI under `--yes` (AI-8).
+      - The AI (AI-5): `e` explains what the package changed and why, what
+        can break, which of the user's changes still apply; `i` (Claude
+        Code, the API) investigates, reading the ebuild and the package's
+        files within `[ai.investigation]`; `d` proposes a merged file
+        resolving the conflicts, confirmed as a merge; `c` chats with
+        Claude Code. AI-8's `d` now proposes what to do, commands or a
+        file, so AI-8 is partial until 10.5.
+      - `--pretend` says what the step would do and elevates nothing.
 - [x] **10.1** Find pending `._cfg*` files under `CONFIG_PROTECT` (ETC-1):
       done in 4.5, where the config-files step finds them, as root and
       read-only, and lists the files they would replace.
-- [ ] **10.2** Per-file actions with configurable diff and merge tools, applied
-      through elevation, with a backup of the replaced file (ETC-2).
-      Proposed on 2026-11-29, to settle when the phase starts:
-      - `[steps.config-files] mode`: `"tool"` runs `command`
-        (`dispatch-conf`) as now; `"emergup"` asks about each file.
-      - The question of a file: `d` shows the differences (a configured
-        `diff-command`, `diff --unified --color=always` by default, run as
-        root: some files only root reads, and none is copied where the
-        invoking user can read it), then asks again; `k` keeps the old file
-        (the update removed); `t` takes the new one (the old one backed up,
-        then the update renamed onto it, keeping the owner and mode the
-        package gave); `m` merges them with a configured `merge-command`
-        (`sdiff --suppress-common-lines --output={output} {old} {new}` by
-        default), next to the file, with its owner and mode, shown as a
-        diff and confirmed before it replaces the file; `p` postpones.
-        Several updates of one file: the newest is asked about, the older
-        ones removed once it is decided, as `dispatch-conf` does. A file
-        that is a symbolic link is not replaced: postponed, saying why.
-      - Each change is one elevated command (`cp --archive`, `mv`, `rm`,
-        `chown` and `chmod --reference`), shown and logged; the diff and
-        merge tools run elevated on the terminal, as `dispatch-conf` does.
-      - Under `--yes` everything is postponed, saying so; `--pretend`
-        lists the files and elevates nothing.
-      - Open points: (1) the default mode, `"tool"` as proposed, or
-        `"emergup"`; (2) the updates that need no decision (the file never
-        changed since it was installed, `dispatch-conf`'s
-        `replace-unmodified`; only comments or whitespace differ): taken by
-        themselves, or a later item, as proposed; (3) where the backups go:
-        `backup-dir`, by default `/var/lib/emergup/config-backups/<run>/`,
-        root's and 0700 (not the run directory, which the invoking user
-        reads), or `/etc/config-archive`, as `dispatch-conf` keeps them.
-- [ ] **10.3** AI explanation and proposed merge (AI-5).
+- [ ] **10.2** The question of each file (ETC-2): `mode`, `v`, `k`, `t`,
+      `p`; the identical, several and symbolic-link updates; the backups;
+      the archive of the bases written; the private copies and the
+      privileges; `--yes` postpones all but the identical updates;
+      `--pretend`.
+- [ ] **10.3** The merge (ETC-4): the base, from the archive or
+      dispatch-conf's; `diff3` and the row of each file; `m` and
+      `merge-command`; the result confirmed; `--yes` installs the merges
+      without conflicts.
+- [ ] **10.4** The graphical tools (ETC-5).
+- [ ] **10.5** The AI on a config-file update (AI-5, AI-8's `d`).
+- [ ] **10.6** Updates that differ only in comments or whitespace
+      (dispatch-conf's `replace-wscomments`): to discuss, taken by
+      themselves or asked about as any other.
 
 ## Phase 11 — Kernel upgrades  `[ ]`  (KRN-*)
 
