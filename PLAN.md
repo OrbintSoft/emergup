@@ -102,8 +102,9 @@ split into sub-steps in a gitignored `<activity>-steps.md`.
   the fake AI and the fake Claude Code of the integration tests answer
   with (JSON, and Claude Code's events, one JSON object a line) have no
   linter either, nor does the finding the fake API ends an investigation
-  with: emergup's strict reading of a proposal, or of a finding, reads them
-  in the AI-7, AI-4 and AI-14 tests, which a broken one fails. Nor do the
+  with, nor the merge the fake AI answers with: emergup's strict reading
+  of a proposal, a finding or a merge reads them in the AI-7, AI-4, AI-14
+  and AI-5 tests, which a broken one fails. Nor do the
   definitions of the tools
   of an investigation through the API (`internal/ai/investigate-tools.json`,
   JSON embedded in the binary): the unit tests compare what the API is sent
@@ -1274,7 +1275,35 @@ check before the run (6.2, 6.4).
         integration tests, a graphical tool that records how it runs
         (`visual-script`, `visual-tools`) and three ETC-5 tests. ETC-5 is
         done.
-- [ ] **10.5** The AI on a config-file update (AI-5, AI-8's `d`).
+- [x] **10.5** The AI on a config-file update (AI-5, AI-8's `d`).
+      - The question of each file offers the AI actions through
+        `ai.Offer`, one conversation for each file, only for a file the
+        invoking user can read: for one only root can read, the notice
+        that withholds the graphical tools names the AI actions too (not
+        under `--yes`, where they are never offered). The material,
+        gathered once for the file: its path and its package (`portageq
+        owners / <file>`, unprivileged), the file and its update read as
+        the user, the base read as root, the merge of 10.3.
+      - `e` explains, `c` chats (Claude Code), `i` investigates as for a
+        failure (the same finding: a diagnosis, the commands the change
+        needs, usually none, and notes; the limits of
+        `[ai.investigation]`, which the steps now get), and `d` asks for
+        the file merged: one JSON object, the whole file and how each
+        conflict was resolved, read strictly (a file that still marks a
+        conflict is refused); the notes are shown, then the merge goes
+        through 10.3's confirmation and installation. A merge installed
+        answers the question (`ai.ErrAnswered`, with which `ai.Offer`
+        returns the action).
+      - Built: `ai.Merging`, `ai.ParseMerge`, `ai.ErrAnswered`,
+        `explain-config.txt`, `investigate-config.txt`,
+        `merge-config.txt`; the API's system prompt for an investigation
+        now speaks of any question of an update;
+        `internal/steps/fileai.go`. In the integration tests, the AI of
+        the command backend answers a request for a merge with a prepared
+        one (`ai-script/merge.json`), and four AI-5 tests: an explanation
+        and what it is sent; the AI's merge installed once confirmed;
+        Claude Code's investigation within the configured limits; no AI
+        action for a file only root reads. AI-5 and AI-8 are done.
 - [ ] **10.6** Updates that differ only in comments or whitespace
       (dispatch-conf's `replace-wscomments`): to discuss, taken by
       themselves or asked about as any other.

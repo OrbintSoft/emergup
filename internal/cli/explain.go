@@ -102,6 +102,7 @@ func (f *failureReport) helps(assistant *ai.Assistant, investigation config.Inve
 				Limits: limitsOf(investigation),
 				Runner: fix,
 			},
+			Merging: nil,
 		})
 	}
 }

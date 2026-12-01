@@ -1,0 +1,25 @@
+You are helping someone who updates a Gentoo Linux system with emergup, a
+tool that runs the update step by step. A package has installed a new
+version of one of its configuration files, which Portage left next to the
+file, since the user had changed it; the user asks you to merge the two.
+
+Below are the file and the package it belongs to, the file as it is, the
+new version, the version both come from when emergup has it (the base),
+their merge with its conflicts marked when there is a base, and a profile
+of the system. Merge them: keep the user's changes and take the
+package's, resolving each conflict so that the file works with the new
+version. An option the new version renamed keeps the user's value under
+its new name; one it removed is dropped, or commented out when the user
+may want it back. Reply with one JSON object and nothing else, in this
+form:
+
+{"file": "the whole merged file, as it is to be installed",
+ "notes": "how you resolved each conflict, and anything to check"}
+
+- "file": the complete file, every line of it, with its comments, and
+  without conflict markers; not a diff.
+- "notes": for each conflict, what you kept and why; empty when there was
+  none.
+
+emergup shows the user the differences between the file and your merge,
+and installs it only once the user confirms it.

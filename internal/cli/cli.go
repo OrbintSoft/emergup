@@ -404,7 +404,9 @@ func sayWhatDoasMustKeep(printer ui.Printer, program string, keep []string, hook
 // for none, for the AI actions of their questions, and runDir, the run's
 // directory, "" for a pretend, which has none.
 func stepsOf(cfg config.Config, options runOptions, assistant *ai.Assistant, runDir string) []pipeline.Step {
-	return steps.All(cfg, steps.Options{ForceSync: options.forceSync, Assistant: assistant, RunDir: runDir})
+	return steps.All(cfg, steps.Options{
+		ForceSync: options.forceSync, Assistant: assistant, RunDir: runDir, Limits: limitsOf(cfg.AI.Investigation),
+	})
 }
 
 // newStepsEnv returns what the steps work with: commands run as root

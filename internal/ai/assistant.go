@@ -38,6 +38,9 @@ type Offers struct {
 	Proposing *Proposing
 	// Investigating offers i, which investigates, when the backend does.
 	Investigating *Investigating
+	// Merging offers d, which asks for a configuration file merged with its
+	// update; a question sets it or Proposing, not both.
+	Merging *Merging
 }
 
 // Helps returns the AI actions of one question about subject, such as "the
@@ -73,6 +76,10 @@ func (a *Assistant) Helps(subject string, request func(ctx context.Context) Requ
 
 	if offers.Proposing != nil {
 		helps = append(helps, a.propose(offers.Proposing, conversation))
+	}
+
+	if offers.Merging != nil {
+		helps = append(helps, a.merge(offers.Merging, conversation))
 	}
 
 	return helps
@@ -118,7 +125,8 @@ type Asker = func(ctx context.Context, question string, actions ...ui.Action) (u
 
 // Offer asks question through ask with actions, then the AI actions of
 // helps, until one of actions is chosen, which it returns: an AI action
-// chosen is done, and the question is asked again. An AI action that fails
+// chosen is done, and the question is asked again, unless the action
+// answered it itself (ErrAnswered), which Offer then returns. An AI action that fails
 // is said with printer and is no error of the question; one the user stops,
 // at a question of its own or by stopping the run, ends it with its error.
 func Offer(ctx context.Context, printer ui.Printer, ask Asker, question string, actions []ui.Action,
@@ -140,6 +148,8 @@ func Offer(ctx context.Context, printer ui.Printer, ask Asker, question string, 
 		err = helps[index].Do(ctx)
 
 		switch {
+		case errors.Is(err, ErrAnswered):
+			return action, nil
 		case errors.Is(err, ui.ErrAborted):
 			return ui.Action{Key: 0, Name: ""}, err
 		case ctx.Err() != nil:
