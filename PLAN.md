@@ -1126,7 +1126,7 @@ check before the run (6.2, 6.4).
         AI-14 are done.
 - **9.8** Generic command backend: moved into 9.2.
 
-## Phase 10 — Config-file updates without dispatch-conf  `[~]`  (ETC-*, AI-5)
+## Phase 10 — Config-file updates without dispatch-conf  `[x]`  (ETC-*, AI-5)
 
 - [x] **10.0** Design, written into docs/FEATURES.md (ETC-2 to ETC-5,
       AI-5, AI-8's `d`), decided with the maintainer on 2026-12-01:
@@ -1304,9 +1304,21 @@ check before the run (6.2, 6.4).
         and what it is sent; the AI's merge installed once confirmed;
         Claude Code's investigation within the configured limits; no AI
         action for a file only root reads. AI-5 and AI-8 are done.
-- [ ] **10.6** Updates that differ only in comments or whitespace
-      (dispatch-conf's `replace-wscomments`): to discuss, taken by
-      themselves or asked about as any other.
+- [x] **10.6** Updates that differ only in comments or whitespace
+      (dispatch-conf's `replace-wscomments`, `no` by default): asked about
+      as any other, decided with the maintainer on 2026-12-01. Nothing to
+      build, no option.
+      - With a base, changes to comments or blank lines, the user's or the
+        package's, merge without conflicts: `m` is the usual action and
+        `--yes` installs the merge, which keeps both the user's comments
+        and the package's, where `replace-wscomments` takes the new file
+        and drops the user's.
+      - Without a base, taking the new file would drop the user's
+        comments, and a line starting with `#` is not always a comment: in
+        `sudoers`, `#include` and `#includedir` are directives and `#1000`
+        a user id, so an update "only in comments" could drop the line
+        that makes sudo, emergup's elevation, read its drop-ins. A row
+        saying "only comments differ" would mislead the same way.
 
 ## Phase 11 — Kernel upgrades  `[ ]`  (KRN-*)
 
