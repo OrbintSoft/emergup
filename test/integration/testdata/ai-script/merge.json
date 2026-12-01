@@ -1,0 +1,2 @@
+{"file": "# SPDX-License-Identifier: GPL-3.0-or-later\n#\n# The settings of emergup-test/settings.\n\nrelease = 1.1\n\ncolour = green\n\nsize = large\n",
+ "notes": "Kept the green colour.\nTook the new release, and a larger size."}

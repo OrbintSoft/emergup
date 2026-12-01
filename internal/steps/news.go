@@ -164,7 +164,7 @@ func newsHelps(assistant *ai.Assistant, items []newsItem, commands runner.Runner
 	}
 
 	return assistant.Helps("the news items", func(context.Context) ai.Request { return ai.ExplainNews(parts...) },
-		ai.Offers{Proposing: proposing, Investigating: nil})
+		ai.Offers{Proposing: proposing, Investigating: nil, Merging: nil})
 }
 
 // newsMaterial returns what an explanation of items is about: the text of

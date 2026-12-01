@@ -204,6 +204,16 @@ func (s *settler) mergeAndInstall(ctx context.Context, file fileToSettle, comman
 		}
 	}
 
+	return s.confirmAndInstall(ctx, file, work)
+}
+
+// confirmAndInstall shows the merge in work as its differences from file,
+// and installs it once the user confirms it; under --yes nobody is there
+// to see it, and it is installed. It reports whether it was installed and
+// whether to go on; when not, it returns the step's outcome. A merge not
+// installed brings the question about the file back.
+func (s *settler) confirmAndInstall(ctx context.Context, file fileToSettle, work mergeWork,
+) (bool, pipeline.Outcome, bool) {
 	if !s.env.Menu.Yes {
 		s.show(ctx, file.path, work.output, work.root)
 
@@ -360,8 +370,6 @@ func graphicalSession(env pipeline.Env) bool {
 
 // graphicalTools returns the actions of the graphical tools set up for
 // file: in a graphical session, for a file merged as the invoking user.
-// When the file is merged as root, it says that they are not offered for
-// it, and why.
 func (s *settler) graphicalTools(file fileToSettle) (ui.Action, ui.Action) {
 	diffTool, mergeTool := ui.Action{Key: 0, Name: ""}, ui.Action{Key: 0, Name: ""}
 
@@ -370,8 +378,6 @@ func (s *settler) graphicalTools(file fileToSettle) (ui.Action, ui.Action) {
 	}
 
 	if s.workOf(file).root {
-		s.env.Printer.Notice("only root can read " + file.path + " or its update: the graphical tools are not offered for it")
-
 		return diffTool, mergeTool
 	}
 

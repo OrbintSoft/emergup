@@ -93,6 +93,31 @@ func TestInvestigatingAFailureHasItsInstructions(t *testing.T) {
 	assert.Equal(t, failure().Parts, request.Parts)
 }
 
+func TestTheRequestsAboutAConfigurationFileHaveTheirInstructions(t *testing.T) {
+	t.Parallel()
+
+	file := ai.Part{Title: "The file", Text: "/etc/foo.conf, of app-misc/foo-1.1\n"}
+
+	explain := ai.ExplainConfig(file)
+	assert.Contains(t, explain.Instructions, "what the package changed")
+	assert.Contains(t, explain.Instructions, "nothing you write is run")
+	assert.Equal(t, []ai.Part{file}, explain.Parts)
+
+	investigate := ai.InvestigateConfig(file)
+	assert.Contains(t, investigate.Instructions, "Investigate why the package changed the file")
+	assert.Contains(t, investigate.Instructions, `"diagnosis"`)
+	assert.Equal(t, []ai.Part{file}, investigate.Parts)
+
+	merge := ai.MergeConfig(file)
+	assert.Contains(t, merge.Instructions, `{"file": "the whole merged file`)
+	assert.Contains(t, merge.Instructions, "without conflict markers")
+	assert.Equal(t, []ai.Part{file}, merge.Parts)
+
+	for _, request := range []ai.Request{explain, investigate, merge} {
+		assert.Contains(t, request.Instructions, "the version both come from when emergup has it (the base)")
+	}
+}
+
 func TestExplainingThePlansHasTheirInstructions(t *testing.T) {
 	t.Parallel()
 

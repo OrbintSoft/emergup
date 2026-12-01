@@ -20,6 +20,8 @@ type Options struct {
 	// open, where a step keeps the files it makes as that user; "" for a
 	// pretend.
 	RunDir string
+	// Limits are what an investigation of the Assistant may do.
+	Limits ai.Limits
 }
 
 // BuiltIn returns the built-in steps that cfg sets up, in the order of the
@@ -33,7 +35,9 @@ func BuiltIn(cfg config.Config, options Options) []pipeline.Step {
 		updateStep{config: built.Update, assistant: options.Assistant},
 		liveStep{config: built.LiveRebuild},
 		preservedStep{config: built.PreservedRebuild},
-		configFilesStep{config: built.ConfigFiles, runDir: options.RunDir},
+		configFilesStep{
+			config: built.ConfigFiles, runDir: options.RunDir, assistant: options.Assistant, limits: options.Limits,
+		},
 		depcleanStep{config: built.Depclean, assistant: options.Assistant},
 	}
 }

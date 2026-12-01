@@ -223,6 +223,20 @@ func TestOfferSaysAnAIActionThatFails(t *testing.T) {
 	assert.Equal(t, goOnPrompt+"explain it\n==> "+errNoAnswer.Error()+"\n"+goOnPrompt+"go on\n", out.String())
 }
 
+func TestAnAIActionThatAnswersTheQuestionEndsIt(t *testing.T) {
+	t.Parallel()
+
+	var done int
+
+	menu, out := screen('e')
+
+	action, err := ai.Offer(t.Context(), menu.Printer, menu.Ask, "Go on?", goOnOrStop(),
+		[]ai.Help{recorded('e', &done, fmt.Errorf("merged: %w", ai.ErrAnswered))})
+	require.NoError(t, err)
+	assert.Equal(t, ui.Action{Key: 'e', Name: "explain it"}, action, "the AI action itself")
+	assert.Equal(t, goOnPrompt+"explain it\n", out.String(), "asked once")
+}
+
 func TestAnAIActionThatIsStoppedEndsTheQuestion(t *testing.T) {
 	t.Parallel()
 

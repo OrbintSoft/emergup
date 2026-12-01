@@ -4,6 +4,7 @@ package steps_test
 
 import (
 	"bytes"
+	"context"
 	"slices"
 	"testing"
 	"testing/fstest"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
@@ -66,6 +68,11 @@ type configFilesRun struct {
 	runDir string
 	// environ holds the invoking user's environment.
 	environ map[string]string
+	// backend, when set, is the AI of the run, which runs on ai, and limits
+	// what an investigation may do.
+	backend ai.Backend
+	ai      runnertest.Fake
+	limits  ai.Limits
 }
 
 // answers are what portageq and the two finds print.
@@ -104,7 +111,16 @@ func (r *configFilesRun) step(t *testing.T) pipeline.Step {
 	cfg := config.Default()
 	cfg.Steps.ConfigFiles = r.cfg
 
-	for _, step := range steps.BuiltIn(cfg, steps.Options{RunDir: r.runDir}) {
+	var assistant *ai.Assistant
+	if r.backend != nil {
+		assistant = &ai.Assistant{
+			Backend: r.backend, Menu: r.env().Menu, Extras: ai.Extras{},
+			Profile: func(context.Context) (ai.Part, error) { return aProfile(), nil },
+		}
+	}
+
+	options := steps.Options{ForceSync: false, Assistant: assistant, RunDir: r.runDir, Limits: r.limits}
+	for _, step := range steps.BuiltIn(cfg, options) {
 		if step.Name() == configFilesName {
 			return step
 		}

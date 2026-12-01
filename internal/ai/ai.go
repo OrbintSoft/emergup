@@ -48,6 +48,18 @@ var investigateFailure string
 //go:embed propose-news.txt
 var proposeNews string
 
+// explainConfig, investigateConfig and mergeConfig are what emergup asks of
+// the AI about a configuration file and its update: an explanation, an
+// investigation, and the two merged.
+var (
+	//go:embed explain-config.txt
+	explainConfig string
+	//go:embed investigate-config.txt
+	investigateConfig string
+	//go:embed merge-config.txt
+	mergeConfig string
+)
+
 // Part is one part of a request: what it is, and its text.
 type Part struct {
 	Title string
@@ -113,6 +125,25 @@ func InvestigateFailure(parts ...Part) Request {
 // profile of the system.
 func ProposeNews(parts ...Part) Request {
 	return Request{Instructions: proposeNews, Parts: parts}
+}
+
+// ExplainConfig returns the request to explain a configuration file's
+// update from parts, such as the file, its update and their base, and the
+// profile of the system.
+func ExplainConfig(parts ...Part) Request {
+	return Request{Instructions: explainConfig, Parts: parts}
+}
+
+// InvestigateConfig returns the request to investigate a configuration
+// file's update from parts, as ExplainConfig's.
+func InvestigateConfig(parts ...Part) Request {
+	return Request{Instructions: investigateConfig, Parts: parts}
+}
+
+// MergeConfig returns the request for a configuration file merged with its
+// update from parts, as ExplainConfig's.
+func MergeConfig(parts ...Part) Request {
+	return Request{Instructions: mergeConfig, Parts: parts}
 }
 
 // Backend answers requests.

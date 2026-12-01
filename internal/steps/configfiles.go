@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
@@ -42,6 +43,10 @@ type configFilesStep struct {
 	// runDir is the run's directory, where a merge of files the invoking
 	// user can read is kept.
 	runDir string
+	// assistant does the AI actions of the question about each file, within
+	// limits for an investigation; nil for none.
+	assistant *ai.Assistant
+	limits    ai.Limits
 }
 
 // pendingFile is a file with the updates Portage left pending for it, in
@@ -95,7 +100,7 @@ func (c configFilesStep) Run(ctx context.Context, env pipeline.Env) pipeline.Out
 	}
 
 	if c.config.Mode == config.FileUpdatesEmergup {
-		return settleEach(ctx, env, c.config, c.runDir, pending)
+		return settleEach(ctx, env, c, pending)
 	}
 
 	for _, file := range pending {

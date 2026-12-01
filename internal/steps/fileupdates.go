@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
@@ -58,20 +59,19 @@ type fileToSettle struct {
 // settleEach asks about each pending file in turn, the emergup mode of the
 // step: it removes the updates identical to their file without asking, and
 // postpones those of a file it cannot replace.
-//
-// runDir is the run's directory, where the merge of a file the invoking
-// user can read is kept.
-func settleEach(ctx context.Context, env pipeline.Env, cfg config.FileUpdates, runDir string,
-	pending []pendingFile,
-) pipeline.Outcome {
+// step is the step, as the configuration and the run set it up.
+func settleEach(ctx context.Context, env pipeline.Env, step configFilesStep, pending []pendingFile) pipeline.Outcome {
 	settler := &settler{
-		config:    cfg,
+		config:    step.config,
 		env:       env,
-		runDir:    runDir,
-		backupRun: path.Join(cfg.BackupDir, env.Now().Format(backupLayout)),
+		runDir:    step.runDir,
+		backupRun: path.Join(step.config.BackupDir, env.Now().Format(backupLayout)),
 		madeDirs:  map[string]bool{},
 		merged:    nil,
 		graphical: graphicalSession(env),
+		assistant: step.assistant,
+		limits:    step.limits,
+		failure:   nil,
 	}
 
 	files, err := settler.inspect(ctx, pending)
@@ -336,6 +336,12 @@ type settler struct {
 	merged []string
 	// graphical is whether the invoking user's session is graphical.
 	graphical bool
+	// assistant does the AI actions of the question about each file, within
+	// limits for an investigation; nil for none.
+	assistant *ai.Assistant
+	limits    ai.Limits
+	// failure is how the step ends when an AI action failed it.
+	failure *pipeline.Outcome
 }
 
 // The answers of the question about a file.
@@ -358,7 +364,10 @@ var (
 func (s *settler) ask(ctx context.Context, file fileToSettle) (bool, pipeline.Outcome, bool) {
 	question := "What to do with the update of " + file.path + "?"
 
+	s.sayWithheld(file)
+
 	diffTool, mergeTool := s.graphicalTools(file)
+	helps := s.helpsFor(file)
 
 	actions := []ui.Action{postponeFile, viewFile, diffTool, keepFile, takeFile, mergeFile, mergeTool, abortRun}
 	if file.merge.state == mergeClean {
@@ -368,13 +377,18 @@ func (s *settler) ask(ctx context.Context, file fileToSettle) (bool, pipeline.Ou
 	actions = slices.DeleteFunc(actions, func(action ui.Action) bool { return action.Key == 0 })
 
 	for {
-		action, err := s.env.Menu.Ask(ctx, question, actions...)
+		action, err := ai.Offer(ctx, s.env.Printer, s.env.Menu.Ask, question, actions, helps)
 
 		switch {
 		case errors.Is(err, ui.ErrAborted), err == nil && action == abortRun:
 			return false, pipeline.Abort(abortedRun), false
 		case err != nil:
 			return false, pipeline.Fail(err.Error()), false
+		case s.failure != nil:
+			return false, *s.failure, false
+		case slices.ContainsFunc(helps, func(help ai.Help) bool { return help.Action == action }):
+			// An AI action that answers the question installed a merge.
+			return true, pipeline.Success(), true
 		}
 
 		if answer := s.answer(ctx, file, action); !answer.again {
@@ -438,12 +452,17 @@ func (s *settler) mergeAnswer(ctx context.Context, file fileToSettle, action ui.
 
 	installed, outcome, goOn := s.mergeAndInstall(ctx, file, tool, always)
 	if installed {
-		s.merged = append(s.merged, file.path)
-		s.env.Printer.Success("merged " + file.path + " with its update; the old file is in " +
-			path.Join(s.backupRun, file.path))
+		s.mergedOne(file)
 	}
 
 	return answered{settled: installed, outcome: outcome, goOn: goOn, again: !installed && goOn}
+}
+
+// mergedOne records that file was merged with its update, and says so.
+func (s *settler) mergedOne(file fileToSettle) {
+	s.merged = append(s.merged, file.path)
+	s.env.Printer.Success("merged " + file.path + " with its update; the old file is in " +
+		path.Join(s.backupRun, file.path))
 }
 
 // its names the updates of a file, as many as count.
