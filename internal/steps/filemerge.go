@@ -181,21 +181,24 @@ func (s *settler) workOf(file fileToSettle) mergeWork {
 }
 
 // mergeAndInstall merges file with its update: a merge without conflicts
-// as diff3 made it, any other with the merge command; it shows the merge's
-// differences from the file and installs it once the user confirms it.
-// Under --yes nobody is there to see it, and a merge without conflicts is
-// installed. It reports whether the merge was installed and whether to go
-// on; when not, it returns the step's outcome. A merge not installed, or a
-// merge command that fails, brings the question about the file back.
-func (s *settler) mergeAndInstall(ctx context.Context, file fileToSettle) (bool, pipeline.Outcome, bool) {
+// as diff3 made it, any other with command, which always runs when always
+// is true; it shows the merge's differences from the file and installs it
+// once the user confirms it. Under --yes nobody is there to see it, and a
+// merge without conflicts is installed. It reports whether the merge was
+// installed and whether to go on; when not, it returns the step's outcome.
+// A merge not installed, or a command that fails, brings the question
+// about the file back.
+func (s *settler) mergeAndInstall(ctx context.Context, file fileToSettle, command []string,
+	always bool,
+) (bool, pipeline.Outcome, bool) {
 	work := s.workOf(file)
 
 	if outcome, done := s.startMerge(ctx, file, work); !done {
 		return false, outcome, false
 	}
 
-	if file.merge.state != mergeClean {
-		merged, outcome, goOn := s.runMergeCommand(ctx, file, work)
+	if file.merge.state != mergeClean || always {
+		merged, outcome, goOn := s.runTool(ctx, file, work, command)
 		if !merged {
 			return false, outcome, goOn
 		}
@@ -237,13 +240,15 @@ func (s *settler) startMerge(ctx context.Context, file fileToSettle, work mergeW
 	return s.runAs(ctx, work.root, nil, "install", "-D", "--mode=0600", "--", file.path, work.output)
 }
 
-// runMergeCommand runs the merge command on file, attached to the terminal,
-// as root or as the invoking user as work says. It reports whether the
-// command merged the files; one that cannot start or exits with 2 or more
-// is said, and the question comes back.
-func (s *settler) runMergeCommand(ctx context.Context, file fileToSettle, work mergeWork,
+// runTool runs tool, a merge or a graphical command, on file, attached to
+// the terminal, as root or as the invoking user as work says, its
+// placeholders replaced by the files' paths. It reports whether the tool
+// ended well; one that cannot start or exits with 2 or more is said, and
+// the question comes back; when the step cannot go on, it returns its
+// outcome.
+func (s *settler) runTool(ctx context.Context, file fileToSettle, work mergeWork, tool []string,
 ) (bool, pipeline.Outcome, bool) {
-	base, outcome, done := s.baseFor(ctx, file, work)
+	base, outcome, done := s.baseFor(ctx, file, work, tool)
 	if !done {
 		return false, outcome, false
 	}
@@ -255,8 +260,8 @@ func (s *settler) runMergeCommand(ctx context.Context, file fileToSettle, work m
 		config.PlaceholderOutput, work.output,
 	)
 
-	command := make([]string, 0, len(s.config.MergeCommand))
-	for _, arg := range s.config.MergeCommand {
+	command := make([]string, 0, len(tool))
+	for _, arg := range tool {
 		command = append(command, names.Replace(arg))
 	}
 
@@ -276,17 +281,19 @@ func (s *settler) runMergeCommand(ctx context.Context, file fileToSettle, work m
 	return false, pipeline.Success(), true
 }
 
-// baseFor returns the base the merge command gets: /dev/null without one;
-// the archive's own copy for a command run as root; for one run as the
-// invoking user, a copy of it in the run's directory, made only when the
-// command names the base, the archive being root's alone.
-func (s *settler) baseFor(ctx context.Context, file fileToSettle, work mergeWork) (string, pipeline.Outcome, bool) {
+// baseFor returns the base that tool gets: /dev/null without one; the
+// archive's own copy for a tool run as root; for one run as the invoking
+// user, a copy of it in the run's directory, made only when the tool names
+// the base, the archive being root's alone.
+func (s *settler) baseFor(ctx context.Context, file fileToSettle, work mergeWork,
+	tool []string,
+) (string, pipeline.Outcome, bool) {
 	switch {
 	case file.base == "":
 		return noBase, pipeline.Success(), true
 	case work.root:
 		return file.base, pipeline.Success(), true
-	case !slices.ContainsFunc(s.config.MergeCommand, func(arg string) bool {
+	case !slices.ContainsFunc(tool, func(arg string) bool {
 		return strings.Contains(arg, config.PlaceholderBase)
 	}):
 		return file.base, pipeline.Success(), true
@@ -337,4 +344,53 @@ func (s *settler) read(ctx context.Context, root bool, file string) ([]byte, pip
 	}, command[0])
 
 	return content.Bytes(), outcome, outcome.Status == pipeline.Succeeded
+}
+
+// graphicalSession reports whether the invoking user's session is
+// graphical, a display named in DISPLAY or WAYLAND_DISPLAY.
+func graphicalSession(env pipeline.Env) bool {
+	for _, name := range []string{"DISPLAY", "WAYLAND_DISPLAY"} {
+		if value, set := env.LookupEnv(name); set && value != "" {
+			return true
+		}
+	}
+
+	return false
+}
+
+// graphicalTools returns the actions of the graphical tools set up for
+// file: in a graphical session, for a file merged as the invoking user.
+// When the file is merged as root, it says that they are not offered for
+// it, and why.
+func (s *settler) graphicalTools(file fileToSettle) (ui.Action, ui.Action) {
+	diffTool, mergeTool := ui.Action{Key: 0, Name: ""}, ui.Action{Key: 0, Name: ""}
+
+	if !s.graphical || len(s.config.VisualDiffCommand)+len(s.config.VisualMergeCommand) == 0 {
+		return diffTool, mergeTool
+	}
+
+	if s.workOf(file).root {
+		s.env.Printer.Notice("only root can read " + file.path + " or its update: the graphical tools are not offered for it")
+
+		return diffTool, mergeTool
+	}
+
+	if len(s.config.VisualDiffCommand) > 0 {
+		diffTool = viewInWindow
+	}
+
+	if len(s.config.VisualMergeCommand) > 0 {
+		mergeTool = mergeInWindow
+	}
+
+	return diffTool, mergeTool
+}
+
+// viewGraphically shows the differences between file and its newest update
+// with the graphical diff command, as the invoking user; the question comes
+// back, unless the step cannot go on.
+func (s *settler) viewGraphically(ctx context.Context, file fileToSettle) answered {
+	_, outcome, goOn := s.runTool(ctx, file, s.workOf(file), s.config.VisualDiffCommand)
+
+	return answered{settled: false, outcome: outcome, goOn: goOn, again: goOn}
 }

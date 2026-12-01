@@ -23,6 +23,7 @@ const (
 	keyMode         = "steps.live-rebuild.mode"
 	keyFilesMode    = "steps.config-files.mode"
 	keyMergeCommand = "steps.config-files.merge-command"
+	keyVisualMerge  = "steps.config-files.visual-merge-command"
 	rootDirectory   = "cannot be the root directory"
 	keyHeading      = "colors.heading"
 	keyKeep         = "runs.keep"
@@ -195,6 +196,18 @@ func TestLoadReportsWhereEachProblemIs(t *testing.T) {
 			2, 1, keyMergeCommand, "the command must name {output}, the file the merge is written to",
 		},
 		{
+			"visual diff command without a program", "[steps.config-files]\nvisual-diff-command = [\"\"]\n",
+			2, 1, "steps.config-files.visual-diff-command", emptyProgram,
+		},
+		{
+			"visual merge command without a program", "[steps.config-files]\nvisual-merge-command = [\"\", \"{output}\"]\n",
+			2, 1, keyVisualMerge, emptyProgram,
+		},
+		{
+			"visual merge command without its output", "[steps.config-files]\nvisual-merge-command = [\"meld\"]\n",
+			2, 1, keyVisualMerge, "the command must name {output}, the file the merge is written to",
+		},
+		{
 			"relative dispatch-conf archive", "[steps.config-files]\ndispatch-conf-archive = \"etc\"\n",
 			2, 1, "steps.config-files.dispatch-conf-archive", `directory "etc" is not an absolute path`,
 		},
@@ -325,6 +338,7 @@ func TestLoadTakesNoArchiveOfDispatchConf(t *testing.T) {
 
 	cfg, err := Load(t.Context(), fstest.MapFS{
 		dropIn("10-none.toml"): file("[steps.config-files]\ndispatch-conf-archive = \"\"\n" +
+			"visual-diff-command = []\nvisual-merge-command = []\n" +
 			"merge-command = [\"meld\", \"--output={output}\", \"{current}\", \"{base}\", \"{new}\"]\n"),
 	})
 	require.NoError(t, err)

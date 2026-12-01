@@ -82,7 +82,7 @@ type valueRule struct {
 
 // valueRules are the checks on values that decoding alone does not reject.
 func valueRules() []valueRule {
-	return []valueRule{
+	return append(fileUpdatesRules(), []valueRule{
 		commandRule("steps.sync.command", func(cfg *Config) []string { return cfg.Steps.Sync.Command }),
 		commandRule("steps.news.command", func(cfg *Config) []string { return cfg.Steps.News.Command }),
 		commandRule("steps.update.command", func(cfg *Config) []string { return cfg.Steps.Update.Command }),
@@ -92,30 +92,6 @@ func valueRules() []valueRule {
 		commandRule("steps.preserved-rebuild.command",
 			func(cfg *Config) []string { return cfg.Steps.PreservedRebuild.Command }),
 		commandRule("steps.config-files.command", func(cfg *Config) []string { return cfg.Steps.ConfigFiles.Command }),
-		commandRule("steps.config-files.diff-command",
-			func(cfg *Config) []string { return cfg.Steps.ConfigFiles.DiffCommand }),
-		{
-			key:   "steps.config-files.backup-dir",
-			check: func(cfg *Config) error { return checkDirectory(cfg.Steps.ConfigFiles.BackupDir) },
-		},
-		{
-			key:   "steps.config-files.archive-dir",
-			check: func(cfg *Config) error { return checkDirectory(cfg.Steps.ConfigFiles.ArchiveDir) },
-		},
-		{
-			key:   "steps.config-files.merge-command",
-			check: func(cfg *Config) error { return checkMergeCommand(cfg.Steps.ConfigFiles.MergeCommand) },
-		},
-		{
-			key: "steps.config-files.dispatch-conf-archive",
-			check: func(cfg *Config) error {
-				if cfg.Steps.ConfigFiles.DispatchConfArchive == "" {
-					return nil
-				}
-
-				return checkDirectory(cfg.Steps.ConfigFiles.DispatchConfArchive)
-			},
-		},
 		commandRule("steps.depclean.command", func(cfg *Config) []string { return cfg.Steps.Depclean.Command }),
 		{key: "steps.update.target", check: func(cfg *Config) error { return checkTarget(cfg.Steps.Update.Target) }},
 		{key: "steps.update.exclude", check: func(cfg *Config) error { return checkEntries(cfg.Steps.Update.Exclude) }},
@@ -141,6 +117,51 @@ func valueRules() []valueRule {
 		},
 		{key: "ai.investigation.budget", check: func(cfg *Config) error { return checkBudget(cfg.AI.Investigation.Budget) }},
 		{key: "ai.investigation.tokens", check: func(cfg *Config) error { return checkTokens(cfg.AI.Investigation.Tokens) }},
+	}...)
+}
+
+// fileUpdatesRules are the checks on the values of the config-files step
+// that decoding alone does not reject.
+func fileUpdatesRules() []valueRule {
+	return []valueRule{
+		commandRule("steps.config-files.diff-command",
+			func(cfg *Config) []string { return cfg.Steps.ConfigFiles.DiffCommand }),
+		{
+			key:   "steps.config-files.backup-dir",
+			check: func(cfg *Config) error { return checkDirectory(cfg.Steps.ConfigFiles.BackupDir) },
+		},
+		{
+			key:   "steps.config-files.archive-dir",
+			check: func(cfg *Config) error { return checkDirectory(cfg.Steps.ConfigFiles.ArchiveDir) },
+		},
+		{
+			key:   "steps.config-files.merge-command",
+			check: func(cfg *Config) error { return checkMergeCommand(cfg.Steps.ConfigFiles.MergeCommand) },
+		},
+		{
+			key:   "steps.config-files.visual-diff-command",
+			check: func(cfg *Config) error { return checkTableCommand(cfg.Steps.ConfigFiles.VisualDiffCommand) },
+		},
+		{
+			key: "steps.config-files.visual-merge-command",
+			check: func(cfg *Config) error {
+				if len(cfg.Steps.ConfigFiles.VisualMergeCommand) == 0 {
+					return nil
+				}
+
+				return checkMergeCommand(cfg.Steps.ConfigFiles.VisualMergeCommand)
+			},
+		},
+		{
+			key: "steps.config-files.dispatch-conf-archive",
+			check: func(cfg *Config) error {
+				if cfg.Steps.ConfigFiles.DispatchConfArchive == "" {
+					return nil
+				}
+
+				return checkDirectory(cfg.Steps.ConfigFiles.DispatchConfArchive)
+			},
+		},
 	}
 }
 

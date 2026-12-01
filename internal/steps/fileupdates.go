@@ -71,6 +71,7 @@ func settleEach(ctx context.Context, env pipeline.Env, cfg config.FileUpdates, r
 		backupRun: path.Join(cfg.BackupDir, env.Now().Format(backupLayout)),
 		madeDirs:  map[string]bool{},
 		merged:    nil,
+		graphical: graphicalSession(env),
 	}
 
 	files, err := settler.inspect(ctx, pending)
@@ -333,18 +334,22 @@ type settler struct {
 	runDir string
 	// merged lists the files merged with their update, in order.
 	merged []string
+	// graphical is whether the invoking user's session is graphical.
+	graphical bool
 }
 
 // The answers of the question about a file.
 //
 //nolint:gochecknoglobals // Constant actions, compared by value.
 var (
-	postponeFile = ui.Action{Key: 'p', Name: "postpone it"}
-	viewFile     = ui.Action{Key: 'v', Name: "view the differences"}
-	keepFile     = ui.Action{Key: 'k', Name: "keep the current file"}
-	takeFile     = ui.Action{Key: 't', Name: "take the new one"}
-	mergeFile    = ui.Action{Key: 'm', Name: "merge them"}
-	abortRun     = ui.Action{Key: 'a', Name: abortAction}
+	postponeFile  = ui.Action{Key: 'p', Name: "postpone it"}
+	viewFile      = ui.Action{Key: 'v', Name: "view the differences"}
+	keepFile      = ui.Action{Key: 'k', Name: "keep the current file"}
+	takeFile      = ui.Action{Key: 't', Name: "take the new one"}
+	mergeFile     = ui.Action{Key: 'm', Name: "merge them"}
+	viewInWindow  = ui.Action{Key: 'w', Name: "view them in the graphical tool"}
+	mergeInWindow = ui.Action{Key: 'g', Name: "merge them in the graphical tool"}
+	abortRun      = ui.Action{Key: 'a', Name: abortAction}
 )
 
 // ask asks what to do with the update of file until the answer settles it
@@ -353,10 +358,14 @@ var (
 func (s *settler) ask(ctx context.Context, file fileToSettle) (bool, pipeline.Outcome, bool) {
 	question := "What to do with the update of " + file.path + "?"
 
-	actions := []ui.Action{postponeFile, viewFile, keepFile, takeFile, mergeFile, abortRun}
+	diffTool, mergeTool := s.graphicalTools(file)
+
+	actions := []ui.Action{postponeFile, viewFile, diffTool, keepFile, takeFile, mergeFile, mergeTool, abortRun}
 	if file.merge.state == mergeClean {
-		actions = []ui.Action{mergeFile, viewFile, keepFile, takeFile, postponeFile, abortRun}
+		actions = []ui.Action{mergeFile, mergeTool, viewFile, diffTool, keepFile, takeFile, postponeFile, abortRun}
 	}
+
+	actions = slices.DeleteFunc(actions, func(action ui.Action) bool { return action.Key == 0 })
 
 	for {
 		action, err := s.env.Menu.Ask(ctx, question, actions...)
@@ -395,14 +404,10 @@ func (s *settler) answer(ctx context.Context, file fileToSettle, action ui.Actio
 		s.show(ctx, file.path, file.newest(), !file.readable)
 
 		return answered{settled: false, outcome: pipeline.Success(), goOn: true, again: true}
-	case mergeFile:
-		installed, outcome, goOn := s.mergeAndInstall(ctx, file)
-		if installed {
-			s.merged = append(s.merged, file.path)
-			s.env.Printer.Success("merged " + file.path + " with its update" + backupNote)
-		}
-
-		return answered{settled: installed, outcome: outcome, goOn: goOn, again: !installed && goOn}
+	case viewInWindow:
+		return s.viewGraphically(ctx, file)
+	case mergeFile, mergeInWindow:
+		return s.mergeAnswer(ctx, file, action)
 	case keepFile:
 		outcome, done := s.keep(ctx, file)
 		if done {
@@ -420,6 +425,25 @@ func (s *settler) answer(ctx context.Context, file fileToSettle, action ui.Actio
 	}
 
 	return answered{settled: false, outcome: pipeline.Success(), goOn: true, again: false}
+}
+
+// mergeAnswer merges file with its update, with the merge command, or the
+// graphical one when action says so, which then opens the merge even when
+// it has no conflicts.
+func (s *settler) mergeAnswer(ctx context.Context, file fileToSettle, action ui.Action) answered {
+	tool, always := s.config.MergeCommand, false
+	if action == mergeInWindow {
+		tool, always = s.config.VisualMergeCommand, true
+	}
+
+	installed, outcome, goOn := s.mergeAndInstall(ctx, file, tool, always)
+	if installed {
+		s.merged = append(s.merged, file.path)
+		s.env.Printer.Success("merged " + file.path + " with its update; the old file is in " +
+			path.Join(s.backupRun, file.path))
+	}
+
+	return answered{settled: installed, outcome: outcome, goOn: goOn, again: !installed && goOn}
 }
 
 // its names the updates of a file, as many as count.

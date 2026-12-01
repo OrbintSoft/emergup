@@ -128,6 +128,16 @@
 # dispatch-conf's archive, whose copy of a file is the base of its merge
 # when emergup's archive has none yet; "" for none.
 #dispatch-conf-archive = "/etc/config-archive"
+# In the emergup mode, in a graphical session (DISPLAY or WAYLAND_DISPLAY
+# set), tools that show the differences and merge in a window, with the
+# placeholders of merge-command; none by default. They run as the invoking
+# user, and only for the files that user can read; emergup waits for them
+# to end, so a program that returns at once needs its option to wait. For
+# instance, with Visual Studio Code:
+#   visual-diff-command = ["code", "--wait", "--diff", "{current}", "{new}"]
+#   visual-merge-command = ["code", "--wait", "--merge", "{current}", "{new}", "{base}", "{output}"]
+#visual-diff-command = []
+#visual-merge-command = []
 
 [steps.depclean]
 # Removes the packages nothing needs any more; emergup runs it with

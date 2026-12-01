@@ -64,6 +64,8 @@ type configFilesRun struct {
 	unreadable []string
 	// runDir is the run's directory.
 	runDir string
+	// environ holds the invoking user's environment.
+	environ map[string]string
 }
 
 // answers are what portageq and the two finds print.
@@ -132,6 +134,11 @@ func (r *configFilesRun) env() pipeline.Env {
 		Root:     root,
 		LookPath: nil,
 		CanRead:  func(name string) bool { return !slices.Contains(r.unreadable, name) },
+		LookupEnv: func(name string) (string, bool) {
+			value, set := r.environ[name]
+
+			return value, set
+		},
 	}
 }
 
