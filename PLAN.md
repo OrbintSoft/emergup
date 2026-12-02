@@ -1320,57 +1320,148 @@ check before the run (6.2, 6.4).
         that makes sudo, emergup's elevation, read its drop-ins. A row
         saying "only comments differ" would mislead the same way.
 
-## Phase 11 — Kernel upgrades  `[ ]`  (KRN-*)
+## Phase 11 — Kernel upgrades  `[~]`  (KRN-*)
 
 Asked on 2026-11-29: emergup should take over the maintainer's script that
 upgrades a kernel built from sources, as a command of its own with a flow
-of its own, made to work on any system; what the script shows along the
-way becomes options. Proposed the same day; the open points at the end are
-settled in 11.0.
+of its own, made to work on any system. Proposed the same day; its open
+points settled with the maintainer on 2026-12-01, as below (11.0).
 
 - **The command:** `emergup kernel`, beside `emergup run` and `emergup
   news`: a run of its own on the same engine, with its run directory and
-  log, a question at each step, the summary, the failure report, and at a
-  failed step the AI's `e` and `i` (a kernel that does not build is where
-  an investigation helps most); `--pretend` and `--yes` as for `run`. It is
-  for kernels built from sources: the distribution kernels
-  (`sys-kernel/gentoo-kernel`, `gentoo-kernel-bin`) are built and installed
-  by the update itself, through `installkernel`.
+  log, a question at each step, the summary and the failure report;
+  `--pretend` and `--yes` as for `run`. Its hooks are its own
+  (`[kernel.hooks]`, apart from `run`'s `[hooks]`), so that a check can
+  differ from `run`'s: a backup no older than 3 days rather than 20, or a
+  backup every time. It is for kernels built from sources: the
+  distribution kernels (`sys-kernel/gentoo-kernel`, `gentoo-kernel-bin`)
+  are built and installed by the update itself, through `installkernel`.
 - **The steps**, each in `[kernel.steps.<name>]` with `enabled` and its
-  command; each command that needs root elevated, one at a time, as those
-  of `run`:
-  1. `backup`: runs whenever it is enabled, whether or not there is a new
-     kernel: saves the running kernel's configuration (`/proc/config.gz`,
-     or `/boot/config-<release>`), and runs a backup command when one is
-     configured (none by default).
-  2. `sources`: updates the packages of the kernel sources: by default the
-     one that owns the running kernel's tree, which emergup finds; others,
-     such as `sys-kernel/linux-headers`, can be added.
-  3. `select`: the running kernel (`uname -r`; not the `eselect kernel`
+  commands; each command that needs root elevated, one at a time, as those
+  of `run`. What the script printed along the way (the tree's files, the
+  configuration it starts from, the options) is an action of the step's
+  question, asked for when wanted, not an option that prints it every
+  time.
+  1. `sources`: updates the package of the kernel sources: by default the
+     one that owns the running kernel's tree, which emergup finds
+     (`/lib/modules/$(uname -r)/build`, `portageq owners`); `packages`
+     adds others (the example adds `sys-kernel/linux-headers`).
+  2. `select`: the running kernel (`uname -r`; not the `eselect kernel`
      link, which a failed upgrade may have moved) against the installed
      trees. The question offers the newest and refuses one that is not
-     newer; with none newer, the steps that follow are skipped without a
-     question (`backup` has run).
-  4. `configure`: from the running kernel's configuration, `make
-     olddefconfig`. Options, each on or off: list the tree's files; show
-     the configuration it starts from; show the new options (`make
-     listnewconfig`), the removed and the changed ones; open the
-     configuration tool (`menuconfig` by default, `nconfig` or another),
-     always or when asked, never under `--yes`.
-  5. `build`: `make modules_prepare` and `make`, with Portage's `MAKEOPTS`.
-  6. `modules`: `emerge @module-rebuild`, skipped when there is nothing to
-     rebuild.
-  7. `install`: `make modules_install` and `make install` (`installkernel`).
+     newer; `l` lists the installed trees. With none newer, the run ends
+     here: no other step runs, nor its hooks. The chosen tree becomes
+     `eselect kernel`'s.
+  3. `backup`, only with a newer kernel, and optional (`enabled`, or
+     skipped at its question): saves the running kernel's configuration
+     (`/proc/config.gz`, or `/boot/config-<release>`) in `backup-dir`
+     (`/var/lib/emergup/kernel-backups/`, root's: `grub.cfg` can hold
+     GRUB's password hash), with what the revert needs: a manifest of the
+     upgrade (the releases, the trees, the package and its slots). The
+     system backup is a hook of this step, such as a check with its
+     remedy (HOOK-2), not a command of its own.
+  4. `configure`: `make olddefconfig` from the running kernel's
+     configuration. A row counts the new options, the removed ones and
+     those `olddefconfig` changed (a new default, a dependency); the
+     question offers `B` build (Enter), `o` the options with their help
+     (`make helpnewconfig`; the removed ones' from the running tree, when
+     it is installed), `v` the differences from the running kernel's
+     configuration (`diff-command`, `diff --unified --color=auto` by
+     default), `w` the same in a graphical tool (`visual-diff-command`,
+     unset; in a graphical session), `t` the configuration tool (`tool`,
+     `make menuconfig` by default), `l` the tree's files, the AI, `a`
+     abort; after `t`, or a proposal of the AI installed, the row and the
+     question again. The configurations are the user's to read: the diff
+     tools run as the user.
+  5. `build`: `make` with Portage's `MAKEOPTS`, in the tree, as root.
+     Not out of the tree (`O=`): the external modules of
+     `@module-rebuild`, in later updates too, build from
+     `/lib/modules/<release>/build`, so the output would have to stay for
+     good where Portage reads it (`KBUILD_OUTPUT`); in the tree, another
+     attempt goes on from the build already done.
+  6. `modules`: `make modules_install`, then `emerge @module-rebuild`, so
+     that the external modules (such as `nvidia-drivers`) are built for
+     the new kernel before it is installed: one that does not build with
+     it fails here, the new kernel not installed yet, and the initramfs
+     that `install` makes has them. Then a check: each package that had
+     modules for the running kernel has them for the new one, or the step
+     fails naming it. Without such packages, `@module-rebuild` is
+     skipped. Once they are rebuilt, the running kernel's external
+     modules are gone (Portage replaced them): the end says so, and the
+     revert builds them again.
+  7. `install`: first, a copy of the bootloader's files (`check-files`)
+     and the listing of `/boot` go into the backup; then `make install`
+     (`installkernel`).
   8. `initramfs`: a configured command (none by default: `installkernel`
      may make the image), and a check that the image exists and is not
      empty.
-  9. `bootloader`: a configured command, and a check that its configuration
-     names the new kernel: a missing entry, or one without its initramfs,
-     fails at the next boot, not here.
-  10. `clean`: the trees of the running and the new kernel kept in the world
-      set, the older ones taken out of it; the depclean; and a configured
-      cleaner of the old kernels (such as `eclean-kernel`), with how many to
-      keep.
+  9. `bootloader`: `command`, by default `grub-mkconfig -o
+     /boot/grub/grub.cfg` (the handbook's), and `check-files`, by default
+     `/boot/grub/grub.cfg`, at least one of which must name the new
+     release, and its initramfs when there is one. GRUB is the default and
+     the only bootloader supported and tested; others by configuration
+     (the example shows systemd-boot and rEFInd, commented). Checked when
+     the run starts, before anything is built: a system without the
+     command or the files is told to configure the step or turn it off.
+  10. `clean`: the world set by the slots Portage recorded for the sources
+      package (`/var/db/pkg/<cat>/<pf>/SLOT`, never computed from the
+      version): `emerge --noreplace <pkg>:<slot>` for the running and the
+      new tree, `--deselect` for the older ones, the bare atom left as it
+      is, then a depclean of that package alone. A package with a single
+      slot has a single tree: nothing to keep, said. What Portage does not
+      own (built files in the old trees, old kernels in `/boot` and
+      `/lib/modules`) is for a configured cleaner (such as
+      `eclean-kernel`, with how many to keep); without one, emergup lists
+      what stays, and removes nothing itself.
+- **The end:** emergup says to reboot, into which release, and how to go
+  back (`emergup kernel revert` from the old kernel); it never reboots,
+  not even when asked.
+- **A failure after `install`:** nothing is undone; the run stops before
+  `clean`, and the new kernel must not be the one the bootloader boots.
+  `make install` may already have run `grub-mkconfig` (`installkernel`
+  with USE=grub), so at such a failure the saved bootloader files are put
+  back, and the old kernel boots. Settled in 11.4.
+- **`--yes`** goes all the way: the newest tree, `olddefconfig` (the
+  kernel's defaults for the new options), never the configuration tool;
+  the summary and the log list the new options taken with their defaults.
+  The old kernel stays installed, and the revert can bring it back. No AI
+  under `--yes` (AI-8). `emergup run --yes` never builds a kernel.
+- **`emergup kernel revert`**, from the old kernel booted after the new
+  one failed: undoes the last upgrade of `emergup kernel` with its backup,
+  refused when the running kernel is the one to undo. Each step asked:
+  `eselect kernel` back to the running tree; `emerge @module-rebuild`
+  again, for the running kernel; the removal of `/lib/modules/<new>` and
+  of the files the install added to `/boot`; the saved bootloader files
+  put back, then the bootloader check (they no longer name the release
+  undone). The new sources stay installed and in the world set, for
+  another attempt; the revert asks whether to remove the tree too, "no"
+  by default. The system backup is the backup tool's business.
+- **The AI**, one conversation for the whole upgrade:
+  - `select`: `e` explains what is new from the running release to the
+    chosen one, weighed by what the running configuration uses, the
+    breaking changes first. The material: the two releases, the package
+    (its patch set, such as genpatches), the running configuration; the
+    instructions make it tell what comes from the material from what it
+    knows, and say when a release is newer than what it knows.
+  - `configure`: `e` explains each new, removed and changed option and
+    suggests a value; `d` proposes values, shown as `.config`
+    differences and applied as root once confirmed (`scripts/config`),
+    then `olddefconfig` again, saying which did not hold; `i` (Claude
+    Code, the API) reads both trees (Kconfig, Documentation); `c` chats.
+    The hardware (`lspci -k`, `lsmod`) is sent only when the user adds
+    it.
+  - A failed step, of the upgrade or of the revert: `e`, `i`, which may
+    read both trees besides `[ai.investigation]`'s directories, and `c`.
+  - Not under `--yes`, nor in the hint of `emergup run`.
+- **linux-headers** stay with `@world` by default: glibc is built for a
+  minimum kernel (`--enable-kernel`, 6.1 in Gentoo's glibc-2.44) and
+  checks the headers against that minimum only, and the kernel's
+  interface to programs only grows, so headers newer than the running
+  kernel are safe. Holding them back with the kernel keeps a `configure`
+  from turning on what the running kernel lacks, but blocks glibc when
+  Gentoo raises its minimum; the configuration allows it (excluded from
+  `run`, in `sources`' `packages`), and the example says what it gains
+  and costs.
 - No default encodes one system (rule 10): the sources package, the
   initramfs and bootloader tools, the jobs, how many kernels to keep are
   found or configured; the maintainer's own values go only in the example
@@ -1379,43 +1470,22 @@ settled in 11.0.
   the update excludes (EXC-2), says that `emergup kernel` builds it.
 - Tests: the integration suite gets a synthetic kernel sources package in
   the test repository, whose tree has a small Makefile with the targets the
-  steps call, and fake initramfs and bootloader commands: no real kernel is
+  steps call, a synthetic package with an external module, and fake
+  initramfs and bootloader commands (`grub-mkconfig`): no real kernel is
   built.
 
-- [ ] **11.0** Design, written into docs/FEATURES.md (KRN-*) and the
-      configuration, settling the open points below.
-- [ ] **11.1** `emergup kernel`, with `backup` and `select`.
-- [ ] **11.2** `sources`, and `configure` with its options.
-- [ ] **11.3** `build`, `modules` and `install`.
-- [ ] **11.4** `initramfs` and `bootloader`, with their checks.
+- [~] **11.0** Design: settled with the maintainer on 2026-12-01, as
+      above; to write into docs/FEATURES.md (KRN-*) and the example
+      configuration.
+- [ ] **11.1** `emergup kernel` and its hooks, `sources` and `select`.
+- [ ] **11.2** `backup`, and `configure` with its question.
+- [ ] **11.3** `build`, `modules` with its check, and `install`.
+- [ ] **11.4** `initramfs` and `bootloader`, with their checks, the
+      check at the start, and a failure after `install`.
 - [ ] **11.5** `clean`.
-- [ ] **11.6** The AI on the new options (`e` at the question that lists
-      them), and the hint of `emergup run`.
-
-Open points, to settle in 11.0:
-
-1. `backup`: saving the kernel's configuration, running a system backup
-   command, or both, as proposed.
-2. The name: `emergup kernel`, as proposed, or `emergup upgrade-kernel`.
-3. Root or not: the tree under `/usr/src` is root's, so the build runs
-   elevated, as the script does; or out of the tree (`O=`), in a directory of
-   the invoking user, with only the installation elevated (least privilege,
-   rule 11), if every target the steps need builds so.
-4. `--yes`: whether a kernel is built and installed with nobody there (the
-   newest tree, the configuration tool never opened), or whether `--yes`
-   stops at `select`; it goes with phase 14.
-5. The check of `bootloader`: one generic check (a configured file names
-   the kernel's release), or one per bootloader (GRUB, systemd-boot, an EFI
-   stub, …).
-6. The world set: keeping the trees by their slots (`emerge --noreplace
-   <package>:<slot>`) suits `gentoo-sources`; whether every sources package
-   is slotted so, and what to do for one that is not.
-7. `sys-kernel/linux-headers`: with the sources, or left to the update; the
-   headers follow the C library, not the running kernel.
-8. A failure after `install` (the initramfs or the bootloader): the new
-   kernel is installed but would not boot. Whether emergup undoes the
-   installation, or says so loudly with what to run.
-9. The end: whether emergup offers to reboot, or only says to.
+- [ ] **11.6** `emergup kernel revert`.
+- [ ] **11.7** The AI (`select`'s `e`; `configure`'s `e`, `d`, `i`, `c`;
+      the failed steps), and the hint of `emergup run`.
 
 ## Phase 12 — Documentation, packaging, release  `[~]`
 
