@@ -1344,8 +1344,8 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
   time.
   1. `sources`: updates the package of the kernel sources: by default the
      one that owns the running kernel's tree, which emergup finds
-     (`/lib/modules/$(uname -r)/build`, `portageq owners`); `packages`
-     adds others (the example adds `sys-kernel/linux-headers`).
+     (`/lib/modules/$(uname -r)/build`, `portageq owners`), and those of
+     `packages`, by default `sys-kernel/linux-headers`.
   2. `select`: the running kernel (`uname -r`; not the `eselect kernel`
      link, which a failed upgrade may have moved) against the installed
      trees. The question offers the newest and refuses one that is not
@@ -1453,15 +1453,19 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
   - A failed step, of the upgrade or of the revert: `e`, `i`, which may
     read both trees besides `[ai.investigation]`'s directories, and `c`.
   - Not under `--yes`, nor in the hint of `emergup run`.
-- **linux-headers** stay with `@world` by default: glibc is built for a
-  minimum kernel (`--enable-kernel`, 6.1 in Gentoo's glibc-2.44) and
+- **linux-headers** are updated by `emergup kernel` by default (its
+  `packages`, decided with the maintainer on 2026-12-02), and the two
+  lists are independent: the exclusions of `run`'s update stay empty by
+  default, so that a distribution kernel's user, who never runs `emergup
+  kernel`, still gets the headers with `@world`; who builds from sources
+  excludes them from `run`, as the example does, or updates them with
+  both. Headers newer than the running kernel are safe: glibc is built for
+  a minimum kernel (`--enable-kernel`, 6.1 in Gentoo's glibc-2.44) and
   checks the headers against that minimum only, and the kernel's
-  interface to programs only grows, so headers newer than the running
-  kernel are safe. Holding them back with the kernel keeps a `configure`
-  from turning on what the running kernel lacks, but blocks glibc when
-  Gentoo raises its minimum; the configuration allows it (excluded from
-  `run`, in `sources`' `packages`), and the example says what it gains
-  and costs.
+  interface to programs only grows. Holding them back with the kernel
+  keeps a `configure` from turning on what the running kernel lacks, but
+  blocks glibc when Gentoo raises its minimum; the example says what it
+  gains and costs.
 - No default encodes one system (rule 10): the sources package, the
   initramfs and bootloader tools, the jobs, how many kernels to keep are
   found or configured; the maintainer's own values go only in the example
@@ -1474,9 +1478,11 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
   initramfs and bootloader commands (`grub-mkconfig`): no real kernel is
   built.
 
-- [~] **11.0** Design: settled with the maintainer on 2026-12-01, as
-      above; to write into docs/FEATURES.md (KRN-*) and the example
-      configuration.
+- [x] **11.0** Design: settled with the maintainer on 2026-12-01 and
+      2026-12-02, as above, and written into docs/FEATURES.md: KRN-1 to
+      KRN-15, AI-15 and AI-16, all planned. The example configuration
+      gets the keys of `[kernel]` with the step that reads them, as its
+      test wants every key it shows to be one the code knows.
 - [ ] **11.1** `emergup kernel` and its hooks, `sources` and `select`.
 - [ ] **11.2** `backup`, and `configure` with its question.
 - [ ] **11.3** `build`, `modules` with its check, and `install`.
