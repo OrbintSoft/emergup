@@ -29,7 +29,7 @@ func TestDefault(t *testing.T) {
 				Exclude: Entries{},
 			},
 			LiveRebuild: LiveRebuild{
-				Step:         Step{Enabled: true, Command: []string{emerge, "--oneshot"}},
+				Step:         Step{Enabled: true, Command: []string{emerge, optionOneshot}},
 				Mode:         LiveRebuildAuto,
 				Interval:     Duration(24 * time.Hour),
 				SmartCommand: []string{"smart-live-rebuild"},
@@ -78,7 +78,7 @@ func wantKernel() Kernel {
 		Steps: KernelSteps{
 			Sources: KernelSources{
 				Step:     Step{Enabled: true, Command: []string{emerge}},
-				Options:  []string{optionVerbose, optionUpdate, "--oneshot"},
+				Options:  []string{optionVerbose, optionUpdate, optionOneshot},
 				Packages: Entries{linuxHeaders},
 			},
 			Select: KernelSelect{Tree: SelectAsk, Command: []string{eselectProgram, "kernel", "set"}},
@@ -91,6 +91,10 @@ func wantKernel() Kernel {
 				VisualDiffCommand: []string{},
 			},
 			Build: KernelBuild{Step: Step{Enabled: true, Command: []string{makeProgram}}, PortageMakeopts: true},
+			Modules: KernelModules{
+				Step:           Step{Enabled: true, Command: []string{makeProgram, modulesInstall}},
+				RebuildCommand: []string{emerge, optionOneshot, "--usepkg=n", moduleRebuild},
+			},
 		},
 		Hooks: Hooks{},
 	}

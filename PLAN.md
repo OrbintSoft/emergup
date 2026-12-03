@@ -1409,8 +1409,10 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
      modules for the running kernel has them for the new one, or the step
      fails naming it. Without such packages, `@module-rebuild` is
      skipped. Once they are rebuilt, the running kernel's external
-     modules are gone (Portage replaced them): the end says so, and the
-     revert builds them again.
+     modules stay in place, as Portage's `UNINSTALL_IGNORE` says by
+     default (`/lib/modules/*`), but no package owns them any more: the
+     end says so, and the revert rebuilds them so that Portage owns them
+     again (found in 11.3, settled with the maintainer on 2026-12-03).
   7. `install`: first, a copy of the bootloader's files (`check-files`)
      and the listing of `/boot` go into the backup; then `make install`
      (`installkernel`).
@@ -1591,13 +1593,15 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         from the tree (`include/config/kernel.release`) and added to the
         record of the upgrade; the later steps read it there too, so that
         a build skipped, done by an earlier attempt, does not stop them.
-      - `modules` (KRN-7): `make modules_install`, then, when packages
-        own files under `/lib/modules/<running release>` (`portageq
-        owners`, which matches directories), `emerge` with `options`,
-        `--oneshot --usepkg=n` by default (no entry in the world sets, no
-        binary package built for another kernel), and `@module-rebuild`;
-        then each of those packages must own files under
-        `/lib/modules/<new release>`.
+      - `modules` (KRN-7): `command`, `make modules_install`, then, when
+        packages own files under `/lib/modules/<running release>`
+        (`portageq owners`, which matches directories), `rebuild-command`,
+        `emerge --oneshot --usepkg=n @module-rebuild` (no entry in the
+        world sets, no binary package built for another kernel); then
+        each of those packages must own files under `/lib/modules/<new
+        release>`. The packages are found once in a run, for the step run
+        again. The integration tests publish an external-module package
+        that installs a file for the release of `/usr/src/linux`.
       - `install` (KRN-8): the `[kernel.steps.bootloader]` table arrives
         here with `command` and `check-files`, which `install` saves with
         the listing of `/boot` in the upgrade's backup directory, made

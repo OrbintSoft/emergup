@@ -52,7 +52,9 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 		record upgradeRecordFile
 	)
 
-	upgrade := &kernelUpgrade{running: running, tree: chosen, backup: "", record: record}
+	upgrade := &kernelUpgrade{
+		running: running, tree: chosen, backup: "", record: record, modules: nil, modulesFound: false,
+	}
 
 	return []pipeline.Step{
 		sourcesStep{config: cfg.Kernel.Steps.Sources, running: running},
@@ -60,12 +62,14 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 		backupStep{config: cfg.Kernel.Steps.Backup, upgrade: upgrade},
 		configureStep{config: cfg.Kernel.Steps.Configure, upgrade: upgrade, runDir: options.RunDir},
 		buildStep{config: cfg.Kernel.Steps.Build, upgrade: upgrade},
+		modulesStep{config: cfg.Kernel.Steps.Modules, upgrade: upgrade},
 	}, nil
 }
 
 // kernelUpgrade is the upgrade that the steps of `emergup kernel` share:
-// the running kernel, the tree to build, once select has chosen it, and
-// the upgrade's backup, once backup has made it.
+// the running kernel, the tree to build, once select has chosen it, the
+// upgrade's backup, once backup has made it, and the packages with
+// external modules, once modules has found them.
 type kernelUpgrade struct {
 	running runningKernel
 	// tree is the tree to build; its name is "" until it is chosen.
@@ -74,6 +78,10 @@ type kernelUpgrade struct {
 	// one, and record the record of the upgrade that it keeps.
 	backup string
 	record upgradeRecordFile
+	// modules are the packages with modules for the running kernel, by
+	// category and name, once modulesFound.
+	modules      []string
+	modulesFound bool
 }
 
 // runningKernel is the kernel emergup runs on.

@@ -142,6 +142,10 @@ func kernelRules() []valueRule {
 		commandRule("kernel.steps.configure.diff-command",
 			func(cfg *Config) []string { return cfg.Kernel.Steps.Configure.DiffCommand }),
 		commandRule("kernel.steps.build.command", func(cfg *Config) []string { return cfg.Kernel.Steps.Build.Command }),
+		commandRule("kernel.steps.modules.command",
+			func(cfg *Config) []string { return cfg.Kernel.Steps.Modules.Command }),
+		commandRule("kernel.steps.modules.rebuild-command",
+			func(cfg *Config) []string { return cfg.Kernel.Steps.Modules.RebuildCommand }),
 		{
 			key: "kernel.steps.configure.visual-diff-command",
 			check: func(cfg *Config) error {

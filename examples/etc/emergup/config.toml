@@ -412,6 +412,18 @@
 #command = ["make"]
 #portage-makeopts = true
 
+[kernel.steps.modules]
+# Installs the new kernel's modules, the command run in its tree as root;
+# then, when packages have modules for the running kernel (such as
+# nvidia-drivers), rebuilds theirs for the new kernel with the rebuild
+# command, as root, before the kernel is installed, and checks that each
+# has modules for the new kernel. --oneshot keeps the set out of the world
+# sets; --usepkg=n keeps a binary package, built for another kernel, from
+# being installed.
+#enabled = true
+#command = ["make", "modules_install"]
+#rebuild-command = ["emerge", "--oneshot", "--usepkg=n", "@module-rebuild"]
+
 # The hooks of `emergup kernel` are tables of their own,
 # [kernel.hooks.<name>], with the keys of the hooks of a run; they run
 # before or after it ("before-run", "after-run") or one of its steps
