@@ -76,7 +76,7 @@ func (s buildStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome {
 
 	env.Printer.Info("the release built is " + release)
 
-	if s.upgrade.backup == "" {
+	if s.upgrade.record == nil {
 		return pipeline.Success()
 	}
 

@@ -102,8 +102,10 @@ func valueRules() []valueRule {
 		commandRule("ai.claude-code.command", func(cfg *Config) []string { return cfg.AI.ClaudeCode.Command }),
 		{key: "ai.api.model", check: func(cfg *Config) error { return checkModel(cfg.AI.API.Model) }},
 		{
-			key:   "ai.investigation.directories",
-			check: func(cfg *Config) error { return checkDirectories(cfg.AI.Investigation.Directories) },
+			key: "ai.investigation.directories",
+			check: func(cfg *Config) error {
+				return checkDirectories(cfg.AI.Investigation.Directories, checkAbsolute)
+			},
 		},
 		{
 			key:   "ai.investigation.commands",
@@ -146,6 +148,14 @@ func kernelRules() []valueRule {
 			func(cfg *Config) []string { return cfg.Kernel.Steps.Modules.Command }),
 		commandRule("kernel.steps.modules.rebuild-command",
 			func(cfg *Config) []string { return cfg.Kernel.Steps.Modules.RebuildCommand }),
+		commandRule("kernel.steps.install.command",
+			func(cfg *Config) []string { return cfg.Kernel.Steps.Install.Command }),
+		{
+			key: "kernel.steps.install.listed-dirs",
+			check: func(cfg *Config) error {
+				return checkDirectories(cfg.Kernel.Steps.Install.ListedDirs, checkDirectory)
+			},
+		},
 		{
 			key: "kernel.steps.configure.visual-diff-command",
 			check: func(cfg *Config) error {
@@ -614,9 +624,9 @@ func checkEntries(entries Entries) error {
 	return nil
 }
 
-// checkDirectories rejects an entry that is no absolute directory; a
-// removal names an entry added earlier, whatever it is.
-func checkDirectories(entries Entries) error {
+// checkDirectories rejects an entry that is no directory that check
+// accepts; a removal names an entry added earlier, whatever it is.
+func checkDirectories(entries Entries, check func(dir string) error) error {
 	for _, entry := range entries {
 		if err := checkRemoval(entry); err != nil {
 			return err
@@ -626,8 +636,8 @@ func checkDirectories(entries Entries) error {
 			continue
 		}
 
-		if !path.IsAbs(entry) {
-			return message(fmt.Sprintf("directory %q is not an absolute path", entry))
+		if err := check(entry); err != nil {
+			return err
 		}
 	}
 
@@ -648,14 +658,24 @@ func checkMergeCommand(command []string) error {
 	return nil
 }
 
-// checkDirectory rejects a directory emergup writes into as root that is
-// not an absolute path, or that is the root directory.
+// checkDirectory rejects a directory emergup writes into, or lists, as
+// root that is not an absolute path, or that is the root directory.
 func checkDirectory(dir string) error {
-	switch {
-	case !path.IsAbs(dir):
-		return message(fmt.Sprintf("directory %q is not an absolute path", dir))
-	case path.Clean(dir) == "/":
+	if err := checkAbsolute(dir); err != nil {
+		return err
+	}
+
+	if path.Clean(dir) == "/" {
 		return message("cannot be the root directory")
+	}
+
+	return nil
+}
+
+// checkAbsolute rejects a directory that is not an absolute path.
+func checkAbsolute(dir string) error {
+	if !path.IsAbs(dir) {
+		return message(fmt.Sprintf("directory %q is not an absolute path", dir))
 	}
 
 	return nil

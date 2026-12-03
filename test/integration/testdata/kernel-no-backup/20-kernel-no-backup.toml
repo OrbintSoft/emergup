@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# `emergup kernel` makes no backup, so that install makes the directory of
+# its listing itself, and lists the files under /efi too, a directory that
+# only root can read.
+
+[kernel.steps.backup]
+enabled = false
+
+[kernel.steps.install]
+listed-dirs = ["/efi"]

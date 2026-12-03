@@ -105,6 +105,9 @@ func TestTheFilesAddUpWhatAnInvestigationMayDo(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, cfg.AI.Investigation.Budget, "0, no limit")
 	assert.Zero(t, cfg.AI.Investigation.Tokens, "0, no limit")
+
+	_, err = Load(t.Context(), fstest.MapFS{MainFile: file("[ai.investigation]\ndirectories = [\"/\"]\n")})
+	require.NoError(t, err, "the user may let it read the whole system")
 }
 
 // The keys of an investigation, and what a wrong budget or limit of

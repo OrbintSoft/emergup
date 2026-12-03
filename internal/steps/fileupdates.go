@@ -214,7 +214,7 @@ func (s *settler) inspect(ctx context.Context, pending []pendingFile) ([]fileToS
 // one find run as root that changes nothing; a path that does not exist has
 // none, and find's exit status, which says so, is not a failure.
 func kindsOf(ctx context.Context, run runner.Runner, paths []string) (map[string]rune, error) {
-	command := slices.Concat([]string{"find"}, paths, []string{"-maxdepth", "0", "-printf", "%y %p\n"})
+	command := slices.Concat([]string{findProgram}, paths, []string{"-maxdepth", "0", "-printf", "%y %p\n"})
 
 	result, err := run.Run(ctx, runner.Command{
 		Args: command, Mode: runner.Capture, Root: true, Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",
