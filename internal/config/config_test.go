@@ -81,7 +81,8 @@ func wantKernel() Kernel {
 				Options:  []string{optionVerbose, optionUpdate, "--oneshot"},
 				Packages: Entries{linuxHeaders},
 			},
-			Select: Step{Enabled: true, Command: []string{eselectProgram, "kernel", "set"}},
+			Select: KernelSelect{Tree: SelectAsk, Command: []string{eselectProgram, "kernel", "set"}},
+			Backup: KernelBackup{Enabled: true, BackupDir: "/var/lib/emergup/kernel-backups"},
 		},
 		Hooks: Hooks{},
 	}

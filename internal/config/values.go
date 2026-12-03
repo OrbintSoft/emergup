@@ -230,6 +230,40 @@ func (m *FileUpdatesMode) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// selectTreeNames are the names of the ways of choosing the kernel tree to
+// build, in the order of their constants.
+func selectTreeNames() []string {
+	return []string{"ask", eselect}
+}
+
+// String returns the name the configuration uses for the way.
+func (t SelectTree) String() string {
+	return nameOf("SelectTree", int(t), selectTreeNames())
+}
+
+// MarshalText writes the name of the way.
+func (t SelectTree) MarshalText() ([]byte, error) {
+	return []byte(t.String()), nil
+}
+
+// expected says what a way of choosing the kernel tree looks like in a
+// configuration file.
+func (*SelectTree) expected() string {
+	return "one of " + strings.Join(selectTreeNames(), ", ")
+}
+
+// UnmarshalText reads the name of a way of choosing the kernel tree.
+func (t *SelectTree) UnmarshalText(text []byte) error {
+	index, err := indexOf("tree choice", string(text), selectTreeNames())
+	if err != nil {
+		return err
+	}
+
+	*t = SelectTree(index)
+
+	return nil
+}
+
 // nameOf returns names[index], or a Go-like rendering of a value that has no
 // name, such as "LiveRebuildMode(7)".
 func nameOf(typeName string, index int, names []string) string {

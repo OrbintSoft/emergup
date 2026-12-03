@@ -47,10 +47,23 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, _ Options)
 		return nil, err
 	}
 
+	var chosen kernelTree
+
+	upgrade := &kernelUpgrade{running: running, tree: chosen}
+
 	return []pipeline.Step{
 		sourcesStep{config: cfg.Kernel.Steps.Sources, running: running},
-		selectStep{config: cfg.Kernel.Steps.Select, running: running},
+		selectStep{config: cfg.Kernel.Steps.Select, upgrade: upgrade},
+		backupStep{config: cfg.Kernel.Steps.Backup, upgrade: upgrade},
 	}, nil
+}
+
+// kernelUpgrade is the upgrade that the steps of `emergup kernel` share:
+// the running kernel, and the tree to build, once select has chosen it.
+type kernelUpgrade struct {
+	running runningKernel
+	// tree is the tree to build; its name is "" until it is chosen.
+	tree kernelTree
 }
 
 // runningKernel is the kernel emergup runs on.
@@ -137,7 +150,12 @@ func runningRelease(ctx context.Context, run runner.Runner) (string, error) {
 // builtFrom returns the tree that the kernel release was built from, as
 // the build link of its modules names it, or "" and why it is not found.
 func builtFrom(root fs.FS, release string) (string, string) {
-	link := path.Join(modulesDir, release, "build")
+	return linkTarget(root, path.Join(modulesDir, release, "build"), "the tree")
+}
+
+// linkTarget returns the clean, absolute path that link names, or "" and
+// why it names none: there is no link, or no link to what.
+func linkTarget(root fs.FS, link, what string) (string, string) {
 	name := strings.TrimPrefix(link, "/")
 
 	info, err := fs.Lstat(root, name)
@@ -148,7 +166,7 @@ func builtFrom(root fs.FS, release string) (string, string) {
 	case err != nil:
 		return "", fmt.Sprintf("could not read %s: %v", link, err)
 	case info.Mode()&fs.ModeSymlink == 0:
-		return "", link + " is not a link to the tree"
+		return "", link + " is not a link to " + what
 	}
 
 	target, err := fs.ReadLink(root, name)

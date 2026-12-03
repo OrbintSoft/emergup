@@ -107,6 +107,39 @@ func TestExampleMainFileShowsValidHooks(t *testing.T) {
 	assert.Equal(t, []int{1}, backup.RemedyStatus)
 }
 
+// exampleKernelHook matches the hook of `emergup kernel` the example main
+// file shows: the lines of a commented "# [kernel.hooks.<name>]" table,
+// each starting with "# ".
+var exampleKernelHook = regexp.MustCompile(`(?m)^# (\[kernel\.hooks\.[a-z0-9-]+\]\n)((?:# .+\n)+)`)
+
+// TestExampleMainFileShowsAValidKernelHook keeps the example hook of
+// `emergup kernel` valid: uncommented, it is a backup check before the
+// kernel's backup step, whose remedy is for one exit status only.
+func TestExampleMainFileShowsAValidKernelHook(t *testing.T) {
+	t.Parallel()
+
+	data, err := fs.ReadFile(examples(), MainFile)
+	require.NoError(t, err)
+
+	match := exampleKernelHook.FindSubmatch(data)
+	require.NotNil(t, match, "the example main file shows no hook of emergup kernel")
+
+	hook := string(match[1]) + strings.ReplaceAll(string(match[2]), "# ", "")
+
+	cfg, err := Load(t.Context(), fstest.MapFS{MainFile: &fstest.MapFile{Data: []byte(hook)}})
+	require.NoError(t, err)
+	assert.Empty(t, cfg.Hooks, "not a hook of a run")
+	require.Len(t, cfg.Kernel.Hooks, 1)
+
+	backup := cfg.Kernel.Hooks[backupName]
+	assert.True(t, backup.Enabled)
+	assert.Equal(t, HookPlace("before-backup"), backup.At)
+	assert.Equal(t, HookAsk, backup.OnFailure)
+	assert.NotEmpty(t, backup.Remedy)
+	assert.True(t, backup.RemedyElevated)
+	assert.Equal(t, []int{1}, backup.RemedyStatus)
+}
+
 // exampleCustomStep matches the custom step the example main file shows:
 // the lines of a commented "# [custom-steps.<name>]" table, each starting
 // with "# ".

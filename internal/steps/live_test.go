@@ -381,7 +381,7 @@ func liveFailures() []liveFailure {
 			whenPortageqFails, config.LiveRebuildInterval,
 			[]runnertest.Answer{{Result: runner.Result{ExitCode: 1}}},
 			nil,
-			"could not find the installed packages: portageq exited with status 1",
+			noDatabase,
 		},
 		{
 			"when portageq names no database", config.LiveRebuildInterval,

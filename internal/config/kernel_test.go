@@ -19,16 +19,26 @@ const (
 	nameWithCapitals = "name with capitals"
 )
 
+// backupName is the name of the kernel's backup step, and of the backup
+// hooks of the tests.
+const backupName = "backup"
+
 // kernelHook is a hook of `emergup kernel` that a file adds.
 const kernelHook = "[kernel.hooks.backup]\nat = \"before-select\"\ncommand = [\"fresh\", \"3d\"]\n"
 
-// keyKernelHookAt is the place of the kernel hook h of the validation cases.
-const keyKernelHookAt = "kernel.hooks.h.at"
+// keyKernelHookAt is the place of the kernel hook h of the validation
+// cases, and keySelectTree how select chooses the tree.
+const (
+	keyKernelHookAt = "kernel.hooks.h.at"
+	keySelectTree   = "kernel.steps.select.tree"
+	// keyKernelBackupDir is where the kernel backups go.
+	keyKernelBackupDir = "kernel.steps.backup.backup-dir"
+)
 
 func TestKernelStepNamesAreItsStepsInOrder(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"sources", "select"}, KernelStepNames())
+	assert.Equal(t, []string{"sources", "select", backupName}, KernelStepNames())
 }
 
 func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
@@ -36,7 +46,8 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 
 	cfg, err := Load(t.Context(), fstest.MapFS{
 		MainFile: file("[kernel.steps.sources]\noptions = [\"--color=n\"]\npackages = [\"sys-kernel/linux-firmware\"]\n" +
-			"\n[kernel.steps.select]\nenabled = false\ncommand = [\"eselect\", \"--brief\", \"kernel\", \"set\"]\n"),
+			"\n[kernel.steps.select]\ntree = \"eselect\"\ncommand = [\"eselect\", \"--brief\", \"kernel\", \"set\"]\n" +
+			"\n[kernel.steps.backup]\nenabled = false\nbackup-dir = \"/srv/kernels\"\n"),
 	})
 	require.NoError(t, err)
 
@@ -46,7 +57,8 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 			Options:  []string{"--color=n"},
 			Packages: Entries{linuxHeaders, "sys-kernel/linux-firmware"},
 		},
-		Select: Step{Enabled: false, Command: []string{eselectProgram, "--brief", "kernel", "set"}},
+		Select: KernelSelect{Tree: SelectEselect, Command: []string{eselectProgram, "--brief", "kernel", "set"}},
+		Backup: KernelBackup{Enabled: false, BackupDir: "/srv/kernels"},
 	}, cfg.Kernel.Steps)
 }
 
@@ -74,9 +86,9 @@ func TestLoadKeepsTheHooksOfTheKernelApart(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Len(t, cfg.Hooks, 1, "the hook of a run")
-	assert.NotContains(t, cfg.Hooks, "backup")
+	assert.NotContains(t, cfg.Hooks, backupName)
 	assert.Equal(t, Hooks{
-		"backup": hookWith("before-select", []string{"fresh", "3d"}, func(h *Hook) {
+		backupName: hookWith("before-select", []string{"fresh", "3d"}, func(h *Hook) {
 			h.Elevated, h.OnFailure, h.Remedy, h.RemedyElevated = true, HookAsk, []string{"backup"}, true
 		}),
 	}, cfg.Kernel.Hooks)
@@ -102,7 +114,8 @@ func TestLoadAcceptsEveryPlaceOfAKernelHook(t *testing.T) {
 func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 	t.Parallel()
 
-	const kernelSteps = `expected "before-" or "after-" followed by run or a step of emergup kernel (sources, select)`
+	const kernelSteps = `expected "before-" or "after-" followed by run or a step of emergup kernel ` +
+		"(sources, select, backup)"
 
 	tests := []struct {
 		name    string
@@ -153,6 +166,30 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 		{
 			unknownKey, "[kernel.steps.select]\ntarget = \"linux\"\n",
 			2, 1, "kernel.steps.select.target", unknownKey,
+		},
+		{
+			"relative kernel backup directory", "[kernel.steps.backup]\nbackup-dir = \"var/kernels\"\n",
+			2, 1, keyKernelBackupDir, `directory "var/kernels" is not an absolute path`,
+		},
+		{
+			"kernel backups in the root directory", "[kernel.steps.backup]\nbackup-dir = \"/\"\n",
+			2, 1, keyKernelBackupDir, "cannot be the root directory",
+		},
+		{
+			"select turned off", "[kernel.steps.select]\nenabled = false\n",
+			2, 1, "kernel.steps.select.enabled", unknownKey,
+		},
+		{
+			"unknown tree choice", "[kernel.steps.select]\ntree = \"newest\"\n",
+			2, 8, keySelectTree, `unknown tree choice "newest", expected one of ask, eselect`,
+		},
+		{
+			"tree choice of another type", "[kernel.steps.select]\ntree = 1\n",
+			2, 1, keySelectTree, "expected one of ask, eselect, found an integer",
+		},
+		{
+			"list for the tree choice", "[kernel.steps.select]\ntree = [\"ask\"]\n",
+			2, 1, keySelectTree, "expected one of ask, eselect, found a list",
 		},
 	}
 	for _, tt := range tests {

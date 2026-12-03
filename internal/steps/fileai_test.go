@@ -173,7 +173,7 @@ func TestFileUpdatesFailsWhenTheMergeOfTheAICannotBeInstalled(t *testing.T) {
 			"written",
 			[]rune{'d', 'y'},
 			[]runnertest.Answer{answer(0, theOwner), answer(1, "")},
-			"install exited with status 1",
+			installFailed,
 		},
 		{"installed", []rune{'d', 'y', 'y'}, []runnertest.Answer{
 			answer(0, theOwner), answer(0, ""), answer(1, ""), answer(0, mergedByAI), answer(0, ""), answer(0, ""),
