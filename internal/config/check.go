@@ -134,6 +134,17 @@ func kernelRules() []valueRule {
 			key:   "kernel.steps.backup.backup-dir",
 			check: func(cfg *Config) error { return checkDirectory(cfg.Kernel.Steps.Backup.BackupDir) },
 		},
+		commandRule("kernel.steps.configure.command",
+			func(cfg *Config) []string { return cfg.Kernel.Steps.Configure.Command }),
+		commandRule("kernel.steps.configure.tool", func(cfg *Config) []string { return cfg.Kernel.Steps.Configure.Tool }),
+		commandRule("kernel.steps.configure.diff-command",
+			func(cfg *Config) []string { return cfg.Kernel.Steps.Configure.DiffCommand }),
+		{
+			key: "kernel.steps.configure.visual-diff-command",
+			check: func(cfg *Config) error {
+				return checkTableCommand(cfg.Kernel.Steps.Configure.VisualDiffCommand)
+			},
+		},
 	}
 }
 

@@ -20,8 +20,17 @@ const (
 )
 
 // backupName is the name of the kernel's backup step, and of the backup
-// hooks of the tests.
-const backupName = "backup"
+// hooks of the tests; makeProgram builds the kernel and configures it.
+const (
+	backupName  = "backup"
+	makeProgram = "make"
+)
+
+// defaultDiff is the default command that shows the differences between
+// two files.
+func defaultDiff() []string {
+	return []string{"diff", "--unified", colorAuto}
+}
 
 // kernelHook is a hook of `emergup kernel` that a file adds.
 const kernelHook = "[kernel.hooks.backup]\nat = \"before-select\"\ncommand = [\"fresh\", \"3d\"]\n"
@@ -33,12 +42,14 @@ const (
 	keySelectTree   = "kernel.steps.select.tree"
 	// keyKernelBackupDir is where the kernel backups go.
 	keyKernelBackupDir = "kernel.steps.backup.backup-dir"
+	// colorAuto lets diff colour its output on a terminal.
+	colorAuto = "--color=auto"
 )
 
 func TestKernelStepNamesAreItsStepsInOrder(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"sources", "select", backupName}, KernelStepNames())
+	assert.Equal(t, []string{"sources", "select", backupName, "configure"}, KernelStepNames())
 }
 
 func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
@@ -47,7 +58,8 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 	cfg, err := Load(t.Context(), fstest.MapFS{
 		MainFile: file("[kernel.steps.sources]\noptions = [\"--color=n\"]\npackages = [\"sys-kernel/linux-firmware\"]\n" +
 			"\n[kernel.steps.select]\ntree = \"eselect\"\ncommand = [\"eselect\", \"--brief\", \"kernel\", \"set\"]\n" +
-			"\n[kernel.steps.backup]\nenabled = false\nbackup-dir = \"/srv/kernels\"\n"),
+			"\n[kernel.steps.backup]\nenabled = false\nbackup-dir = \"/srv/kernels\"\n" +
+			"\n[kernel.steps.configure]\ntool = [\"make\", \"nconfig\"]\nvisual-diff-command = [\"meld\"]\n"),
 	})
 	require.NoError(t, err)
 
@@ -59,6 +71,12 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 		},
 		Select: KernelSelect{Tree: SelectEselect, Command: []string{eselectProgram, "--brief", "kernel", "set"}},
 		Backup: KernelBackup{Enabled: false, BackupDir: "/srv/kernels"},
+		Configure: KernelConfigure{
+			Step:              Step{Enabled: true, Command: []string{makeProgram, "olddefconfig"}},
+			Tool:              []string{makeProgram, "nconfig"},
+			DiffCommand:       defaultDiff(),
+			VisualDiffCommand: []string{"meld"},
+		},
 	}, cfg.Kernel.Steps)
 }
 
@@ -115,7 +133,7 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 	t.Parallel()
 
 	const kernelSteps = `expected "before-" or "after-" followed by run or a step of emergup kernel ` +
-		"(sources, select, backup)"
+		"(sources, select, backup, configure)"
 
 	tests := []struct {
 		name    string
@@ -174,6 +192,22 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 		{
 			"kernel backups in the root directory", "[kernel.steps.backup]\nbackup-dir = \"/\"\n",
 			2, 1, keyKernelBackupDir, "cannot be the root directory",
+		},
+		{
+			"empty configure command", "[kernel.steps.configure]\ncommand = []\n",
+			2, 1, "kernel.steps.configure.command", emptyCommand,
+		},
+		{
+			"empty configuration tool", "[kernel.steps.configure]\ntool = []\n",
+			2, 1, "kernel.steps.configure.tool", emptyCommand,
+		},
+		{
+			"empty kernel diff command", "[kernel.steps.configure]\ndiff-command = []\n",
+			2, 1, "kernel.steps.configure.diff-command", emptyCommand,
+		},
+		{
+			"empty program of the kernel visual diff", "[kernel.steps.configure]\nvisual-diff-command = [\"\"]\n",
+			2, 1, "kernel.steps.configure.visual-diff-command", emptyProgram,
 		},
 		{
 			"select turned off", "[kernel.steps.select]\nenabled = false\n",

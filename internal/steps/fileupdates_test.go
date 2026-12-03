@@ -44,7 +44,7 @@ var (
 	//nolint:gochecknoglobals // The backup of /etc/foo.conf.
 	backupFoo = elevated("cp", "--archive", "--parents", "--", fooConf, backupRun)
 	//nolint:gochecknoglobals // The newest update of /etc/foo.conf archived as its base.
-	archiveFoo = elevated("install", "-D", "--mode=0600", "--", fooNewest, archiveDir+fooConf)
+	archiveFoo = elevated("install", "-D", rootOnlyMode, "--", fooNewest, archiveDir+fooConf)
 	//nolint:gochecknoglobals // The newest update put in place of /etc/foo.conf.
 	takeFoo = elevated("mv", "--no-target-directory", "--", fooNewest, fooConf)
 	//nolint:gochecknoglobals // The older update removed.
@@ -242,7 +242,7 @@ func TestFileUpdatesRemovesAnUpdateIdenticalToItsFile(t *testing.T) {
 
 			want := append(searches(barConf, fooConf), tt.compared...)
 			want = append(want, mkdirArchive,
-				elevated("install", "-D", "--mode=0600", "--", barUpdate, archiveDir+barConf),
+				elevated("install", "-D", rootOnlyMode, "--", barUpdate, archiveDir+barConf),
 				elevated("rm", "--", barUpdate))
 			assert.Equal(t, want, run.runner.Commands())
 		})
@@ -309,7 +309,7 @@ func TestFileUpdatesSettlesEachFileInTurn(t *testing.T) {
 		fooQuestion+"take the new one\n"+
 		"==> took the update of /etc/foo.conf; the old file is in "+backupRun+"/etc/foo.conf\n", run.out.String())
 	assert.Equal(t, append(searches(barConf, fooConf),
-		mkdirArchive, elevated("install", "-D", "--mode=0600", "--", barUpdate, archiveDir+barConf),
+		mkdirArchive, elevated("install", "-D", rootOnlyMode, "--", barUpdate, archiveDir+barConf),
 		elevated("rm", "--", barUpdate),
 		mkdirBackups, backupFoo, archiveFoo, takeFoo, removeFooOlder,
 	), run.runner.Commands(), "each directory made once")
@@ -325,7 +325,7 @@ func TestFileUpdatesTakesTheOnlyUpdate(t *testing.T) {
 	assert.Equal(t, append(searches(barConf, fooConf),
 		elevated("mkdir", "--parents", "--mode=0700", backupRun),
 		elevated("cp", "--archive", "--parents", "--", barConf, backupRun),
-		mkdirArchive, elevated("install", "-D", "--mode=0600", "--", barUpdate, archiveDir+barConf),
+		mkdirArchive, elevated("install", "-D", rootOnlyMode, "--", barUpdate, archiveDir+barConf),
 		elevated("mv", "--no-target-directory", "--", barUpdate, barConf),
 	), run.runner.Commands(), "no other update to remove")
 }

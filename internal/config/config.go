@@ -29,9 +29,10 @@ type Kernel struct {
 // KernelSteps holds the steps of `emergup kernel`, in the order it performs
 // them.
 type KernelSteps struct {
-	Sources KernelSources `toml:"sources"`
-	Select  KernelSelect  `toml:"select"`
-	Backup  KernelBackup  `toml:"backup"`
+	Sources   KernelSources   `toml:"sources"`
+	Select    KernelSelect    `toml:"select"`
+	Backup    KernelBackup    `toml:"backup"`
+	Configure KernelConfigure `toml:"configure"`
 }
 
 // KernelSources updates the package of the running kernel's sources and
@@ -59,6 +60,21 @@ type KernelSelect struct {
 type KernelBackup struct {
 	Enabled   bool   `toml:"enabled"`
 	BackupDir string `toml:"backup-dir"`
+}
+
+// KernelConfigure makes the configuration of the tree to build from the
+// running kernel's: Command, such as make olddefconfig, runs in the tree,
+// as root, and so does Tool, a configuration tool on the terminal.
+// DiffCommand shows the differences from the running kernel's
+// configuration, and VisualDiffCommand, unset by default, shows them in a
+// graphical session, both as the invoking user: emergup adds the two
+// files after them.
+type KernelConfigure struct {
+	Step
+
+	Tool              []string `toml:"tool"`
+	DiffCommand       []string `toml:"diff-command"`
+	VisualDiffCommand []string `toml:"visual-diff-command"`
 }
 
 // SelectTree chooses how the select step of `emergup kernel` chooses the
@@ -476,6 +492,12 @@ func defaultKernel() Kernel {
 			},
 			Select: KernelSelect{Tree: SelectAsk, Command: []string{eselect, "kernel", "set"}},
 			Backup: KernelBackup{Enabled: true, BackupDir: "/var/lib/emergup/kernel-backups"},
+			Configure: KernelConfigure{
+				Step:              Step{Enabled: true, Command: []string{"make", "olddefconfig"}},
+				Tool:              []string{"make", "menuconfig"},
+				DiffCommand:       []string{"diff", "--unified", "--color=auto"},
+				VisualDiffCommand: []string{},
+			},
 		},
 		Hooks: Hooks{},
 	}

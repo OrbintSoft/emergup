@@ -9,3 +9,15 @@ PATCHLEVEL = @PATCHLEVEL@
 SUBLEVEL = @SUBLEVEL@
 EXTRAVERSION = -emergup
 NAME = emergup test
+
+# The configuration targets that emergup kernel runs in the tree, as root,
+# instead of the kernel's: olddefconfig gives the configuration the new
+# option of the tests, once, and menuconfig, the configuration tool, sets
+# another without asking.
+.PHONY: olddefconfig menuconfig
+
+olddefconfig:
+	grep -q '^CONFIG_EMERGUP_NEW=' .config || echo 'CONFIG_EMERGUP_NEW=y' >>.config
+
+menuconfig:
+	echo 'CONFIG_EMERGUP_TOOL=y' >>.config

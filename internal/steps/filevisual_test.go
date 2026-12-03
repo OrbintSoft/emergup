@@ -58,7 +58,7 @@ func TestFileUpdatesOffersTheGraphicalToolsInAGraphicalSession(t *testing.T) {
 		question string
 	}{
 		{"both", false, map[string]string{displayVariable: ":0"}, true, true, graphicalQuestion},
-		{"wayland", false, map[string]string{"WAYLAND_DISPLAY": "wayland-0"}, true, true, graphicalQuestion},
+		{"wayland", false, map[string]string{waylandDisplay: "wayland-0"}, true, true, graphicalQuestion},
 		{
 			"a merge without conflicts", true,
 			map[string]string{displayVariable: ":0"},
@@ -78,7 +78,7 @@ func TestFileUpdatesOffersTheGraphicalToolsInAGraphicalSession(t *testing.T) {
 			"==> What to do with the update of /etc/foo.conf? [P/v/k/t/m/g/a/?] ",
 		},
 		{"no graphical session", false, nil, true, true, fooQuestion},
-		{"an empty display", false, map[string]string{displayVariable: "", "WAYLAND_DISPLAY": ""}, true, true, fooQuestion},
+		{"an empty display", false, map[string]string{displayVariable: "", waylandDisplay: ""}, true, true, fooQuestion},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
