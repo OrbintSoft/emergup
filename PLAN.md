@@ -113,9 +113,10 @@ split into sub-steps in a gitignored `<activity>-steps.md`.
   judges ebuilds meant for a real repository; nor on the stand-in eclass of
   the kernel tests (`kernel-install`), which Portage reads when a test
   installs the distribution kernel. The template of the kernel trees'
-  Makefile (`files/Makefile.in`, variables only) has no linter: checkmake
-  judges a project's Makefile, and the kernel tests read the version it
-  gives. The two C sources of the test
+  Makefile (`files/Makefile.in`: the version, and stand-ins for the
+  configuration targets) has no linter: checkmake judges a project's
+  Makefile, and the kernel tests read the version and run the targets.
+  The two C sources of the test
   library and program have no linter either: a few lines each, compiled by
   their ebuilds in the tests that need them. The shell scripts, the first
   being the hook of the integration tests, are linted by shellcheck (`make
@@ -1512,8 +1513,9 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         `uname` and the modules link make them the running kernel.
       - Open for 11.2: the chosen tree is not kept for the later steps
         yet, and which tree they build with `select` disabled.
-- [~] **11.2** `backup`, and `configure` with its question. Two PRs:
-      `backup` first, then `configure`.
+- [~] **11.2** `backup`, and `configure` with its question. Three PRs:
+      `backup`; `configure` and its question; the options with their help
+      (`o`).
       - `select` cannot be turned off, decided with the maintainer on
         2026-12-03: the later steps build the tree it chooses, and a
         later step that found no newer tree would run its hooks first,
@@ -1534,6 +1536,24 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         In the integration tests the container sees the host's `/proc`,
         with or without `config.gz`, so the test compares the saved
         configuration with the source the record names.
+      - `configure` (KRN-5), settled with the maintainer on 2026-12-03:
+        the running kernel's configuration copied into the tree as
+        `.config` (`install --mode=0644`, elevated), then `command`,
+        `make olddefconfig`, in the tree as root; the commands run with
+        the tree as their working directory, which sudo, doas and run0
+        keep for root. A tree that already has a `.config`, from an
+        earlier attempt, is asked about first: keep it (Enter, `--yes`)
+        or start again. The row counts the options new, removed and
+        changed against the running configuration; then `B`, `v` and `w`
+        (the diff tools, as the user, on a copy of the running
+        configuration in the run directory), `t` (`tool`, as root, on the
+        terminal, then the row again), `l` (the files of the tree's top
+        directory), `a`. Under `--yes` the summary lists the new options
+        and their values (KRN-13). `o`, with the help of the new options
+        (`make helpnewconfig` in the new tree, before `olddefconfig`) and
+        of the removed ones (the same in the running tree, on the new
+        configuration), and the values of the changed ones, is the third
+        PR.
 - [ ] **11.3** `build`, `modules` with its check, and `install`.
 - [ ] **11.4** `initramfs` and `bootloader`, with their checks, the
       check at the start, and a failure after `install`.

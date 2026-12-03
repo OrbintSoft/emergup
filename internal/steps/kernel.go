@@ -41,7 +41,7 @@ var versionEnd = regexp.MustCompile(`-[0-9]+(\.[0-9]+)*[a-z]?(_(alpha|beta|pre|r
 // section. It fails on a distribution kernel (ErrDistributionKernel), and
 // when it cannot find the running kernel's release or ask Portage about
 // its tree.
-func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, _ Options) ([]pipeline.Step, error) {
+func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Options) ([]pipeline.Step, error) {
 	running, err := findRunningKernel(ctx, env)
 	if err != nil {
 		return nil, err
@@ -55,6 +55,7 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, _ Options)
 		sourcesStep{config: cfg.Kernel.Steps.Sources, running: running},
 		selectStep{config: cfg.Kernel.Steps.Select, upgrade: upgrade},
 		backupStep{config: cfg.Kernel.Steps.Backup, upgrade: upgrade},
+		configureStep{config: cfg.Kernel.Steps.Configure, upgrade: upgrade, runDir: options.RunDir},
 	}, nil
 }
 

@@ -81,7 +81,7 @@ func (s backupStep) Enabled() bool { return s.config.Enabled }
 // Pretend implements pipeline.Step. It reads the running kernel's
 // configuration, and saves nothing.
 func (s backupStep) Pretend(_ context.Context, env pipeline.Env) ([]string, error) {
-	source, _, err := s.runningConfig(env.Root)
+	source, _, err := runningConfig(env.Root, s.upgrade.running.release)
 
 	switch {
 	case errors.Is(err, errNoRunningConfig):
@@ -102,7 +102,7 @@ func (s backupStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome 
 		return pipeline.Fail(errNoTree.Error())
 	}
 
-	source, content, err := s.runningConfig(env.Root)
+	source, content, err := runningConfig(env.Root, s.upgrade.running.release)
 	if err != nil {
 		return pipeline.Fail(err.Error())
 	}
@@ -127,8 +127,9 @@ func (s backupStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome 
 	}{{savedConfig, content}, {upgradeRecord, record}}
 
 	for _, file := range saved {
-		if outcome := saveAsRoot(ctx, env, file.data, path.Join(dir, file.name)); outcome.Status != pipeline.Succeeded {
-			return outcome
+		saved := saveAsRoot(ctx, env, file.data, path.Join(dir, file.name), rootOnly)
+		if saved.Status != pipeline.Succeeded {
+			return saved
 		}
 	}
 
@@ -143,9 +144,9 @@ func (s backupStep) dir(started time.Time) string {
 	return path.Join(s.config.BackupDir, started.Format(backupLayout))
 }
 
-// runningConfig returns where the running kernel's configuration is, and
-// that configuration, uncompressed.
-func (s backupStep) runningConfig(root fs.FS) (string, []byte, error) {
+// runningConfig returns where the configuration of the running kernel,
+// whose release is release, is, and that configuration, uncompressed.
+func runningConfig(root fs.FS, release string) (string, []byte, error) {
 	compressed, err := fs.ReadFile(root, strings.TrimPrefix(procConfig, "/"))
 
 	switch {
@@ -160,7 +161,7 @@ func (s backupStep) runningConfig(root fs.FS) (string, []byte, error) {
 		return "", nil, fmt.Errorf("could not read %s: %w", procConfig, err)
 	}
 
-	boot := bootConfigPrefix + s.upgrade.running.release
+	boot := bootConfigPrefix + release
 
 	content, err := fs.ReadFile(root, strings.TrimPrefix(boot, "/"))
 
@@ -246,11 +247,18 @@ func slotsOf(ctx context.Context, env pipeline.Env, packages ...string) (map[str
 	return slots, nil
 }
 
-// saveAsRoot writes data into the file target as root, readable by root
-// only, making its directory if needed.
-func saveAsRoot(ctx context.Context, env pipeline.Env, data []byte, target string) pipeline.Outcome {
+// The modes of the files a step writes: for root alone, or for everyone to
+// read.
+const (
+	rootOnly = "0600"
+	readable = "0644"
+)
+
+// saveAsRoot writes data into the file target as root, with mode, making
+// its directory if needed.
+func saveAsRoot(ctx context.Context, env pipeline.Env, data []byte, target, mode string) pipeline.Outcome {
 	return runCommand(ctx, env, runner.Command{
-		Args: []string{"install", "-D", "--mode=0600", "/dev/stdin", target},
+		Args: []string{"install", "-D", "--mode=" + mode, "/dev/stdin", target},
 		Mode: runner.Stream, Root: true, Env: nil, Watch: nil, Into: nil, Stdin: bytes.NewReader(data), Dir: "",
 	}, "install")
 }

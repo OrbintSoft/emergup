@@ -124,16 +124,20 @@ func TestKernelPretendShowsItsHooksAndRunsNothing(t *testing.T) {
 			assert.Equal(t, 0, code, "a pretend takes no lock")
 			assert.Empty(t, stderr)
 			assert.Equal(t, "    hook backup (before the run): /usr/local/bin/backup\n"+
-				"==> [1/3] sources: update the kernel sources\n"+
+				"==> [1/4] sources: update the kernel sources\n"+
 				"    emerge --verbose --update --oneshot --pretend --color=n "+
 				"sys-kernel/gentoo-sources sys-kernel/linux-headers\n"+
 				"    then, once confirmed: emerge --verbose --update --oneshot --color=n "+
 				"sys-kernel/gentoo-sources sys-kernel/linux-headers\n"+
-				"==> [2/3] select: choose the tree to build\n"+
+				"==> [2/4] select: choose the tree to build\n"+
 				"    no installed tree is newer than the running kernel, 6.12.5-gentoo: the run would end here\n"+
-				"==> [3/3] backup: save what the revert needs\n"+
+				"==> [3/4] backup: save what the revert needs\n"+
 				"    would save, as root, in /var/lib/emergup/kernel-backups/2026-11-24T10-00-00: "+
 				"the running kernel's configuration, from /boot/config-6.12.5-gentoo, and the record of the upgrade\n"+
+				"==> [4/4] configure: configure the new kernel\n"+
+				"    would copy the running kernel's configuration, from /boot/config-6.12.5-gentoo, into the chosen "+
+				"tree, unless the tree has one, then run in the tree, as root: make olddefconfig\n"+
+				"    then would ask whether to build with it\n"+
 				"    hook notify (after the run): /usr/local/bin/notify kernel\n", stdout)
 			assert.Len(t, sess.runner.Commands(), 3, "the queries that find the running kernel")
 			assert.Empty(t, asRoot(sess.runner.Commands()), "nothing as root")
@@ -205,12 +209,16 @@ func TestKernelEndsWhenItCannotFindTheRunningKernel(t *testing.T) {
 	assert.Empty(t, hookCommands(sess.runner.Commands()), "no hook runs")
 }
 
-func TestKernelSelectsTheNewestTreeAndBacksUpTheRunningKernel(t *testing.T) {
+// TestKernelUpgradesUnderYes checks that --yes selects the newest tree,
+// backs the running kernel up and configures the new one, a configuration
+// of an earlier attempt kept, listing the new options at the end.
+func TestKernelUpgradesUnderYes(t *testing.T) {
 	t.Parallel()
 
 	root := kernelRoot(kernelHooksConfig, "kernel-2\n")
 	root["usr/src/linux-6.12.5-gentoo/Makefile"] = &fstest.MapFile{Data: []byte("all:\n")}
 	root["usr/src/linux-6.12.8-gentoo/Makefile"] = &fstest.MapFile{Data: []byte("all:\n")}
+	root["usr/src/linux-6.12.8-gentoo/.config"] = &fstest.MapFile{Data: []byte("CONFIG_64BIT=y\nCONFIG_NEW=m\n")}
 	root["var/db/pkg/sys-kernel/gentoo-sources-6.12.8/SLOT"] = &fstest.MapFile{Data: []byte("6.12.8\n")}
 
 	sess := newKernelSession(t)
@@ -222,14 +230,20 @@ func TestKernelSelectsTheNewestTreeAndBacksUpTheRunningKernel(t *testing.T) {
 	code, stdout, stderr := sess.run(t, commandKernel, optionYes)
 	assert.Equal(t, 0, code)
 	assert.Empty(t, stderr)
-	assert.Contains(t, stdout, "==> [2/3] select: choose the tree to build\n"+
+	assert.Contains(t, stdout, "==> [2/4] select: choose the tree to build\n"+
 		"==> 1 installed tree is newer than the running kernel, 6.12.5-gentoo\n"+
 		"==> Select the newest, linux-6.12.8-gentoo? [Y/l/a/?] select it (--yes)\n")
 
 	backup := "/var/lib/emergup/kernel-backups/2026-11-24T10-00-00"
-	assert.Contains(t, stdout, "==> [3/3] backup: save what the revert needs\n"+
+	assert.Contains(t, stdout, "==> [3/4] backup: save what the revert needs\n"+
 		"==> Run this step? [Y/s/a/?] run the step (--yes)\n"+
 		"==> the running kernel's configuration and the record of the upgrade are in "+backup+"\n")
+	assert.Contains(t, stdout, "==> [4/4] configure: configure the new kernel\n"+
+		"==> linux-6.12.8-gentoo already has a configuration, from an earlier attempt: keep it? [Y/r/a/?] "+
+		"keep it (--yes)\n")
+	assert.Contains(t, stdout, "    configure  succeeded")
+	assert.Contains(t, stdout, "==> 1 new option of linux-6.12.8-gentoo took the kernel's default:\n"+
+		"    CONFIG_NEW=m\n", "the new options listed at the end")
 
 	var elevated [][]string
 
@@ -244,5 +258,6 @@ func TestKernelSelectsTheNewestTreeAndBacksUpTheRunningKernel(t *testing.T) {
 		{sudo, "mkdir", "--parents", "--mode=0700", backup},
 		{sudo, installProgram, "-D", "--mode=0600", "/dev/stdin", backup + "/config"},
 		{sudo, installProgram, "-D", "--mode=0600", "/dev/stdin", backup + "/upgrade.toml"},
-	}, elevated, "the backup after the tree is selected")
+		{sudo, "make", "olddefconfig"},
+	}, elevated, "the backup after the tree is selected, then the configuration")
 }

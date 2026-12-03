@@ -4,7 +4,9 @@ package steps_test
 
 import (
 	"bytes"
+	"context"
 	"io/fs"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -56,14 +58,41 @@ func exited(code int) runnertest.Answer {
 	return runnertest.Answer{Result: runner.Result{ExitCode: code}}
 }
 
-// kernelRun is a run of `emergup kernel`.
+// kernelRun is a run of `emergup kernel`, in the run directory
+// kernelRunDir, whose user's environment is environ.
 type kernelRun struct {
-	cfg    config.Config
+	cfg     config.Config
+	root    fstest.MapFS
+	yes     bool
+	keys    keys
+	runner  runnertest.Fake
+	out     bytes.Buffer
+	environ map[string]string
+	// writes is what a command, by its command line, writes into a file
+	// of root once it has run: the file, and what it writes.
+	writes map[string][2]string
+}
+
+// kernelRunDir is the run directory of a kernelRun.
+const kernelRunDir = "/home/tester/.local/state/emergup/runs/2026-11-24T10-12-00"
+
+// writingRunner runs commands with a fake runner, and then writes into
+// root what writes says each one writes, as the command would.
+type writingRunner struct {
+	fake   *runnertest.Fake
 	root   fstest.MapFS
-	yes    bool
-	keys   keys
-	runner runnertest.Fake
-	out    bytes.Buffer
+	writes map[string][2]string
+}
+
+// Run implements runner.Runner.
+func (w writingRunner) Run(ctx context.Context, cmd runner.Command) (runner.Result, error) {
+	result, err := w.fake.Run(ctx, cmd)
+
+	if written, isWriting := w.writes[strings.Join(cmd.Args, " ")]; isWriting && err == nil && result.ExitCode == 0 {
+		w.root[written[0]] = &fstest.MapFile{Data: []byte(written[1])}
+	}
+
+	return result, err //nolint:wrapcheck // the fake's own error
 }
 
 // newKernelRun returns a run on a system whose running kernel was built
@@ -95,11 +124,16 @@ func (r *kernelRun) env() pipeline.Env {
 	printer := ui.Printer{Out: &r.out, Colors: config.Default().Colors, Color: false, Log: nil}
 
 	return pipeline.Env{
-		Runner:  &r.runner,
+		Runner:  writingRunner{fake: &r.runner, root: r.root, writes: r.writes},
 		Printer: printer,
 		Menu:    ui.Menu{Printer: printer, Keyboard: &r.keys, Yes: r.yes},
 		Now:     func() time.Time { return now },
 		Root:    r.root,
+		LookupEnv: func(name string) (string, bool) {
+			value, isSet := r.environ[name]
+
+			return value, isSet
+		},
 	}
 }
 
@@ -108,7 +142,7 @@ func (r *kernelRun) env() pipeline.Env {
 func (r *kernelRun) steps(t *testing.T) []pipeline.Step {
 	t.Helper()
 
-	all, err := steps.Kernel(t.Context(), r.env(), r.cfg, steps.Options{})
+	all, err := steps.Kernel(t.Context(), r.env(), r.cfg, steps.Options{RunDir: kernelRunDir})
 	require.NoError(t, err)
 
 	return all

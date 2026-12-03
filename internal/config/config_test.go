@@ -38,7 +38,7 @@ func TestDefault(t *testing.T) {
 			ConfigFiles: FileUpdates{
 				Step:        Step{Enabled: true, Command: []string{"dispatch-conf"}},
 				Mode:        FileUpdatesTool,
-				DiffCommand: []string{"diff", "--unified", "--color=auto"},
+				DiffCommand: defaultDiff(),
 				BackupDir:   "/var/lib/emergup/config-backups",
 				ArchiveDir:  "/var/lib/emergup/config-archive",
 				MergeCommand: []string{
@@ -83,6 +83,12 @@ func wantKernel() Kernel {
 			},
 			Select: KernelSelect{Tree: SelectAsk, Command: []string{eselectProgram, "kernel", "set"}},
 			Backup: KernelBackup{Enabled: true, BackupDir: "/var/lib/emergup/kernel-backups"},
+			Configure: KernelConfigure{
+				Step:              Step{Enabled: true, Command: []string{makeProgram, "olddefconfig"}},
+				Tool:              []string{makeProgram, "menuconfig"},
+				DiffCommand:       defaultDiff(),
+				VisualDiffCommand: []string{},
+			},
 		},
 		Hooks: Hooks{},
 	}

@@ -48,7 +48,7 @@ func merge3(base string) runner.Command {
 // write writes what it reads to file, as root or as the invoking user.
 func write(root bool, file string) runner.Command {
 	return runner.Command{
-		Args: []string{"install", "-D", "--mode=0600", "/dev/stdin", file}, Mode: runner.Stream, Root: root,
+		Args: []string{installProgram, "-D", rootOnlyMode, "/dev/stdin", file}, Mode: runner.Stream, Root: root,
 	}
 }
 
@@ -199,15 +199,15 @@ func TestFileUpdatesMergesWithoutABase(t *testing.T) {
 	t.Parallel()
 
 	run := newFileUpdatesRun(t, "", "f /etc/foo.conf\n", 'm', 'y')
-	run.cfg.MergeCommand = []string{"meld", "--output=" + outputHolder, currentHolder, baseHolder, newHolder}
+	run.cfg.MergeCommand = []string{meldProgram, "--output=" + outputHolder, currentHolder, baseHolder, newHolder}
 
 	run.step(t).Run(t.Context(), run.env())
 	assert.Equal(t, append(searches(fooConf),
 		runner.Command{
-			Args: []string{"install", "-D", "--mode=0600", "--", fooConf, userMerge}, Mode: runner.Stream, Root: false,
+			Args: []string{installProgram, "-D", rootOnlyMode, "--", fooConf, userMerge}, Mode: runner.Stream, Root: false,
 		},
 		runner.Command{
-			Args: []string{"meld", "--output=" + userMerge, fooConf, "/dev/null", fooNewest},
+			Args: []string{meldProgram, "--output=" + userMerge, fooConf, "/dev/null", fooNewest},
 			Mode: runner.Terminal, Root: false,
 		},
 	), plain(run.runner.Commands())[:6], "the current file to start from, and an empty base")
