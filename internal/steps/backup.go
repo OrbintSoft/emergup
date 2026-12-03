@@ -121,16 +121,16 @@ func (s backupStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome 
 		return made
 	}
 
-	saved := []struct {
-		name string
-		data []byte
-	}{{savedConfig, content}, {upgradeRecord, record}}
+	saved := saveAsRoot(ctx, env, content, path.Join(dir, savedConfig), ownerOnly)
+	if saved.Status != pipeline.Succeeded {
+		return saved
+	}
 
-	for _, file := range saved {
-		saved := saveAsRoot(ctx, env, file.data, path.Join(dir, file.name), ownerOnly)
-		if saved.Status != pipeline.Succeeded {
-			return saved
-		}
+	s.upgrade.backup, s.upgrade.record = dir, record
+
+	saved = s.upgrade.saveRecord(ctx, env)
+	if saved.Status != pipeline.Succeeded {
+		return saved
 	}
 
 	env.Printer.Info("the running kernel's configuration and the record of the upgrade are in " + dir)
@@ -192,25 +192,32 @@ func gunzip(data []byte) ([]byte, error) {
 
 // record returns the record of the upgrade, started at started from the
 // configuration in source, as its backup keeps it.
-func (s backupStep) record(ctx context.Context, env pipeline.Env, started time.Time, source string) ([]byte, error) {
+func (s backupStep) record(ctx context.Context, env pipeline.Env, started time.Time, source string) (
+	upgradeRecordFile, error,
+) {
 	running, tree := s.upgrade.running, s.upgrade.tree
 
 	slots, err := slotsOf(ctx, env, running.pkg, tree.pkg)
 	if err != nil {
-		return nil, err
+		return upgradeRecordFile{}, err
 	}
 
-	data, err := toml.Marshal(upgradeRecordFile{
+	return upgradeRecordFile{
 		Started: started,
 		Config:  source,
 		Running: recordedKernel{Release: running.release, Tree: running.tree, Package: running.pkg, Slot: slots[running.pkg]},
 		New:     recordedKernel{Release: "", Tree: tree.path(), Package: tree.pkg, Slot: slots[tree.pkg]},
-	})
+	}, nil
+}
+
+// saveRecord writes the record of the upgrade into its backup, as root.
+func (u *kernelUpgrade) saveRecord(ctx context.Context, env pipeline.Env) pipeline.Outcome {
+	data, err := toml.Marshal(u.record)
 	if err != nil {
-		return nil, fmt.Errorf("could not write the record of the upgrade: %w", err)
+		return pipeline.Fail(fmt.Sprintf("could not write the record of the upgrade: %v", err))
 	}
 
-	return data, nil
+	return saveAsRoot(ctx, env, data, path.Join(u.backup, upgradeRecord), ownerOnly)
 }
 
 // slotsOf returns the slot of each of the installed packages, as Portage

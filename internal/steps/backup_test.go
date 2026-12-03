@@ -118,6 +118,26 @@ func record(t *testing.T, text string) map[string]any {
 	return decoded
 }
 
+// recordOf returns the record of the upgrade of kernelBackupRun, decoded,
+// with the release of the new kernel, unless it is "".
+func recordOf(release string) map[string]any {
+	newKernel := map[string]any{
+		treeKey: "/usr/src/" + newestTree, "package": "sys-kernel/gentoo-sources-6.12.8", "slot": newSlot,
+	}
+	if release != "" {
+		newKernel["release"] = release
+	}
+
+	return map[string]any{
+		"started": now,
+		"config":  procConfig,
+		"running": map[string]any{
+			"release": runningRelease, treeKey: runningTree, "package": runningPackage, "slot": "6.12.5",
+		},
+		"new": newKernel,
+	}
+}
+
 func TestBackupTakesItsConfiguration(t *testing.T) {
 	t.Parallel()
 
@@ -144,16 +164,7 @@ func TestBackupSavesTheRunningConfigurationAndTheRecordOfTheUpgrade(t *testing.T
 	assert.Equal(t, pipeline.Success(), outcome)
 	assert.Equal(t, []runner.Command{databaseQuery, makeBackupDir, saveConfig, saveRecord}, commands)
 	assert.Equal(t, runningConfig, inputs[2], "the configuration uncompressed")
-	assert.Equal(t, map[string]any{
-		"started": now,
-		"config":  procConfig,
-		"running": map[string]any{
-			"release": runningRelease, treeKey: runningTree, "package": runningPackage, "slot": "6.12.5",
-		},
-		"new": map[string]any{
-			treeKey: "/usr/src/" + newestTree, "package": "sys-kernel/gentoo-sources-6.12.8", "slot": newSlot,
-		},
-	}, record(t, inputs[3]))
+	assert.Equal(t, recordOf(""), record(t, inputs[3]))
 	assert.Equal(t, "==> the running kernel's configuration and the record of the upgrade are in "+
 		upgradeBackup+"\n", run.out.String())
 }

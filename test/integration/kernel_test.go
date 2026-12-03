@@ -29,7 +29,11 @@ const (
 	releaseFile   = "/etc/emergup-test-release"
 	kernelBackups = "/var/lib/emergup/kernel-backups"
 	newConfig     = "/usr/src/linux-6.12.8-emergup/.config"
+	newRelease    = "6.12.8-emergup"
 )
+
+// skipStep answers the question of a step that is not the test's: skip it.
+const skipStep = "s\n"
 
 // runKernel makes release the running kernel, built from the tree at tree:
 // uname -r says release, and the modules of release link to the tree, as
@@ -113,11 +117,11 @@ func TestKRN1_TheKernelRunsItsOwnHooks(t *testing.T) {
 	pretend := ctr.emergup(commandKernel, "--pretend")
 	assert.Equal(t, 0, pretend.code, "the exit status, with the output:\n%s%s", pretend.stdout, pretend.stderr)
 	assertInOrder(t, pretend.stdout,
-		"    "+hookLine("backup", "before the run"), "==> [1/4] sources: update the kernel sources\n",
+		"    "+hookLine("backup", "before the run"), "==> [1/5] sources: update the kernel sources\n",
 		"    emerge --verbose --update --oneshot --pretend --color=n emergup-test/kernel-sources\n",
-		"==> [2/4] select: choose the tree to build\n",
+		"==> [2/5] select: choose the tree to build\n",
 		"    no installed tree is newer than the running kernel, 6.12.5-emergup: the run would end here\n",
-		"    "+hookLine("chosen", "after select"), "==> [3/4] backup: save what the revert needs\n",
+		"    "+hookLine("chosen", "after select"), "==> [3/5] backup: save what the revert needs\n",
 		"    "+hookLine("notify", "after the run"))
 	assert.NotContains(t, pretend.stdout, "hook check", "the hooks of a run are not the kernel's")
 	assert.Empty(t, ctr.hooksRan(), "a pretend runs no hook")
@@ -173,9 +177,9 @@ func TestKRN2_SourcesUpdatesTheRunningKernelsPackage(t *testing.T) {
 	got := ctr.emergupInput("\na\n", commandKernel)
 	assert.Equal(t, 130, got.code, "aborted at select, with the output:\n%s%s", got.stdout, got.stderr)
 	assertInOrder(t, got.stdout,
-		"==> [1/4] sources: update the kernel sources\n",
+		"==> [1/5] sources: update the kernel sources\n",
 		"emergup-test/kernel-sources-6.12.8", "==> Update these packages? [Y/s/a/?] update them\n",
-		"==> [2/4] select: choose the tree to build\n",
+		"==> [2/5] select: choose the tree to build\n",
 		"==> 1 installed tree is newer than the running kernel, 6.12.5-emergup\n")
 	assert.Contains(t, ctr.runLog(tester, got.stdout), " emerge --verbose --update --oneshot --pretend --color=n "+
 		"emergup-test/kernel-sources emergup-test/upgrade\n", "the package of the running kernel, then the others")
@@ -201,7 +205,7 @@ func TestKRN3_SelectMakesTheChosenTreeTheKernels(t *testing.T) {
 		"=emergup-test/kernel-sources-6.12.7", "=emergup-test/kernel-sources-6.12.8")
 	ctr.withRunningConfig()
 
-	got := ctr.emergupInput("l\no\n2\ns\n\n", commandKernel)
+	got := ctr.emergupInput("l\no\n2\n"+skipStep+"\n"+skipStep, commandKernel)
 	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
 	assertInOrder(t, got.stdout,
 		"==> 2 installed trees are newer than the running kernel, 6.12.5-emergup\n",
@@ -212,7 +216,7 @@ func TestKRN3_SelectMakesTheChosenTreeTheKernels(t *testing.T) {
 		"==> Select the newest, linux-6.12.8-emergup? [Y/o/l/a/?] choose another newer tree\n",
 		"    2  linux-6.12.7-emergup  6.12.7  emergup-test/kernel-sources-6.12.7\n",
 		"==> Which newer tree to select? [1/2/b/?] linux-6.12.7-emergup\n",
-		"==> [3/4] backup: save what the revert needs\n", "==> Run this step? [Y/s/a/?] skip the step\n")
+		"==> [3/5] backup: save what the revert needs\n", "==> Run this step? [Y/s/a/?] skip the step\n")
 
 	link := ctr.exec(root, "", "readlink", "/usr/src/linux")
 	assert.Equal(t, "linux-6.12.7-emergup\n", link.stdout, "the tree of eselect kernel")
@@ -235,12 +239,12 @@ func TestKRN3_WithTreeEselectTheTreeOfTheLinkIsBuilt(t *testing.T) {
 	ctr.root("eselect", "kernel", "set", "linux-6.12.7-emergup")
 	ctr.withRunningConfig()
 
-	got := ctr.emergupInput("s\n\n", commandKernel)
+	got := ctr.emergupInput(skipStep+"\n"+skipStep, commandKernel)
 	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
 	assertInOrder(t, got.stdout,
-		"==> [2/4] select: choose the tree to build\n",
+		"==> [2/5] select: choose the tree to build\n",
 		"==> the tree of eselect kernel, linux-6.12.7-emergup, is newer than the running kernel, 6.12.5-emergup\n",
-		"==> select succeeded", "==> [3/4] backup: save what the revert needs\n")
+		"==> select succeeded", "==> [3/5] backup: save what the revert needs\n")
 	assert.NotContains(t, got.stdout, "Select the newest", "no question")
 	assert.NotContains(t, ctr.runLog(tester, got.stdout), "eselect kernel set", "eselect kernel left as it is")
 
@@ -268,7 +272,7 @@ func TestKRN4_BackupSavesTheRunningConfigurationAndTheRecordOfTheUpgrade(t *test
 
 	got := ctr.emergup(commandKernel, "--yes")
 	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
-	assertInOrder(t, got.stdout, "==> [3/4] backup: save what the revert needs\n",
+	assertInOrder(t, got.stdout, "==> [3/5] backup: save what the revert needs\n",
 		"==> the running kernel's configuration and the record of the upgrade are in "+kernelBackups+"/")
 
 	listed := ctr.exec(root, "", "ls", kernelBackups)
@@ -292,8 +296,9 @@ func TestKRN4_BackupSavesTheRunningConfigurationAndTheRecordOfTheUpgrade(t *test
 		"release": kernelRelease, "tree": kernelTree, "package": "emergup-test/kernel-sources-6.12.5", "slot": "6.12.5",
 	}, record.Running)
 	assert.Equal(t, map[string]string{
-		"tree": "/usr/src/linux-6.12.8-emergup", "package": "emergup-test/kernel-sources-6.12.8", "slot": "6.12.8",
-	}, record.New)
+		"release": newRelease, "tree": "/usr/src/linux-6.12.8-emergup", "package": "emergup-test/kernel-sources-6.12.8",
+		"slot": "6.12.8",
+	}, record.New, "the release added by the build, after the backup")
 
 	want, source := ctr.theRunningConfig()
 	assert.Equal(t, source, record.Config, "the kernel's own configuration first")
@@ -331,7 +336,7 @@ func TestKRN5_ConfigureMakesTheConfigurationFromTheRunningKernels(t *testing.T) 
 
 	got := ctr.emergup(commandKernel, "--yes")
 	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
-	assertInOrder(t, got.stdout, "==> [4/4] configure: configure the new kernel\n",
+	assertInOrder(t, got.stdout, "==> [4/5] configure: configure the new kernel\n",
 		"==> 1 new option, 0 removed and 0 changed, against the running kernel's configuration\n",
 		"==> Build with this configuration? [B/o/v/t/l/a/?] build with it (--yes)\n",
 		"==> 1 new option of linux-6.12.8-emergup took the kernel's default:\n    CONFIG_EMERGUP_NEW=y\n")
@@ -359,7 +364,7 @@ func TestKRN5_ConfigureAsksWhatToDoWithTheConfiguration(t *testing.T) {
 
 	ctr.installText("CONFIG_EMERGUP_KEPT=y\n", newConfig)
 
-	got := ctr.emergupInput("\ns\n\nv\nt\nl\n\n", commandKernel)
+	got := ctr.emergupInput("\ns\n\nv\nt\nl\n\ns\n", commandKernel)
 	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
 	assertInOrder(t, got.stdout,
 		"==> linux-6.12.8-emergup already has a configuration, from an earlier attempt: keep it? [Y/r/a/?] keep it\n",
@@ -369,7 +374,7 @@ func TestKRN5_ConfigureAsksWhatToDoWithTheConfiguration(t *testing.T) {
 	assert.Equal(t, "CONFIG_EMERGUP_KEPT=y\nCONFIG_EMERGUP_NEW=y\nCONFIG_EMERGUP_TOOL=y\n",
 		ctr.exec(root, "", "cat", newConfig).stdout, "the configuration kept, then the tool's option")
 
-	again := ctr.emergupInput("\ns\nr\n\n", commandKernel)
+	again := ctr.emergupInput("\ns\nr\n\ns\n", commandKernel)
 	require.Equal(t, 0, again.code, "the exit status, with the output:\n%s%s", again.stdout, again.stderr)
 	assertInOrder(t, again.stdout, "start again from the running kernel's\n",
 		"==> 1 new option, 0 removed and 0 changed, against the running kernel's configuration\n")
@@ -399,7 +404,7 @@ func TestKRN5_ConfigureShowsTheOptionsWithTheirHelp(t *testing.T) {
 	ctr.installText(running, kernelTree+"/.config")
 	ctr.installText(kept, newConfig)
 
-	got := ctr.emergupInput("\ns\n\no\n\n", commandKernel)
+	got := ctr.emergupInput("\ns\n\no\n\ns\n", commandKernel)
 	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
 
 	removedName, _, _ := strings.Cut(removed, "=")
@@ -442,4 +447,30 @@ func withoutFirstOption(t *testing.T, config string) (string, string) {
 func standInHelp(name string) string {
 	return "    The help of " + name + ".\n\n    Symbol: " + strings.TrimPrefix(name, "CONFIG_") + " [=n]\n" +
 		"    Type  : bool\n"
+}
+
+// KRN-6: build runs make in the new tree, as root, with Portage's MAKEOPTS,
+// and says the release it built, which the tree's build wrote.
+func TestKRN6_BuildBuildsTheKernelInTheTreeWithPortagesMakeopts(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("kernel-alone")
+	ctr.withNewerSources()
+	ctr.withRunningConfig()
+
+	const makeConf = "/etc/portage/make.conf"
+
+	ctr.installText(ctr.exec(root, "", "cat", makeConf).stdout+"MAKEOPTS=\"-j2 -l2\"\n", makeConf)
+
+	got := ctr.emergup(commandKernel, "--yes")
+	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assertInOrder(t, got.stdout, "==> [5/5] build: build the new kernel\n",
+		"==> the release built is "+newRelease+"\n", "==> build succeeded")
+	assert.Contains(t, ctr.runLog(tester, got.stdout), "sudo make -j2 -l2\n")
+
+	release := "/usr/src/linux-6.12.8-emergup/include/config/kernel.release"
+	assert.Equal(t, "root\n", ctr.exec(root, "", "stat", "--format=%U", release).stdout, "built as root")
+	assert.Equal(t, newRelease+"\n", ctr.exec(root, "", "cat", release).stdout)
 }

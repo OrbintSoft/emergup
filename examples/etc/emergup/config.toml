@@ -402,6 +402,16 @@
 #diff-command = ["diff", "--unified", "--color=auto"]
 #visual-diff-command = []
 
+[kernel.steps.build]
+# Builds the kernel in the chosen tree, as root, where another attempt goes
+# on from what an earlier one built. With portage-makeopts, emergup adds
+# Portage's MAKEOPTS after the command, such as -j8; set it to false to
+# choose the jobs in the command instead, such as ["make", "-j4"]. LLVM=1
+# goes in the command, as in the commands of configure.
+#enabled = true
+#command = ["make"]
+#portage-makeopts = true
+
 # The hooks of `emergup kernel` are tables of their own,
 # [kernel.hooks.<name>], with the keys of the hooks of a run; they run
 # before or after it ("before-run", "after-run") or one of its steps
