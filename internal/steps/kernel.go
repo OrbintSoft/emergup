@@ -47,13 +47,10 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 		return nil, err
 	}
 
-	var (
-		chosen kernelTree
-		record upgradeRecordFile
-	)
+	var chosen kernelTree
 
 	upgrade := &kernelUpgrade{
-		running: running, tree: chosen, backup: "", record: record, modules: nil, modulesFound: false,
+		running: running, tree: chosen, backup: "", record: nil, modules: nil, modulesFound: false, listed: false,
 	}
 
 	return []pipeline.Step{
@@ -63,25 +60,31 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 		configureStep{config: cfg.Kernel.Steps.Configure, upgrade: upgrade, runDir: options.RunDir},
 		buildStep{config: cfg.Kernel.Steps.Build, upgrade: upgrade},
 		modulesStep{config: cfg.Kernel.Steps.Modules, upgrade: upgrade},
+		installStep{config: cfg.Kernel.Steps.Install, backup: cfg.Kernel.Steps.Backup, upgrade: upgrade},
 	}, nil
 }
 
 // kernelUpgrade is the upgrade that the steps of `emergup kernel` share:
 // the running kernel, the tree to build, once select has chosen it, the
-// upgrade's backup, once backup has made it, and the packages with
-// external modules, once modules has found them.
+// upgrade's backup, once backup or install has made it, the packages with
+// external modules, once modules has found them, and whether install has
+// listed the files where the kernel goes.
 type kernelUpgrade struct {
 	running runningKernel
 	// tree is the tree to build; its name is "" until it is chosen.
 	tree kernelTree
 	// backup is the directory of the upgrade's backup, "" until there is
-	// one, and record the record of the upgrade that it keeps.
+	// one, and record the record of the upgrade that it keeps, nil unless
+	// backup made it.
 	backup string
-	record upgradeRecordFile
+	record *upgradeRecordFile
 	// modules are the packages with modules for the running kernel, by
 	// category and name, once modulesFound.
 	modules      []string
 	modulesFound bool
+	// listed says that the files under the directories where the kernel
+	// is installed were listed into the backup, before the install.
+	listed bool
 }
 
 // runningKernel is the kernel emergup runs on.

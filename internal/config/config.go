@@ -35,6 +35,7 @@ type KernelSteps struct {
 	Configure KernelConfigure `toml:"configure"`
 	Build     KernelBuild     `toml:"build"`
 	Modules   KernelModules   `toml:"modules"`
+	Install   KernelInstall   `toml:"install"`
 }
 
 // KernelSources updates the package of the running kernel's sources and
@@ -99,6 +100,16 @@ type KernelModules struct {
 	Step
 
 	RebuildCommand []string `toml:"rebuild-command"`
+}
+
+// KernelInstall installs the kernel built: Command, such as make install,
+// runs in its tree, as root. Before it, the files under ListedDirs, where
+// the kernel is installed, are listed into the upgrade's backup, so that
+// the revert finds the files the install added.
+type KernelInstall struct {
+	Step
+
+	ListedDirs Entries `toml:"listed-dirs"`
 }
 
 // SelectTree chooses how the select step of `emergup kernel` chooses the
@@ -531,6 +542,10 @@ func defaultKernel() Kernel {
 			Modules: KernelModules{
 				Step:           Step{Enabled: true, Command: []string{makeTool, "modules_install"}},
 				RebuildCommand: []string{emerge, oneshot, "--usepkg=n", "@module-rebuild"},
+			},
+			Install: KernelInstall{
+				Step:       Step{Enabled: true, Command: []string{makeTool, "install"}},
+				ListedDirs: Entries{"/boot"},
 			},
 		},
 		Hooks: Hooks{},

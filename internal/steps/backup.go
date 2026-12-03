@@ -116,7 +116,7 @@ func (s backupStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome 
 
 	dir := s.dir(started)
 
-	made := runElevated(ctx, env, []string{"mkdir", "--parents", "--mode=0700", dir}, "mkdir")
+	made := makeBackupDir(ctx, env, dir)
 	if made.Status != pipeline.Succeeded {
 		return made
 	}
@@ -126,7 +126,7 @@ func (s backupStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome 
 		return saved
 	}
 
-	s.upgrade.backup, s.upgrade.record = dir, record
+	s.upgrade.backup, s.upgrade.record = dir, &record
 
 	saved = s.upgrade.saveRecord(ctx, env)
 	if saved.Status != pipeline.Succeeded {
@@ -139,9 +139,21 @@ func (s backupStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome 
 }
 
 // dir returns the directory of the backup of an upgrade started at
-// started, named after the time on its clock.
+// started.
 func (s backupStep) dir(started time.Time) string {
-	return path.Join(s.config.BackupDir, started.Format(backupLayout))
+	return upgradeBackupDir(s.config.BackupDir, started)
+}
+
+// upgradeBackupDir returns the directory, in backupDir, of the backup of
+// an upgrade started at started, named after the time on its clock.
+func upgradeBackupDir(backupDir string, started time.Time) string {
+	return path.Join(backupDir, started.Format(backupLayout))
+}
+
+// makeBackupDir makes dir, the directory of an upgrade's backup, which
+// only root can read, as root.
+func makeBackupDir(ctx context.Context, env pipeline.Env, dir string) pipeline.Outcome {
+	return runElevated(ctx, env, []string{"mkdir", "--parents", "--mode=0700", dir}, "mkdir")
 }
 
 // runningConfig returns where the configuration of the running kernel,

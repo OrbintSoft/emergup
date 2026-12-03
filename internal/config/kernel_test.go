@@ -49,12 +49,17 @@ const (
 	// set of the packages that have modules.
 	modulesInstall = "modules_install"
 	moduleRebuild  = "@module-rebuild"
+	// keyListedDirs are the directories listed before a kernel is
+	// installed, by default bootDir.
+	keyListedDirs = "kernel.steps.install.listed-dirs"
+	bootDir       = "/boot"
 )
 
 func TestKernelStepNamesAreItsStepsInOrder(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"sources", "select", backupName, "configure", "build", "modules"}, KernelStepNames())
+	assert.Equal(t, []string{"sources", "select", backupName, "configure", "build", "modules", "install"},
+		KernelStepNames())
 }
 
 func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
@@ -66,9 +71,12 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 			"\n[kernel.steps.backup]\nenabled = false\nbackup-dir = \"/srv/kernels\"\n" +
 			"\n[kernel.steps.configure]\ntool = [\"make\", \"nconfig\"]\nvisual-diff-command = [\"meld\"]\n" +
 			"\n[kernel.steps.build]\nportage-makeopts = false\n" +
-			"\n[kernel.steps.modules]\nrebuild-command = [\"emerge\", \"--oneshot\", \"@module-rebuild\"]\n"),
+			"\n[kernel.steps.modules]\nrebuild-command = [\"emerge\", \"--oneshot\", \"@module-rebuild\"]\n" +
+			"\n[kernel.steps.install]\nlisted-dirs = [\"/efi\"]\n"),
 		dropIn("20-build.toml"): file("[kernel.steps.build]\ncommand = [\"make\", \"-j4\"]\n"),
-		dropIn("10-llvm.toml"):  file("[kernel.steps.configure]\nhelp-command = [\"make\", \"LLVM=1\", \"helpnewconfig\"]\n"),
+		dropIn("10-llvm.toml"): file(
+			"[kernel.steps.configure]\nhelp-command = [\"make\", \"LLVM=1\", \"helpnewconfig\"]\n"),
+		dropIn("30-install.toml"): file("[kernel.steps.install]\ncommand = [\"make\", \"zinstall\"]\n"),
 	})
 	require.NoError(t, err)
 
@@ -91,6 +99,10 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 		Modules: KernelModules{
 			Step:           Step{Enabled: true, Command: []string{makeProgram, modulesInstall}},
 			RebuildCommand: []string{emerge, optionOneshot, moduleRebuild},
+		},
+		Install: KernelInstall{
+			Step:       Step{Enabled: true, Command: []string{makeProgram, "zinstall"}},
+			ListedDirs: Entries{bootDir, "/efi"},
 		},
 	}, cfg.Kernel.Steps)
 }
@@ -148,7 +160,7 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 	t.Parallel()
 
 	const kernelSteps = `expected "before-" or "after-" followed by run or a step of emergup kernel ` +
-		"(sources, select, backup, configure, build, modules)"
+		"(sources, select, backup, configure, build, modules, install)"
 
 	tests := []struct {
 		name    string
@@ -223,6 +235,26 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 		{
 			"empty rebuild command", "[kernel.steps.modules]\nrebuild-command = [\"\"]\n",
 			2, 1, "kernel.steps.modules.rebuild-command", emptyProgram,
+		},
+		{
+			"empty install command", "[kernel.steps.install]\ncommand = []\n",
+			2, 1, "kernel.steps.install.command", emptyCommand,
+		},
+		{
+			"relative listed directory", "[kernel.steps.install]\nlisted-dirs = [\"/efi\", \"boot\"]\n",
+			2, 1, keyListedDirs, `directory "boot" is not an absolute path`,
+		},
+		{
+			"root directory listed", "[kernel.steps.install]\nlisted-dirs = [\"/\"]\n",
+			2, 1, keyListedDirs, "cannot be the root directory",
+		},
+		{
+			"empty listed directory", "[kernel.steps.install]\nlisted-dirs = [\"\"]\n",
+			2, 1, keyListedDirs, emptyEntry,
+		},
+		{
+			"listed directory removal of nothing", "[kernel.steps.install]\nlisted-dirs = [\"-\"]\n",
+			2, 1, keyListedDirs, `"-" removes nothing`,
 		},
 		{
 			"empty build command", "[kernel.steps.build]\ncommand = []\n",

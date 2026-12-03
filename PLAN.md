@@ -1413,9 +1413,11 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
      default (`/lib/modules/*`), but no package owns them any more: the
      end says so, and the revert rebuilds them so that Portage owns them
      again (found in 11.3, settled with the maintainer on 2026-12-03).
-  7. `install`: first, a copy of the bootloader's files (`check-files`)
-     and the listing of `/boot` go into the backup; then `make install`
-     (`installkernel`).
+  7. `install`: first, the listing of the files under `listed-dirs`
+     (by default `/boot`; an EFI system partition mounted elsewhere, such
+     as `/efi`, is added) and a copy of the bootloader's files
+     (`check-files`) go into the backup, whose directory `install` makes
+     when `backup` did not run; then `make install` (`installkernel`).
   8. `initramfs`: a configured command (none by default: `installkernel`
      may make the image), and a check that the image exists and is not
      empty.
@@ -1584,8 +1586,9 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         without it. The integration tests stand in for helpnewconfig
         with a script of the image: the options a tree knows are those of
         its own `.config`.
-- [~] **11.3** `build`, `modules` with its check, and `install`. Three
-      PRs, one for each step, decided with the maintainer on 2026-12-03:
+- [x] **11.3** `build`, `modules` with its check, and `install` (KRN-6,
+      KRN-7 done; KRN-8 partial). Three PRs, one for each step, decided
+      with the maintainer on 2026-12-03:
       - `build` (KRN-6): `command`, `make`, with Portage's `MAKEOPTS`
         after it (`portageq envvar MAKEOPTS`; status 1, not set: none)
         unless `portage-makeopts` is false, for whoever chooses the jobs
@@ -1602,13 +1605,27 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         release>`. The packages are found once in a run, for the step run
         again. The integration tests publish an external-module package
         that installs a file for the release of `/usr/src/linux`.
-      - `install` (KRN-8): the `[kernel.steps.bootloader]` table arrives
-        here with `command` and `check-files`, which `install` saves with
-        the listing of `/boot` in the upgrade's backup directory, made
-        when `backup` did not run; the bootloader step and its checks are
-        11.4's. Then `make install`, as root, in the tree.
+      - `install` (KRN-8): `command`, `make install`, as root, in the
+        tree, once `find`, as root, has listed the files under
+        `listed-dirs` into `files-before-install` in the upgrade's backup,
+        for root alone: by default `/boot`, a list that adds up across the
+        files, since an EFI system partition on `/efi` is outside it
+        (settled with the maintainer on 2026-12-03). When `backup` did not
+        run, `install` makes the directory itself and says that the
+        upgrade has no record. The listing goes through emergup, not its
+        log, and is made once in a run, so that a second attempt does not
+        count what the first one added. The steps share the record of the
+        upgrade only when `backup` made it.
+      - The `[kernel.steps.bootloader]` table moved to 11.4, with its step
+        (settled with the maintainer on 2026-12-03): before, its hook
+        places (`before-bootloader`) would have been accepted with no step
+        to run them.
 - [ ] **11.4** `initramfs` and `bootloader`, with their checks, the
-      check at the start, and a failure after `install`.
+      check at the start, and a failure after `install`. The
+      `[kernel.steps.bootloader]` table (`command`, `check-files`) comes
+      with its step, and `install` then saves the files of `check-files`
+      into the backup first, copied root to root (`cp`), never through
+      emergup or its log: `grub.cfg` can hold GRUB's password hash.
 - [ ] **11.5** `clean`.
 - [ ] **11.6** `emergup kernel revert`.
 - [ ] **11.7** The AI (`select`'s `e`; `configure`'s `e`, `d`, `i`, `c`;

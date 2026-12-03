@@ -31,6 +31,9 @@ const (
 // of name that Portage left, as CONFIG_PROTECT asks.
 const pendingPattern = "._cfg????_*"
 
+// findProgram finds files, and lists those under directories.
+const findProgram = "find"
+
 // pendingName matches the name of a pending update, and gives the name of
 // the file it would replace.
 var pendingName = regexp.MustCompile(`^\._cfg[0-9]{4}_(.+)$`)
@@ -220,7 +223,7 @@ func findPending(ctx context.Context, run runner.Runner, dirs []string, shallow 
 		return nil, nil
 	}
 
-	command := append([]string{"find"}, dirs...)
+	command := append([]string{findProgram}, dirs...)
 	if shallow {
 		command = append(command, "-maxdepth", "1")
 	}
