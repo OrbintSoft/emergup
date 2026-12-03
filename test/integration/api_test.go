@@ -32,7 +32,7 @@ func withTheAPI(ctr *container) {
 
 	ctr.dropIns("ai-api")
 
-	started := ctr.command(context.WithoutCancel(ctr.t.Context()), nil,
+	started := ctr.command(context.WithoutCancel(ctr.t.Context()),
 		"exec", "--detach", "--user", tester, ctr.id, fakeAPI)
 	require.Equal(ctr.t, 0, started.code, "the fake API does not start: %s", started.stderr)
 

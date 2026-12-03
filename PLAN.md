@@ -499,6 +499,22 @@ split into sub-steps in a gitignored `<activity>-steps.md`.
         code, `go.mod`, the Makefile or test/integration. A check that runs
         only on some pull requests cannot be required by the ruleset (it
         would wait forever on the others), so it is not.
+- [x] **5.4** A command that waits for the end of its input no longer
+      hangs the suite. Seen twice in CI (2026-12-01, 2026-12-03): a run
+      waiting at a question for the end of its input, which never came,
+      until the suite's 30-minute timeout, with no result for the other
+      tests. emergup reads it right; `docker exec --interactive` sometimes
+      does not end the standard input it passes on when the host is busy:
+      reproduced locally once in 3360 runs, 8 containers in parallel,
+      and never in as many runs without it.
+      - A command run with all its input at once no longer gets it
+        through docker: `emergup-test-input`, a script of the image, runs
+        it with the input on a pipe inside the container; with no input,
+        its standard input is `/dev/null`. The runs in the background
+        and on a terminal, whose input stays open while they go on, keep
+        docker's, under their own timeouts.
+      - Each container command gets 5 minutes; one that does not end
+        fails its test, with what it printed.
 
 From here on, every feature lands with its integration test.
 
