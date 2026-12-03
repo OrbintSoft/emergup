@@ -42,6 +42,7 @@ var (
 //nolint:gochecknoglobals // Constant actions, compared by value.
 var (
 	buildWithIt = ui.Action{Key: 'b', Name: "build with it"}
+	showOptions = ui.Action{Key: 'o', Name: "show the options with their help"}
 	viewConfig  = ui.Action{Key: 'v', Name: "view the differences"}
 	openTool    = ui.Action{Key: 't', Name: "open the configuration tool"}
 	listFiles   = ui.Action{Key: 'l', Name: "list the files of the tree"}
@@ -49,9 +50,10 @@ var (
 
 // configureStep makes the configuration of the tree to build from the
 // running kernel's, gives its new options their defaults, and asks what to
-// do with it. Its commands run in the tree, as root; the differences are
-// shown as the invoking user, from a copy of the running kernel's
-// configuration in runDir.
+// do with it. Its commands run in the tree, as root; the differences, and
+// the options with their help, are shown as the invoking user, from files
+// in runDir: a copy of the running kernel's configuration, and the listing
+// of the options.
 type configureStep struct {
 	config  config.KernelConfigure
 	upgrade *kernelUpgrade
@@ -196,7 +198,7 @@ func (c *configuring) ask(ctx context.Context) pipeline.Outcome {
 // the user builds with it or ends the run, and false after the
 // configuration tool, which changes it.
 func (c *configuring) question(ctx context.Context, changes optionChanges) (pipeline.Outcome, bool) {
-	actions := []ui.Action{buildWithIt, viewConfig}
+	actions := []ui.Action{buildWithIt, showOptions, viewConfig}
 	if graphicalSession(c.env) && len(c.step.config.VisualDiffCommand) > 0 {
 		actions = append(actions, viewInWindow)
 	}
@@ -219,14 +221,17 @@ func (c *configuring) question(ctx context.Context, changes optionChanges) (pipe
 			return c.built(changes), true
 		}
 
-		c.look(ctx, action)
+		c.look(ctx, action, changes)
 	}
 }
 
-// look shows what action asks for: the differences from the running
-// kernel's configuration, or the files of the tree.
-func (c *configuring) look(ctx context.Context, action ui.Action) {
+// look shows what action asks for: the options of changes with their
+// help, the differences from the running kernel's configuration, or the
+// files of the tree.
+func (c *configuring) look(ctx context.Context, action ui.Action, changes optionChanges) {
 	switch action {
+	case showOptions:
+		c.showOptions(ctx, changes)
 	case viewConfig:
 		c.view(ctx, c.step.config.DiffCommand)
 	case viewInWindow:
@@ -268,20 +273,8 @@ func (c *configuring) built(changes optionChanges) pipeline.Outcome {
 // terminal. A diff that fails is said, and the question comes back all the
 // same; its status 1, differences found, is no failure.
 func (c *configuring) view(ctx context.Context, command []string) {
-	if c.copied == "" {
-		copied := path.Join(c.step.runDir, "config-"+c.step.upgrade.running.release)
-
-		outcome := runCommand(ctx, c.env, runner.Command{
-			Args: []string{"install", "-D", "--mode=" + rootOnly, "/dev/stdin", copied}, Mode: runner.Stream,
-			Root: false, Env: nil, Watch: nil, Into: nil, Stdin: bytes.NewReader(c.running), Dir: "",
-		}, "install")
-		if outcome.Status != pipeline.Succeeded {
-			c.env.Printer.Notice(outcome.Reason)
-
-			return
-		}
-
-		c.copied = copied
+	if !c.copyRunning(ctx) {
+		return
 	}
 
 	args := slices.Concat(command, []string{c.copied, path.Join(c.tree.path(), dotConfig)})
@@ -296,6 +289,28 @@ func (c *configuring) view(ctx context.Context, command []string) {
 	case result.ExitCode != 0 && result.ExitCode != 1:
 		c.env.Printer.Notice(fmt.Sprintf("%s exited with status %d", path.Base(args[0]), result.ExitCode))
 	}
+}
+
+// copyRunning makes the invoking user's copy of the running kernel's
+// configuration in the run directory, unless it is made already, and
+// reports whether it is there; one that could not be made is said.
+func (c *configuring) copyRunning(ctx context.Context) bool {
+	if c.copied != "" {
+		return true
+	}
+
+	copied := path.Join(c.step.runDir, "config-"+c.step.upgrade.running.release)
+
+	outcome := saveAsUser(ctx, c.env, c.running, copied)
+	if outcome.Status != pipeline.Succeeded {
+		c.env.Printer.Notice(outcome.Reason)
+
+		return false
+	}
+
+	c.copied = copied
+
+	return true
 }
 
 // openTool runs the configuration tool in the tree, as root, attached to
@@ -388,6 +403,9 @@ func (o option) String() string {
 	return o.name + "=" + o.value
 }
 
+// optionName returns the name of the option.
+func (o option) optionName() string { return o.name }
+
 // parseConfig returns the value of each option that the kernel
 // configuration text sets or leaves unset.
 func parseConfig(text []byte) map[string]string {
@@ -408,12 +426,35 @@ func parseConfig(text []byte) map[string]string {
 }
 
 // optionChanges are the options of a new configuration against an old
-// one: those it adds, with their values, those it removes, and those whose
-// value it changes, each by name.
+// one, by name: those it adds, with their values, those it removes, with
+// the values they had, and those whose value it changes.
 type optionChanges struct {
 	added   []option
-	removed []string
-	changed []string
+	removed []option
+	changed []changedOption
+}
+
+// none reports whether no option is new, removed or changed.
+func (c optionChanges) none() bool {
+	return len(c.added) == 0 && len(c.removed) == 0 && len(c.changed) == 0
+}
+
+// changedOption is an option whose value a new configuration changes, was
+// being the old one.
+type changedOption struct {
+	option
+
+	was string
+}
+
+// String writes the option as a configuration does, and the value it had.
+func (c changedOption) String() string {
+	was := c.was
+	if was == unsetValue {
+		was = "not set"
+	}
+
+	return c.option.String() + ", was " + was
 }
 
 // compareConfigs returns the options that made adds, removes and changes
@@ -428,13 +469,13 @@ func compareConfigs(old, made map[string]string) optionChanges {
 		case !inOld:
 			changes.added = append(changes.added, option{name: name, value: made[name]})
 		case value != made[name]:
-			changes.changed = append(changes.changed, name)
+			changes.changed = append(changes.changed, changedOption{option: option{name: name, value: made[name]}, was: value})
 		}
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(old)) {
 		if _, inMade := made[name]; !inMade {
-			changes.removed = append(changes.removed, name)
+			changes.removed = append(changes.removed, option{name: name, value: old[name]})
 		}
 	}
 

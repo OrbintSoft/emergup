@@ -1,0 +1,38 @@
+The options of linux-6.12.8-gentoo against the running kernel's configuration (6.12.5-gentoo).
+
+2 new options:
+
+CONFIG_NEW_A=y
+    Say Y here to have the new A.
+    -----
+    A line of dashes is part of the help.
+    Symbol: NEW_X [=y] in the help names no option.
+
+    Symbol: NEW_A [=n]
+    Type  : bool
+    Defined at drivers/a/Kconfig:3
+      Prompt: The new A
+      Location:
+        -> Device Drivers
+          -> The new A (NEW_A [=n])
+
+CONFIG_NEW_B is not set
+    There is no help available for this option.
+    Symbol: NEW_B [=n]
+    Type  : bool
+    Defined at drivers/b/Kconfig:1
+      Prompt: The new B
+
+1 removed option:
+
+CONFIG_OLD_DRIVER=m
+    The old driver, which the new kernel no longer has.
+
+    Symbol: OLD_DRIVER [=n]
+    Type  : tristate
+    Defined at drivers/old/Kconfig:1
+      Prompt: The old driver
+
+1 changed option:
+
+CONFIG_HZ=300, was 250

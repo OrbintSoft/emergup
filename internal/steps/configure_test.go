@@ -40,10 +40,11 @@ const (
 		"# CONFIG_NEW_B is not set\n"
 	configuredTool = "CONFIG_64BIT=y\nCONFIG_EXPERT=y\nCONFIG_HZ=250\nCONFIG_OLD_DRIVER=m\nCONFIG_NEW_A=y\n"
 	counted        = "==> 2 new options, 1 removed and 1 changed, against the running kernel's configuration\n"
-	buildQuestion  = "==> Build with this configuration? [B/v/t/l/a/?] "
+	buildQuestion  = "==> Build with this configuration? [B/o/v/t/l/a/?] "
 	keepQuestion   = "==> linux-6.12.8-gentoo already has a configuration, from an earlier attempt: keep it? [Y/r/a/?] "
 	olddefconfig   = "make olddefconfig"
 	menuconfig     = "make menuconfig"
+	makeProgram    = "make"
 )
 
 // The commands of configure in configureRun.
@@ -52,13 +53,13 @@ const (
 var (
 	copyRunningConfig = elevated("install", "-D", "--mode=0644", "/dev/stdin", newConfig)
 	makeOlddefconfig  = runner.Command{
-		Args: []string{"make", "olddefconfig"}, Mode: runner.Stream, Root: true, Dir: newTree,
+		Args: []string{makeProgram, "olddefconfig"}, Mode: runner.Stream, Root: true, Dir: newTree,
 	}
-	openTool        = runner.Command{Args: []string{"make", "menuconfig"}, Mode: runner.Terminal, Root: true, Dir: newTree}
-	keepRunningCopy = runner.Command{
-		Args: []string{installProgram, "-D", rootOnlyMode, "/dev/stdin", runningCopy}, Mode: runner.Stream, Root: false,
+	openTool = runner.Command{
+		Args: []string{makeProgram, "menuconfig"}, Mode: runner.Terminal, Root: true, Dir: newTree,
 	}
-	viewDiff = runner.Command{
+	keepRunningCopy = write(false, runningCopy)
+	viewDiff        = runner.Command{
 		Args: []string{"diff", "--unified", "--color=auto", runningCopy, newConfig}, Mode: runner.Terminal, Root: false,
 	}
 )
@@ -187,7 +188,7 @@ func TestConfigureListsTheNewOptionsUnderYes(t *testing.T) {
 		}},
 	}, outcome)
 	assert.Equal(t, []runner.Command{copyRunningConfig, makeOlddefconfig}, commands)
-	assert.Equal(t, counted+"==> Build with this configuration? [B/v/t/l/a/?] build with it (--yes)\n", run.out.String())
+	assert.Equal(t, counted+"==> Build with this configuration? [B/o/v/t/l/a/?] build with it (--yes)\n", run.out.String())
 }
 
 func TestConfigureKeepsTheConfigurationUnderYes(t *testing.T) {
@@ -251,6 +252,20 @@ func TestConfigureShowsTheDifferences(t *testing.T) {
 		"diff's status 1, differences found, is no failure")
 }
 
+func TestConfigureSaysWhenTheDifferencesCannotBeShown(t *testing.T) {
+	t.Parallel()
+
+	run := configureRun(t, 'v', ui.KeyEnter)
+	run.runner.Script(exited(0), exited(0), exited(0), exited(1))
+
+	outcome, commands, _ := configured(t, run)
+	assert.Equal(t, pipeline.Success(), outcome)
+	assert.Equal(t, []runner.Command{copyRunningConfig, makeOlddefconfig, keepRunningCopy}, commands,
+		"no diff without the copy")
+	assert.Equal(t, counted+buildQuestion+"view the differences\n==> "+installFailed+"\n"+buildQuestion+
+		"build with it\n", run.out.String())
+}
+
 func TestConfigureShowsTheDifferencesInTheGraphicalTool(t *testing.T) {
 	t.Parallel()
 
@@ -263,7 +278,7 @@ func TestConfigureShowsTheDifferencesInTheGraphicalTool(t *testing.T) {
 	assert.Equal(t, runner.Command{
 		Args: []string{meldProgram, "--newtab", runningCopy, newConfig}, Mode: runner.Terminal, Root: false,
 	}, commands[3])
-	assert.Contains(t, run.out.String(), "[B/v/w/t/l/a/?] view them in the graphical tool\n")
+	assert.Contains(t, run.out.String(), "[B/o/v/w/t/l/a/?] view them in the graphical tool\n")
 }
 
 func TestConfigureOffersTheGraphicalToolOnlyInAGraphicalSession(t *testing.T) {

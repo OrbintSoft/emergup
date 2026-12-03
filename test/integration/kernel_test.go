@@ -5,8 +5,8 @@
 package integration_test
 
 import (
-	"os"
-	"path/filepath"
+	"path"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,9 +42,7 @@ func (c *container) runKernel(release, tree string) {
 	c.install("testdata/uname-script/uname.sh", uname)
 	c.root("chmod", "0755", uname)
 
-	written := filepath.Join(c.t.TempDir(), "release")
-	require.NoError(c.t, os.WriteFile(written, []byte(release+"\n"), 0o600))
-	c.install(written, releaseFile)
+	c.installText(release+"\n", releaseFile)
 
 	c.root("mkdir", "-p", "/lib/modules/"+release)
 	c.root("ln", "-s", tree, "/lib/modules/"+release+"/build")
@@ -64,10 +62,8 @@ const (
 func (c *container) withRunningConfig() {
 	c.t.Helper()
 
-	written := filepath.Join(c.t.TempDir(), "config")
-	require.NoError(c.t, os.WriteFile(written, []byte(runningConfig), 0o600))
 	c.root("mkdir", "-p", "/boot")
-	c.install(written, bootConfig)
+	c.installText(runningConfig, bootConfig)
 }
 
 // theRunningConfig returns the configuration of the running kernel, as
@@ -337,7 +333,7 @@ func TestKRN5_ConfigureMakesTheConfigurationFromTheRunningKernels(t *testing.T) 
 	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
 	assertInOrder(t, got.stdout, "==> [4/4] configure: configure the new kernel\n",
 		"==> 1 new option, 0 removed and 0 changed, against the running kernel's configuration\n",
-		"==> Build with this configuration? [B/v/t/l/a/?] build with it (--yes)\n",
+		"==> Build with this configuration? [B/o/v/t/l/a/?] build with it (--yes)\n",
 		"==> 1 new option of linux-6.12.8-emergup took the kernel's default:\n    CONFIG_EMERGUP_NEW=y\n")
 
 	want, _ := ctr.theRunningConfig()
@@ -361,9 +357,7 @@ func TestKRN5_ConfigureAsksWhatToDoWithTheConfiguration(t *testing.T) {
 	ctr.withRunningConfig()
 	ctr.root("emerge", "--quiet", "--oneshot", "=emergup-test/kernel-sources-6.12.8")
 
-	kept := filepath.Join(t.TempDir(), "config")
-	require.NoError(t, os.WriteFile(kept, []byte("CONFIG_EMERGUP_KEPT=y\n"), 0o600))
-	ctr.install(kept, newConfig)
+	ctr.installText("CONFIG_EMERGUP_KEPT=y\n", newConfig)
 
 	got := ctr.emergupInput("\ns\n\nv\nt\nl\n\n", commandKernel)
 	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
@@ -382,4 +376,70 @@ func TestKRN5_ConfigureAsksWhatToDoWithTheConfiguration(t *testing.T) {
 
 	want, _ := ctr.theRunningConfig()
 	assert.Equal(t, want+"CONFIG_EMERGUP_NEW=y\n", ctr.exec(root, "", "cat", newConfig).stdout)
+}
+
+// KRN-5: o lists the options that are new, removed and changed against the
+// running kernel's configuration, the new ones with their help from the
+// new tree, on the running kernel's configuration, the removed ones with
+// theirs from the running kernel's tree, on the new configuration, both
+// written by make helpnewconfig as root, in a file of the invoking user in
+// the run directory, which their pager, less, shows.
+func TestKRN5_ConfigureShowsTheOptionsWithTheirHelp(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("kernel-alone")
+	ctr.withNewerSources()
+	ctr.withRunningConfig()
+	ctr.root("emerge", "--quiet", "--oneshot", "=emergup-test/kernel-sources-6.12.8")
+
+	running, _ := ctr.theRunningConfig()
+	removed, kept := withoutFirstOption(t, running)
+	ctr.installText(running, kernelTree+"/.config")
+	ctr.installText(kept, newConfig)
+
+	got := ctr.emergupInput("\ns\n\no\n\n", commandKernel)
+	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+
+	removedName, _, _ := strings.Cut(removed, "=")
+	assertInOrder(t, got.stdout,
+		"==> 1 new option, 1 removed and 0 changed, against the running kernel's configuration\n",
+		"[B/o/v/t/l/a/?] show the options with their help\n==> the options are in ",
+		"/options-linux-6.12.8-emergup\n"+
+			"The options of linux-6.12.8-emergup against the running kernel's configuration (6.12.5-emergup).\n\n"+
+			"1 new option:\n\nCONFIG_EMERGUP_NEW=y\n"+standInHelp("CONFIG_EMERGUP_NEW")+
+			"\n1 removed option:\n\n"+removed+"\n"+standInHelp(removedName),
+		"build with it\n")
+
+	_, file, _ := strings.Cut(got.stdout, "==> the options are in ")
+	file, _, _ = strings.Cut(file, "\n")
+	assert.Equal(t, "600 tester\n", ctr.exec(root, "", "stat", "--format=%a %U", file).stdout)
+	assertInOrder(t, ctr.runLog(tester, got.stdout),
+		"sudo make helpnewconfig KCONFIG_CONFIG="+path.Dir(file)+"/config-"+kernelRelease+"\n",
+		"sudo make helpnewconfig KCONFIG_CONFIG="+newConfig+"\n", "less "+file+"\n")
+}
+
+// withoutFirstOption returns the first line of the kernel configuration
+// config that sets an option, and config without it.
+func withoutFirstOption(t *testing.T, config string) (string, string) {
+	t.Helper()
+
+	lines := strings.SplitAfter(config, "\n")
+	for index, line := range lines {
+		if strings.HasPrefix(line, "CONFIG_") {
+			return strings.TrimSuffix(line, "\n"), strings.Join(slices.Delete(lines, index, index+1), "")
+		}
+	}
+
+	t.Fatal("the running kernel's configuration sets no option")
+
+	return "", ""
+}
+
+// standInHelp is the help of the option name as the listing of the options
+// shows what the image's stand-in of make helpnewconfig writes.
+func standInHelp(name string) string {
+	return "    The help of " + name + ".\n\n    Symbol: " + strings.TrimPrefix(name, "CONFIG_") + " [=n]\n" +
+		"    Type  : bool\n"
 }

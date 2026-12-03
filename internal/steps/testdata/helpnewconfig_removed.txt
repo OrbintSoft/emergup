@@ -1,0 +1,13 @@
+-----
+
+CONFIG_OLD_DRIVER:
+
+The old driver, which the new kernel no longer has.
+
+Symbol: OLD_DRIVER [=n]
+Type  : tristate
+Defined at drivers/old/Kconfig:1
+  Prompt: The old driver
+
+-----
+make[1]: Leaving directory '/usr/src/linux-6.12.5-gentoo'

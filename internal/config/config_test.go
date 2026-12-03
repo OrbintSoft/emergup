@@ -86,6 +86,7 @@ func wantKernel() Kernel {
 			Configure: KernelConfigure{
 				Step:              Step{Enabled: true, Command: []string{makeProgram, "olddefconfig"}},
 				Tool:              []string{makeProgram, "menuconfig"},
+				HelpCommand:       []string{makeProgram, "helpnewconfig"},
 				DiffCommand:       defaultDiff(),
 				VisualDiffCommand: []string{},
 			},

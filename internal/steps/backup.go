@@ -127,7 +127,7 @@ func (s backupStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome 
 	}{{savedConfig, content}, {upgradeRecord, record}}
 
 	for _, file := range saved {
-		saved := saveAsRoot(ctx, env, file.data, path.Join(dir, file.name), rootOnly)
+		saved := saveAsRoot(ctx, env, file.data, path.Join(dir, file.name), ownerOnly)
 		if saved.Status != pipeline.Succeeded {
 			return saved
 		}
@@ -247,18 +247,30 @@ func slotsOf(ctx context.Context, env pipeline.Env, packages ...string) (map[str
 	return slots, nil
 }
 
-// The modes of the files a step writes: for root alone, or for everyone to
-// read.
+// The modes of the files a step writes: for their owner alone, or for
+// everyone to read.
 const (
-	rootOnly = "0600"
-	readable = "0644"
+	ownerOnly = "0600"
+	readable  = "0644"
 )
 
 // saveAsRoot writes data into the file target as root, with mode, making
 // its directory if needed.
 func saveAsRoot(ctx context.Context, env pipeline.Env, data []byte, target, mode string) pipeline.Outcome {
+	return save(ctx, env, data, target, mode, true)
+}
+
+// saveAsUser writes data into the file target as the invoking user, for
+// them alone, making its directory if needed.
+func saveAsUser(ctx context.Context, env pipeline.Env, data []byte, target string) pipeline.Outcome {
+	return save(ctx, env, data, target, ownerOnly, false)
+}
+
+// save writes data into the file target with mode, as root or not, making
+// its directory if needed.
+func save(ctx context.Context, env pipeline.Env, data []byte, target, mode string, root bool) pipeline.Outcome {
 	return runCommand(ctx, env, runner.Command{
 		Args: []string{"install", "-D", "--mode=" + mode, "/dev/stdin", target},
-		Mode: runner.Stream, Root: true, Env: nil, Watch: nil, Into: nil, Stdin: bytes.NewReader(data), Dir: "",
+		Mode: runner.Stream, Root: root, Env: nil, Watch: nil, Into: nil, Stdin: bytes.NewReader(data), Dir: "",
 	}, "install")
 }

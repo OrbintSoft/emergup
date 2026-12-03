@@ -65,14 +65,17 @@ type KernelBackup struct {
 // KernelConfigure makes the configuration of the tree to build from the
 // running kernel's: Command, such as make olddefconfig, runs in the tree,
 // as root, and so does Tool, a configuration tool on the terminal.
-// DiffCommand shows the differences from the running kernel's
-// configuration, and VisualDiffCommand, unset by default, shows them in a
-// graphical session, both as the invoking user: emergup adds the two
-// files after them.
+// HelpCommand, such as make helpnewconfig, writes the help of the options
+// a configuration has no value for, as root in a tree: emergup adds
+// KCONFIG_CONFIG=<file> after it. DiffCommand shows the differences from
+// the running kernel's configuration, and VisualDiffCommand, unset by
+// default, shows them in a graphical session, both as the invoking user:
+// emergup adds the two files after them.
 type KernelConfigure struct {
 	Step
 
 	Tool              []string `toml:"tool"`
+	HelpCommand       []string `toml:"help-command"`
 	DiffCommand       []string `toml:"diff-command"`
 	VisualDiffCommand []string `toml:"visual-diff-command"`
 }
@@ -437,11 +440,13 @@ func NewHook() Hook {
 	}
 }
 
-// emerge is Portage's command, which most built-in steps start, and
-// eselect Gentoo's tool for the news and the kernel's tree.
+// emerge is Portage's command, which most built-in steps start, eselect
+// Gentoo's tool for the news and the kernel's tree, and make the kernel's
+// build tool, which configures it too.
 const (
-	emerge  = "emerge"
-	eselect = "eselect"
+	emerge   = "emerge"
+	eselect  = "eselect"
+	makeTool = "make"
 )
 
 // defaultInterval is how old a sync or a live package's build may be before
@@ -493,8 +498,9 @@ func defaultKernel() Kernel {
 			Select: KernelSelect{Tree: SelectAsk, Command: []string{eselect, "kernel", "set"}},
 			Backup: KernelBackup{Enabled: true, BackupDir: "/var/lib/emergup/kernel-backups"},
 			Configure: KernelConfigure{
-				Step:              Step{Enabled: true, Command: []string{"make", "olddefconfig"}},
-				Tool:              []string{"make", "menuconfig"},
+				Step:              Step{Enabled: true, Command: []string{makeTool, "olddefconfig"}},
+				Tool:              []string{makeTool, "menuconfig"},
+				HelpCommand:       []string{makeTool, "helpnewconfig"},
 				DiffCommand:       []string{"diff", "--unified", "--color=auto"},
 				VisualDiffCommand: []string{},
 			},
