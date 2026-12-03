@@ -1512,7 +1512,28 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         `uname` and the modules link make them the running kernel.
       - Open for 11.2: the chosen tree is not kept for the later steps
         yet, and which tree they build with `select` disabled.
-- [ ] **11.2** `backup`, and `configure` with its question.
+- [~] **11.2** `backup`, and `configure` with its question. Two PRs:
+      `backup` first, then `configure`.
+      - `select` cannot be turned off, decided with the maintainer on
+        2026-12-03: the later steps build the tree it chooses, and a
+        later step that found no newer tree would run its hooks first,
+        the backup of the system before `backup`. `[kernel.steps.select]
+        tree` chooses how instead: `ask`, the question, by default, or
+        `eselect`, the tree of the link `/usr/src/linux` without a
+        question, the run ending there when it is not newer (KRN-3).
+      - The steps of an upgrade share its record: the running kernel,
+        and the tree `select` chose.
+      - `backup` (KRN-4): the running kernel's configuration, from
+        `/proc/config.gz` uncompressed or `/boot/config-<release>`, and
+        `upgrade.toml`, the record of the upgrade (the running release,
+        the two trees, their packages and slots, read from the package
+        database without the subslot), in `<backup-dir>/<time>/`, made
+        with `mkdir --mode=0700` and `install --mode=0600`, elevated; the
+        later steps add the new release once it is built. The example
+        configuration shows a backup of the system as a check before it.
+        In the integration tests the container sees the host's `/proc`,
+        with or without `config.gz`, so the test compares the saved
+        configuration with the source the record names.
 - [ ] **11.3** `build`, `modules` with its check, and `install`.
 - [ ] **11.4** `initramfs` and `bootloader`, with their checks, the
       check at the start, and a failure after `install`.

@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package steps
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/pelletier/go-toml/v2"
+
+	"github.com/OrbintSoft/emergup/internal/config"
+	"github.com/OrbintSoft/emergup/internal/pipeline"
+	"github.com/OrbintSoft/emergup/internal/runner"
+)
+
+// Where the running kernel's configuration is: in the kernel itself, when
+// it was built with it, or else beside the kernel in /boot; and the names
+// of what an upgrade's backup holds.
+const (
+	procConfig       = "/proc/config.gz"
+	bootConfigPrefix = "/boot/config-"
+	savedConfig      = "config"
+	upgradeRecord    = "upgrade.toml"
+)
+
+// errNoTree is the error of a step that needs the tree to build, when
+// select chose none.
+var errNoTree = errors.New("no tree was chosen to build")
+
+// errNoRunningConfig is the error of a running kernel whose configuration
+// is found nowhere.
+var errNoRunningConfig = errors.New("the running kernel's configuration is in neither")
+
+// backupStep saves what the revert of an upgrade needs, in a directory of
+// its own that only root can read: the running kernel's configuration, and
+// the record of the upgrade.
+type backupStep struct {
+	config  config.KernelBackup
+	upgrade *kernelUpgrade
+}
+
+// upgradeRecordFile is the record of an upgrade, which its backup keeps
+// and the revert reads.
+type upgradeRecordFile struct {
+	// Started is when the backup was made.
+	Started time.Time `toml:"started"`
+	// Config is where the running kernel's configuration was read.
+	Config  string         `toml:"config"`
+	Running recordedKernel `toml:"running"`
+	New     recordedKernel `toml:"new"`
+}
+
+// recordedKernel is a kernel of an upgrade's record; what is not known is
+// left out.
+type recordedKernel struct {
+	Release string `toml:"release,omitempty"`
+	Tree    string `toml:"tree,omitempty"`
+	// Package owns the tree, with its version, and Slot is its slot,
+	// without a subslot.
+	Package string `toml:"package,omitempty"`
+	Slot    string `toml:"slot,omitempty"`
+}
+
+// Name implements pipeline.Step.
+func (backupStep) Name() string { return "backup" }
+
+// Title implements pipeline.Step.
+func (backupStep) Title() string { return "save what the revert needs" }
+
+// Enabled implements pipeline.Step.
+func (s backupStep) Enabled() bool { return s.config.Enabled }
+
+// Pretend implements pipeline.Step. It reads the running kernel's
+// configuration, and saves nothing.
+func (s backupStep) Pretend(_ context.Context, env pipeline.Env) ([]string, error) {
+	source, _, err := s.runningConfig(env.Root)
+
+	switch {
+	case errors.Is(err, errNoRunningConfig):
+		return []string{err.Error() + ": the step would fail"}, nil
+	case err != nil:
+		return nil, err
+	}
+
+	return []string{
+		"would save, as root, in " + s.dir(env.Now()) + ": the running kernel's configuration, from " + source +
+			", and the record of the upgrade",
+	}, nil
+}
+
+// Run implements pipeline.Step.
+func (s backupStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome {
+	if s.upgrade.tree.name == "" {
+		return pipeline.Fail(errNoTree.Error())
+	}
+
+	source, content, err := s.runningConfig(env.Root)
+	if err != nil {
+		return pipeline.Fail(err.Error())
+	}
+
+	started := env.Now()
+
+	record, err := s.record(ctx, env, started, source)
+	if err != nil {
+		return pipeline.Fail(err.Error())
+	}
+
+	dir := s.dir(started)
+
+	made := runElevated(ctx, env, []string{"mkdir", "--parents", "--mode=0700", dir}, "mkdir")
+	if made.Status != pipeline.Succeeded {
+		return made
+	}
+
+	saved := []struct {
+		name string
+		data []byte
+	}{{savedConfig, content}, {upgradeRecord, record}}
+
+	for _, file := range saved {
+		if outcome := saveAsRoot(ctx, env, file.data, path.Join(dir, file.name)); outcome.Status != pipeline.Succeeded {
+			return outcome
+		}
+	}
+
+	env.Printer.Info("the running kernel's configuration and the record of the upgrade are in " + dir)
+
+	return pipeline.Success()
+}
+
+// dir returns the directory of the backup of an upgrade started at
+// started, named after the time on its clock.
+func (s backupStep) dir(started time.Time) string {
+	return path.Join(s.config.BackupDir, started.Format(backupLayout))
+}
+
+// runningConfig returns where the running kernel's configuration is, and
+// that configuration, uncompressed.
+func (s backupStep) runningConfig(root fs.FS) (string, []byte, error) {
+	compressed, err := fs.ReadFile(root, strings.TrimPrefix(procConfig, "/"))
+
+	switch {
+	case err == nil:
+		content, err := gunzip(compressed)
+		if err != nil {
+			return "", nil, fmt.Errorf("could not read %s: %w", procConfig, err)
+		}
+
+		return procConfig, content, nil
+	case !errors.Is(err, fs.ErrNotExist):
+		return "", nil, fmt.Errorf("could not read %s: %w", procConfig, err)
+	}
+
+	boot := bootConfigPrefix + s.upgrade.running.release
+
+	content, err := fs.ReadFile(root, strings.TrimPrefix(boot, "/"))
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", nil, fmt.Errorf("%w %s nor %s", errNoRunningConfig, procConfig, boot)
+	case err != nil:
+		return "", nil, fmt.Errorf("could not read %s: %w", boot, err)
+	}
+
+	return boot, content, nil
+}
+
+// gunzip returns data uncompressed.
+func gunzip(data []byte) ([]byte, error) {
+	reader, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	content, err := io.ReadAll(reader)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	return content, nil
+}
+
+// record returns the record of the upgrade, started at started from the
+// configuration in source, as its backup keeps it.
+func (s backupStep) record(ctx context.Context, env pipeline.Env, started time.Time, source string) ([]byte, error) {
+	running, tree := s.upgrade.running, s.upgrade.tree
+
+	slots, err := slotsOf(ctx, env, running.pkg, tree.pkg)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := toml.Marshal(upgradeRecordFile{
+		Started: started,
+		Config:  source,
+		Running: recordedKernel{Release: running.release, Tree: running.tree, Package: running.pkg, Slot: slots[running.pkg]},
+		New:     recordedKernel{Release: "", Tree: tree.path(), Package: tree.pkg, Slot: slots[tree.pkg]},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("could not write the record of the upgrade: %w", err)
+	}
+
+	return data, nil
+}
+
+// slotsOf returns the slot of each of the installed packages, as Portage
+// recorded it, without its subslot; "" stands for no package. The package
+// database is asked for only when there is a package.
+func slotsOf(ctx context.Context, env pipeline.Env, packages ...string) (map[string]string, error) {
+	slots := map[string]string{}
+
+	var database string
+
+	for _, pkg := range packages {
+		if pkg == "" {
+			continue
+		}
+
+		if database == "" {
+			found, err := packageDatabase(ctx, env.Runner)
+			if err != nil {
+				return nil, err
+			}
+
+			database = found
+		}
+
+		data, err := fs.ReadFile(env.Root, path.Join(strings.TrimPrefix(path.Clean(database), "/"), pkg, "SLOT"))
+		if err != nil {
+			return nil, fmt.Errorf("could not read the slot of %s: %w", pkg, err)
+		}
+
+		slot, _, _ := strings.Cut(strings.TrimSpace(string(data)), "/")
+		slots[pkg] = slot
+	}
+
+	return slots, nil
+}
+
+// saveAsRoot writes data into the file target as root, readable by root
+// only, making its directory if needed.
+func saveAsRoot(ctx context.Context, env pipeline.Env, data []byte, target string) pipeline.Outcome {
+	return runCommand(ctx, env, runner.Command{
+		Args: []string{"install", "-D", "--mode=0600", "/dev/stdin", target},
+		Mode: runner.Stream, Root: true, Env: nil, Watch: nil, Into: nil, Stdin: bytes.NewReader(data), Dir: "",
+	}, "install")
+}

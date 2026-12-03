@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# `emergup kernel` builds the tree eselect kernel names, without asking,
+# and updates the package of the running kernel's sources alone: not the
+# headers, which the test image cannot fetch.
+
+[kernel.steps.sources]
+packages = ["-*"]
+
+[kernel.steps.select]
+tree = "eselect"

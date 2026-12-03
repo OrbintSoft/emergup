@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pelletier/go-toml/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -21,11 +22,12 @@ const (
 	kernelTree    = "/usr/src/linux-6.12.5-emergup"
 )
 
-// The kernel command, and the file in which the uname of the tests finds
-// the release of the running kernel.
+// The kernel command, the file in which the uname of the tests finds the
+// release of the running kernel, and where the kernel backups go.
 const (
 	commandKernel = "kernel"
 	releaseFile   = "/etc/emergup-test-release"
+	kernelBackups = "/var/lib/emergup/kernel-backups"
 )
 
 // runKernel makes release the running kernel, built from the tree at tree:
@@ -81,11 +83,12 @@ func TestKRN1_TheKernelRunsItsOwnHooks(t *testing.T) {
 	pretend := ctr.emergup(commandKernel, "--pretend")
 	assert.Equal(t, 0, pretend.code, "the exit status, with the output:\n%s%s", pretend.stdout, pretend.stderr)
 	assertInOrder(t, pretend.stdout,
-		"    "+hookLine("backup", "before the run"), "==> [1/2] sources: update the kernel sources\n",
+		"    "+hookLine("backup", "before the run"), "==> [1/3] sources: update the kernel sources\n",
 		"    emerge --verbose --update --oneshot --pretend --color=n emergup-test/kernel-sources\n",
-		"==> [2/2] select: choose the tree to build\n",
+		"==> [2/3] select: choose the tree to build\n",
 		"    no installed tree is newer than the running kernel, 6.12.5-emergup: the run would end here\n",
-		"    "+hookLine("chosen", "after select"), "    "+hookLine("notify", "after the run"))
+		"    "+hookLine("chosen", "after select"), "==> [3/3] backup: save what the revert needs\n",
+		"    "+hookLine("notify", "after the run"))
 	assert.NotContains(t, pretend.stdout, "hook check", "the hooks of a run are not the kernel's")
 	assert.Empty(t, ctr.hooksRan(), "a pretend runs no hook")
 
@@ -140,9 +143,9 @@ func TestKRN2_SourcesUpdatesTheRunningKernelsPackage(t *testing.T) {
 	got := ctr.emergupInput("\na\n", commandKernel)
 	assert.Equal(t, 130, got.code, "aborted at select, with the output:\n%s%s", got.stdout, got.stderr)
 	assertInOrder(t, got.stdout,
-		"==> [1/2] sources: update the kernel sources\n",
+		"==> [1/3] sources: update the kernel sources\n",
 		"emergup-test/kernel-sources-6.12.8", "==> Update these packages? [Y/s/a/?] update them\n",
-		"==> [2/2] select: choose the tree to build\n",
+		"==> [2/3] select: choose the tree to build\n",
 		"==> 1 installed tree is newer than the running kernel, 6.12.5-emergup\n")
 	assert.Contains(t, ctr.runLog(tester, got.stdout), " emerge --verbose --update --oneshot --pretend --color=n "+
 		"emergup-test/kernel-sources emergup-test/upgrade\n", "the package of the running kernel, then the others")
@@ -155,7 +158,8 @@ func TestKRN2_SourcesUpdatesTheRunningKernelsPackage(t *testing.T) {
 
 // KRN-3: select offers the newest of the installed trees newer than the
 // running kernel, lists the installed trees, offers the other newer ones,
-// and makes the chosen one the tree of eselect kernel, elevated.
+// and makes the chosen one the tree of eselect kernel, elevated. KRN-4:
+// the backup, passed over at its question, saves nothing.
 func TestKRN3_SelectMakesTheChosenTreeTheKernels(t *testing.T) {
 	t.Parallel()
 
@@ -166,7 +170,7 @@ func TestKRN3_SelectMakesTheChosenTreeTheKernels(t *testing.T) {
 	ctr.root("emerge", "--quiet", "--oneshot",
 		"=emergup-test/kernel-sources-6.12.7", "=emergup-test/kernel-sources-6.12.8")
 
-	got := ctr.emergupInput("l\no\n2\n", commandKernel)
+	got := ctr.emergupInput("l\no\n2\ns\n", commandKernel)
 	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
 	assertInOrder(t, got.stdout,
 		"==> 2 installed trees are newer than the running kernel, 6.12.5-emergup\n",
@@ -176,11 +180,106 @@ func TestKRN3_SelectMakesTheChosenTreeTheKernels(t *testing.T) {
 		"    linux-6.12.8-emergup  6.12.8  emergup-test/kernel-sources-6.12.8, newer\n",
 		"==> Select the newest, linux-6.12.8-emergup? [Y/o/l/a/?] choose another newer tree\n",
 		"    2  linux-6.12.7-emergup  6.12.7  emergup-test/kernel-sources-6.12.7\n",
-		"==> Which newer tree to select? [1/2/b/?] linux-6.12.7-emergup\n")
+		"==> Which newer tree to select? [1/2/b/?] linux-6.12.7-emergup\n",
+		"==> [3/3] backup: save what the revert needs\n", "==> Run this step? [Y/s/a/?] skip the step\n")
 
 	link := ctr.exec(root, "", "readlink", "/usr/src/linux")
 	assert.Equal(t, "linux-6.12.7-emergup\n", link.stdout, "the tree of eselect kernel")
 	assert.Contains(t, ctr.runLog(tester, got.stdout), "sudo eselect kernel set linux-6.12.7-emergup\n")
+	assert.False(t, ctr.exists(kernelBackups), "the backup was passed over")
+}
+
+// KRN-3: with tree = "eselect", select asks nothing and leaves eselect
+// kernel as it is: the tree to build is the one its link names, and the run
+// ends there when that tree is not newer than the running kernel.
+func TestKRN3_WithTreeEselectTheTreeOfTheLinkIsBuilt(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("kernel-eselect")
+	ctr.withNewerSources()
+	ctr.root("emerge", "--quiet", "--oneshot",
+		"=emergup-test/kernel-sources-6.12.7", "=emergup-test/kernel-sources-6.12.8")
+	ctr.root("eselect", "kernel", "set", "linux-6.12.7-emergup")
+
+	got := ctr.emergupInput("s\n", commandKernel)
+	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assertInOrder(t, got.stdout,
+		"==> [2/3] select: choose the tree to build\n",
+		"==> the tree of eselect kernel, linux-6.12.7-emergup, is newer than the running kernel, 6.12.5-emergup\n",
+		"==> select succeeded", "==> [3/3] backup: save what the revert needs\n")
+	assert.NotContains(t, got.stdout, "Select the newest", "no question")
+	assert.NotContains(t, ctr.runLog(tester, got.stdout), "eselect kernel set", "eselect kernel left as it is")
+
+	ctr.root("eselect", "kernel", "set", "linux-6.12.5-emergup")
+
+	ended := ctr.emergup(commandKernel, "--yes")
+	require.Equal(t, 0, ended.code, "the exit status, with the output:\n%s%s", ended.stdout, ended.stderr)
+	assert.Contains(t, ended.stdout, "==> select skipped: the tree of eselect kernel, linux-6.12.5-emergup, "+
+		"is not newer than the running kernel, 6.12.5-emergup\n")
+	assert.NotContains(t, ended.stdout, "backup:", "the run ends at select")
+}
+
+// KRN-4: the backup saves the running kernel's configuration, from
+// /proc/config.gz when the kernel has it, or else from /boot, and the
+// record of the upgrade, in a directory of the upgrade that only root can
+// read.
+func TestKRN4_BackupSavesTheRunningConfigurationAndTheRecordOfTheUpgrade(t *testing.T) {
+	t.Parallel()
+
+	const bootConfig = "/boot/config-" + kernelRelease
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("kernel-alone")
+	ctr.withNewerSources()
+
+	written := filepath.Join(t.TempDir(), "config")
+	require.NoError(t, os.WriteFile(written, []byte("CONFIG_EMERGUP_TEST=y\n"), 0o600))
+	ctr.root("mkdir", "-p", "/boot")
+	ctr.install(written, bootConfig)
+
+	got := ctr.emergup(commandKernel, "--yes")
+	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assertInOrder(t, got.stdout, "==> [3/3] backup: save what the revert needs\n",
+		"==> the running kernel's configuration and the record of the upgrade are in "+kernelBackups+"/")
+
+	listed := ctr.exec(root, "", "ls", kernelBackups)
+	require.Equal(t, 0, listed.code, listed.stderr)
+
+	names := strings.Fields(listed.stdout)
+	require.Len(t, names, 1, "a directory for the upgrade")
+
+	dir := kernelBackups + "/" + names[0]
+	modes := ctr.exec(root, "", "stat", "--format=%a %U", dir, dir+"/config", dir+"/upgrade.toml")
+	assert.Equal(t, "700 root\n600 root\n600 root\n", modes.stdout, "only root can read them")
+
+	var record struct {
+		Config  string            `toml:"config"`
+		Running map[string]string `toml:"running"`
+		New     map[string]string `toml:"new"`
+	}
+
+	require.NoError(t, toml.Unmarshal([]byte(ctr.exec(root, "", "cat", dir+"/upgrade.toml").stdout), &record))
+	assert.Equal(t, map[string]string{
+		"release": kernelRelease, "tree": kernelTree, "package": "emergup-test/kernel-sources-6.12.5", "slot": "6.12.5",
+	}, record.Running)
+	assert.Equal(t, map[string]string{
+		"tree": "/usr/src/linux-6.12.8-emergup", "package": "emergup-test/kernel-sources-6.12.8", "slot": "6.12.8",
+	}, record.New)
+
+	want := "CONFIG_EMERGUP_TEST=y\n"
+	if ctr.exists("/proc/config.gz") {
+		want = ctr.exec(root, "", "gzip", "--decompress", "--stdout", "/proc/config.gz").stdout
+
+		assert.Equal(t, "/proc/config.gz", record.Config, "the kernel's own configuration first")
+	} else {
+		assert.Equal(t, bootConfig, record.Config)
+	}
+
+	assert.Equal(t, want, ctr.exec(root, "", "cat", dir+"/config").stdout, "the running configuration")
+	assert.Contains(t, ctr.runLog(tester, got.stdout), "sudo mkdir --parents --mode=0700 "+dir+"\n")
 }
 
 // KRN-3: with no installed tree newer than the running kernel, the run

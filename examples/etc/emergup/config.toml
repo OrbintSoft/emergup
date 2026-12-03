@@ -358,13 +358,37 @@
 #packages = ["sys-kernel/linux-headers"]
 
 [kernel.steps.select]
-# Chooses the installed tree to build, one newer than the running kernel's,
-# and makes it the tree of eselect kernel: the command is followed by the
-# tree's name. With no newer tree, `emergup kernel` ends here.
-#enabled = true
+# Chooses the installed tree to build, one newer than the running kernel's.
+# With tree = "ask" it asks which, the newest being the usual answer, and
+# makes it the tree of eselect kernel: the command is followed by the
+# tree's name. With tree = "eselect" it asks nothing and builds the tree
+# eselect kernel already names, set by hand or by the sources package's
+# symlink USE flag. With no newer tree, `emergup kernel` ends here. This
+# step cannot be turned off: the later steps build the tree it chooses.
+#tree = "ask"
 #command = ["eselect", "kernel", "set"]
+
+[kernel.steps.backup]
+# Saves what `emergup kernel revert` needs to undo the upgrade: the running
+# kernel's configuration and a record of the upgrade, in a directory of
+# backup-dir for each upgrade, which only root can read. It runs only when
+# select chose a newer tree. A backup of the whole system is a hook before
+# this step, as below.
+#enabled = true
+#backup-dir = "/var/lib/emergup/kernel-backups"
 
 # The hooks of `emergup kernel` are tables of their own,
 # [kernel.hooks.<name>], with the keys of the hooks of a run; they run
 # before or after it ("before-run", "after-run") or one of its steps
-# (sources, select), and the hooks of a run do not run there.
+# (sources, select, backup), and the hooks of a run do not run there. For
+# example, the check of the backup shown for a run, before a kernel is
+# built with a backup no older than 3 days; it runs only when there is a
+# newer kernel to build:
+#
+# [kernel.hooks.backup]
+# at = "before-backup"
+# command = ["/usr/local/bin/backup-check", "--max-age", "3d"]
+# on-failure = "ask"
+# remedy = ["/usr/local/sbin/backup"]
+# remedy-elevated = true
+# remedy-status = [1]

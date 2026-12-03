@@ -43,12 +43,14 @@ func newKernelSession(t *testing.T) *session {
 
 // kernelRoot returns a root file system with the configuration file
 // config, whose running kernel was built from the tree of a package that
-// inherits eclasses.
+// inherits eclasses, with its configuration in /boot.
 func kernelRoot(config, eclasses string) fstest.MapFS {
 	return fstest.MapFS{
-		configFile:                        {Data: []byte(config)},
-		"lib/modules/6.12.5-gentoo/build": {Data: []byte(kernelTree), Mode: fs.ModeSymlink},
-		kernelEclasses:                    {Data: []byte(eclasses)},
+		configFile:                              {Data: []byte(config)},
+		"lib/modules/6.12.5-gentoo/build":       {Data: []byte(kernelTree), Mode: fs.ModeSymlink},
+		kernelEclasses:                          {Data: []byte(eclasses)},
+		"var/db/pkg/" + kernelPackage + "/SLOT": {Data: []byte("6.12.5\n")},
+		"boot/config-6.12.5-gentoo":             {Data: []byte("CONFIG_64BIT=y\n")},
 	}
 }
 
@@ -122,13 +124,16 @@ func TestKernelPretendShowsItsHooksAndRunsNothing(t *testing.T) {
 			assert.Equal(t, 0, code, "a pretend takes no lock")
 			assert.Empty(t, stderr)
 			assert.Equal(t, "    hook backup (before the run): /usr/local/bin/backup\n"+
-				"==> [1/2] sources: update the kernel sources\n"+
+				"==> [1/3] sources: update the kernel sources\n"+
 				"    emerge --verbose --update --oneshot --pretend --color=n "+
 				"sys-kernel/gentoo-sources sys-kernel/linux-headers\n"+
 				"    then, once confirmed: emerge --verbose --update --oneshot --color=n "+
 				"sys-kernel/gentoo-sources sys-kernel/linux-headers\n"+
-				"==> [2/2] select: choose the tree to build\n"+
+				"==> [2/3] select: choose the tree to build\n"+
 				"    no installed tree is newer than the running kernel, 6.12.5-gentoo: the run would end here\n"+
+				"==> [3/3] backup: save what the revert needs\n"+
+				"    would save, as root, in /var/lib/emergup/kernel-backups/2026-11-24T10-00-00: "+
+				"the running kernel's configuration, from /boot/config-6.12.5-gentoo, and the record of the upgrade\n"+
 				"    hook notify (after the run): /usr/local/bin/notify kernel\n", stdout)
 			assert.Len(t, sess.runner.Commands(), 3, "the queries that find the running kernel")
 			assert.Empty(t, asRoot(sess.runner.Commands()), "nothing as root")
@@ -200,12 +205,13 @@ func TestKernelEndsWhenItCannotFindTheRunningKernel(t *testing.T) {
 	assert.Empty(t, hookCommands(sess.runner.Commands()), "no hook runs")
 }
 
-func TestKernelSelectsTheNewestTree(t *testing.T) {
+func TestKernelSelectsTheNewestTreeAndBacksUpTheRunningKernel(t *testing.T) {
 	t.Parallel()
 
 	root := kernelRoot(kernelHooksConfig, "kernel-2\n")
 	root["usr/src/linux-6.12.5-gentoo/Makefile"] = &fstest.MapFile{Data: []byte("all:\n")}
 	root["usr/src/linux-6.12.8-gentoo/Makefile"] = &fstest.MapFile{Data: []byte("all:\n")}
+	root["var/db/pkg/sys-kernel/gentoo-sources-6.12.8/SLOT"] = &fstest.MapFile{Data: []byte("6.12.8\n")}
 
 	sess := newKernelSession(t)
 	sess.root = root
@@ -216,12 +222,27 @@ func TestKernelSelectsTheNewestTree(t *testing.T) {
 	code, stdout, stderr := sess.run(t, commandKernel, optionYes)
 	assert.Equal(t, 0, code)
 	assert.Empty(t, stderr)
-	assert.Contains(t, stdout, "==> [2/2] select: choose the tree to build\n"+
+	assert.Contains(t, stdout, "==> [2/3] select: choose the tree to build\n"+
 		"==> 1 installed tree is newer than the running kernel, 6.12.5-gentoo\n"+
 		"==> Select the newest, linux-6.12.8-gentoo? [Y/l/a/?] select it (--yes)\n")
 
-	elevated := asRoot(sess.runner.Commands())
-	if assert.NotEmpty(t, elevated) {
-		assert.Equal(t, []string{sudo, "eselect", "kernel", "set", "linux-6.12.8-gentoo"}, elevated[len(elevated)-1].Args)
+	backup := "/var/lib/emergup/kernel-backups/2026-11-24T10-00-00"
+	assert.Contains(t, stdout, "==> [3/3] backup: save what the revert needs\n"+
+		"==> Run this step? [Y/s/a/?] run the step (--yes)\n"+
+		"==> the running kernel's configuration and the record of the upgrade are in "+backup+"\n")
+
+	var elevated [][]string
+
+	for _, command := range asRoot(sess.runner.Commands()) {
+		if command.Args[1] != "-v" {
+			elevated = append(elevated, command.Args)
+		}
 	}
+
+	assert.Equal(t, [][]string{
+		{sudo, "eselect", "kernel", "set", "linux-6.12.8-gentoo"},
+		{sudo, "mkdir", "--parents", "--mode=0700", backup},
+		{sudo, installProgram, "-D", "--mode=0600", "/dev/stdin", backup + "/config"},
+		{sudo, installProgram, "-D", "--mode=0600", "/dev/stdin", backup + "/upgrade.toml"},
+	}, elevated, "the backup after the tree is selected")
 }

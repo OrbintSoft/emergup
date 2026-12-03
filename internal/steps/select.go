@@ -18,10 +18,12 @@ import (
 )
 
 // srcDir holds the installed kernel trees, each in a directory whose name
-// starts with treePrefix.
+// starts with treePrefix, and eselectLink, the link to the tree of eselect
+// kernel.
 const (
-	srcDir     = "/usr/src"
-	treePrefix = "linux-"
+	srcDir      = "/usr/src"
+	treePrefix  = "linux-"
+	eselectLink = "/usr/src/linux"
 )
 
 // offerKeys are the keys of the newer trees at the question of the other
@@ -31,9 +33,16 @@ const offerKeys = "123456789"
 // unknownVersion is shown for the version of a tree that is not known.
 const unknownVersion = "unknown"
 
-// errNoRunningVersion is the error of a running kernel whose version is
-// not known: it cannot be compared with the trees.
-var errNoRunningVersion = errors.New("could not tell the version of the running kernel")
+// The errors of a version that is not known, and of eselect kernel naming
+// no installed tree.
+var (
+	// errNoRunningVersion is the error of a running kernel whose version
+	// is not known: it cannot be compared with the trees.
+	errNoRunningVersion = errors.New("could not tell the version of the running kernel")
+	errUnknownVersion   = errors.New("is not known")
+	errNoEselectedTree  = errors.New("eselect kernel names no tree")
+	errNotATree         = errors.New("which is not a tree installed in " + srcDir)
+)
 
 // The patterns of a version in a kernel tree's Makefile, the start of a
 // kernel release as uname -r says it, and a release candidate.
@@ -60,11 +69,12 @@ type kernelTree struct {
 func (t kernelTree) path() string { return path.Join(srcDir, t.name) }
 
 // selectStep chooses the installed tree to build, one newer than the
-// running kernel, and makes it the tree of eselect kernel. With no newer
-// tree, it leaves the run nothing to do.
+// running kernel: it asks which, and makes it the tree of eselect kernel,
+// or takes the tree eselect kernel names, as its configuration says. With
+// no newer tree, it leaves the run nothing to do.
 type selectStep struct {
-	config  config.Step
-	running runningKernel
+	config  config.KernelSelect
+	upgrade *kernelUpgrade
 }
 
 // Name implements pipeline.Step.
@@ -73,8 +83,10 @@ func (selectStep) Name() string { return "select" }
 // Title implements pipeline.Step.
 func (selectStep) Title() string { return "choose the tree to build" }
 
-// Enabled implements pipeline.Step.
-func (s selectStep) Enabled() bool { return s.config.Enabled }
+// Enabled implements pipeline.Step. The step cannot be turned off: the
+// later steps build the tree it chooses, and without a newer tree it ends
+// the run before their hooks.
+func (selectStep) Enabled() bool { return true }
 
 // ConfirmsItself implements pipeline.SelfConfirming: the step asks which
 // tree to select.
@@ -83,9 +95,22 @@ func (selectStep) ConfirmsItself() bool { return true }
 // Pretend implements pipeline.Step. It looks at the trees installed now:
 // sources may install a newer one before the step runs.
 func (s selectStep) Pretend(ctx context.Context, env pipeline.Env) ([]string, error) {
-	_, newer, err := s.survey(ctx, env)
+	trees, newer, err := s.survey(ctx, env)
 	if err != nil {
 		return nil, err
+	}
+
+	if s.config.Tree == config.SelectEselect {
+		tree, isNewer, err := s.eselected(env.Root, trees, newer)
+		if err != nil {
+			return nil, err
+		}
+
+		if !isNewer {
+			return []string{s.notNewer(tree) + ": the run would end here"}, nil
+		}
+
+		return []string{s.eselectedNewer(tree) + ": would build it, without asking"}, nil
 	}
 
 	if len(newer) == 0 {
@@ -105,6 +130,10 @@ func (s selectStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome 
 		return pipeline.Fail(err.Error())
 	}
 
+	if s.config.Tree == config.SelectEselect {
+		return s.takeEselected(env, trees, newer)
+	}
+
 	if len(newer) == 0 {
 		return pipeline.NothingLeft(s.noneNewer())
 	}
@@ -118,7 +147,12 @@ func (s selectStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome 
 
 	command := s.command(tree)
 
-	return runElevated(ctx, env, command, command[0])
+	outcome = runElevated(ctx, env, command, command[0])
+	if outcome.Status == pipeline.Succeeded {
+		s.upgrade.tree = tree
+	}
+
+	return outcome
 }
 
 // survey returns the installed trees, the oldest first, and those newer
@@ -151,18 +185,18 @@ func (s selectStep) survey(ctx context.Context, env pipeline.Env) ([]kernelTree,
 // tree when it is known, as for the installed trees, or else that of its
 // release.
 func (s selectStep) runningVersion(root fs.FS) (packageVersion, error) {
-	if s.running.tree != "" {
-		if version, shown := treeVersion(root, s.running.tree, s.running.pkg); shown != "" {
+	if s.upgrade.running.tree != "" {
+		if version, shown := treeVersion(root, s.upgrade.running.tree, s.upgrade.running.pkg); shown != "" {
 			return version, nil
 		}
 	}
 
-	if version, known := parseVersion(releaseVersion(s.running.release)); known {
+	if version, known := parseVersion(releaseVersion(s.upgrade.running.release)); known {
 		return version, nil
 	}
 
 	return packageVersion{numbers: nil, letter: "", suffixes: nil, revision: ""},
-		fmt.Errorf("%w, %s", errNoRunningVersion, s.running.release)
+		fmt.Errorf("%w, %s", errNoRunningVersion, s.upgrade.running.release)
 }
 
 // choose asks which newer tree to select, the newest being the usual
@@ -208,6 +242,49 @@ func (s selectStep) choose(ctx context.Context, env pipeline.Env, trees, newer [
 			return newer[0], pipeline.Success(), true
 		}
 	}
+}
+
+// takeEselected takes the tree of eselect kernel, among trees, to build,
+// when it is among newer; otherwise it leaves the run nothing to do.
+// eselect kernel is left as it is.
+func (s selectStep) takeEselected(env pipeline.Env, trees, newer []kernelTree) pipeline.Outcome {
+	tree, isNewer, err := s.eselected(env.Root, trees, newer)
+
+	switch {
+	case err != nil:
+		return pipeline.Fail(err.Error())
+	case !isNewer:
+		return pipeline.NothingLeft(s.notNewer(tree))
+	}
+
+	env.Printer.Info(s.eselectedNewer(tree))
+	s.upgrade.tree = tree
+
+	return pipeline.Success()
+}
+
+// eselected returns the tree of eselect kernel, among trees, and whether
+// it is among newer. It fails when eselect kernel names no installed tree,
+// or one whose version is not known.
+func (selectStep) eselected(root fs.FS, trees, newer []kernelTree) (kernelTree, bool, error) {
+	var none kernelTree
+
+	target, why := linkTarget(root, eselectLink, "a tree")
+	if target == "" {
+		return none, false, fmt.Errorf("%w: %s", errNoEselectedTree, why)
+	}
+
+	index := slices.IndexFunc(trees, func(tree kernelTree) bool { return tree.path() == target })
+	if index < 0 {
+		return none, false, fmt.Errorf("eselect kernel names %s, %w", target, errNotATree)
+	}
+
+	tree := trees[index]
+	if tree.shown == "" {
+		return none, false, fmt.Errorf("the version of the tree of eselect kernel, %s, %w", tree.name, errUnknownVersion)
+	}
+
+	return tree, slices.ContainsFunc(newer, func(other kernelTree) bool { return other.name == tree.name }), nil
 }
 
 // unanswered returns the outcome of a step whose question was not
@@ -259,7 +336,7 @@ func chooseOther(ctx context.Context, env pipeline.Env, newer []kernelTree) (ker
 func (s selectStep) list(printer ui.Printer, trees, newer []kernelTree) {
 	mark := func(tree kernelTree) string {
 		switch {
-		case tree.path() == s.running.tree:
+		case tree.path() == s.upgrade.running.tree:
 			return "running"
 		case slices.ContainsFunc(newer, func(other kernelTree) bool { return other.name == tree.name }):
 			return "newer"
@@ -315,17 +392,30 @@ func (s selectStep) command(tree kernelTree) []string {
 
 // noneNewer says that no installed tree is newer than the running kernel.
 func (s selectStep) noneNewer() string {
-	return "no installed tree is newer than the running kernel, " + s.running.release
+	return "no installed tree is newer than the running kernel, " + s.upgrade.running.release
+}
+
+// eselectedNewer says that the tree of eselect kernel is newer than the
+// running kernel.
+func (s selectStep) eselectedNewer(tree kernelTree) string {
+	return "the tree of eselect kernel, " + tree.name + ", is newer than the running kernel, " + s.upgrade.running.release
+}
+
+// notNewer says that the tree of eselect kernel is not newer than the
+// running kernel.
+func (s selectStep) notNewer(tree kernelTree) string {
+	return "the tree of eselect kernel, " + tree.name + ", is not newer than the running kernel, " +
+		s.upgrade.running.release
 }
 
 // newerCount says how many installed trees are newer than the running
 // kernel.
 func (s selectStep) newerCount(count int) string {
 	if count == 1 {
-		return "1 installed tree is newer than the running kernel, " + s.running.release
+		return "1 installed tree is newer than the running kernel, " + s.upgrade.running.release
 	}
 
-	return fmt.Sprintf("%d installed trees are newer than the running kernel, %s", count, s.running.release)
+	return fmt.Sprintf("%d installed trees are newer than the running kernel, %s", count, s.upgrade.running.release)
 }
 
 // installedTrees returns the kernel trees installed in srcDir, the oldest

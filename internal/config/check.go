@@ -130,6 +130,10 @@ func kernelRules() []valueRule {
 			check: func(cfg *Config) error { return checkEntries(cfg.Kernel.Steps.Sources.Packages) },
 		},
 		commandRule("kernel.steps.select.command", func(cfg *Config) []string { return cfg.Kernel.Steps.Select.Command }),
+		{
+			key:   "kernel.steps.backup.backup-dir",
+			check: func(cfg *Config) error { return checkDirectory(cfg.Kernel.Steps.Backup.BackupDir) },
+		},
 	}
 }
 

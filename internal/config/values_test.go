@@ -91,6 +91,28 @@ func TestFileUpdatesModeNames(t *testing.T) {
 	}
 }
 
+func TestSelectTreeNames(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		tree SelectTree
+	}{
+		{"ask", SelectAsk},
+		{"eselect", SelectEselect},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.name, tt.tree.String())
+
+			var tree SelectTree
+			require.NoError(t, tree.UnmarshalText([]byte(tt.name)))
+			assert.Equal(t, tt.tree, tree)
+		})
+	}
+}
+
 func TestUnknownNames(t *testing.T) {
 	t.Parallel()
 
@@ -111,6 +133,12 @@ func TestUnknownNames(t *testing.T) {
 	err = filesMode.UnmarshalText([]byte("dispatch-conf"))
 	require.ErrorContains(t, err, `unknown config-files mode "dispatch-conf"`)
 	require.ErrorContains(t, err, "tool, emergup")
+
+	var tree SelectTree
+
+	err = tree.UnmarshalText([]byte("newest"))
+	require.ErrorContains(t, err, `unknown tree choice "newest"`)
+	require.ErrorContains(t, err, "ask, eselect")
 }
 
 func TestNameOfAValueOutOfRange(t *testing.T) {
@@ -118,4 +146,5 @@ func TestNameOfAValueOutOfRange(t *testing.T) {
 	assert.Equal(t, "ElevationMethod(9)", ElevationMethod(9).String())
 	assert.Equal(t, "LiveRebuildMode(-1)", LiveRebuildMode(-1).String())
 	assert.Equal(t, "FileUpdatesMode(2)", FileUpdatesMode(2).String())
+	assert.Equal(t, "SelectTree(2)", SelectTree(2).String())
 }

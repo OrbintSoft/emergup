@@ -32,6 +32,8 @@ const (
 	sourcesName     = "sources"
 	noPackageFound  = "no package owns " + runningTree
 	alonePrefix     = "==> the package of the running kernel's sources is not known ("
+	noDatabase      = "could not find the installed packages: portageq exited with status 1"
+	installFailed   = "install exited with status 1"
 )
 
 // The queries that find the running kernel.
@@ -486,7 +488,7 @@ func TestKernelFailsWhenItCannotFindTheRunningKernel(t *testing.T) {
 		{
 			"when the package database is not found",
 			[]runnertest.Answer{release, owner, exited(1)},
-			"could not find the installed packages: portageq exited with status 1",
+			noDatabase,
 		},
 	}
 	for _, tt := range tests {

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
 	"github.com/OrbintSoft/emergup/internal/runner/runnertest"
@@ -82,6 +83,18 @@ func selectRun(t *testing.T, keys ...rune) *kernelRun {
 	return run
 }
 
+// eselectRun returns a selectRun whose select builds the tree of eselect
+// kernel, the link /usr/src/linux to target, without asking.
+func eselectRun(t *testing.T, target string) *kernelRun {
+	t.Helper()
+
+	run := selectRun(t)
+	run.cfg.Kernel.Steps.Select.Tree = config.SelectEselect
+	run.root["usr/src/linux"] = &fstest.MapFile{Data: []byte(target), Mode: fs.ModeSymlink}
+
+	return run
+}
+
 // eselectSet returns the command that makes tree the one of eselect kernel.
 func eselectSet(tree string) runner.Command {
 	return runner.Command{Args: []string{"eselect", "kernel", "set", tree}, Mode: runner.Stream, Root: true}
@@ -111,9 +124,8 @@ func TestSelectTakesItsConfiguration(t *testing.T) {
 	require.True(t, isSelfConfirming)
 	assert.True(t, confirms.ConfirmsItself(), "the step asks which tree")
 
-	disabled := selectRun(t)
-	disabled.cfg.Kernel.Steps.Select.Enabled = false
-	assert.False(t, disabled.step(t, selectName).Enabled())
+	eselected := eselectRun(t, newestTree)
+	assert.True(t, eselected.step(t, selectName).Enabled(), "the step cannot be turned off")
 }
 
 func TestSelectOffersTheNewestTree(t *testing.T) {
@@ -488,6 +500,115 @@ func TestSelectPretendFailsWhenItCannotFindTheTrees(t *testing.T) {
 
 	_, err := step.Pretend(t.Context(), run.env())
 	require.EqualError(t, err, "could not find the packages of the kernel trees: portageq exited with status 2")
+}
+
+func TestSelectBuildsTheTreeOfEselectWithoutAsking(t *testing.T) {
+	t.Parallel()
+
+	targets := []string{secondTree, "/usr/src/" + secondTree, "/usr//src/./" + secondTree, "../src/" + secondTree}
+	for _, target := range targets {
+		t.Run(target, func(t *testing.T) {
+			t.Parallel()
+
+			run := eselectRun(t, target)
+
+			outcome, commands := selected(t, run)
+			assert.Equal(t, pipeline.Success(), outcome)
+			assert.Equal(t, []runner.Command{treesQuery}, commands, "eselect kernel left as it is")
+			assert.Equal(t, "==> the tree of eselect kernel, linux-6.12.7-gentoo, is newer than the running kernel, "+
+				"6.12.5-gentoo\n", run.out.String())
+		})
+	}
+}
+
+func TestSelectEndsTheRunWhenTheTreeOfEselectIsNotNewer(t *testing.T) {
+	t.Parallel()
+
+	for _, target := range []string{"linux-6.12.5-gentoo", "linux-6.11.2-old"} {
+		t.Run(target, func(t *testing.T) {
+			t.Parallel()
+
+			run := eselectRun(t, target)
+
+			outcome, commands := selected(t, run)
+			assert.Equal(t, pipeline.NothingLeft("the tree of eselect kernel, "+target+
+				", is not newer than the running kernel, 6.12.5-gentoo"), outcome)
+			assert.Equal(t, []runner.Command{treesQuery}, commands)
+			assert.Empty(t, run.out.String())
+		})
+	}
+}
+
+func TestSelectFailsWithoutATreeOfEselect(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		link *fstest.MapFile
+		want string
+	}{
+		{"without the link", nil, "eselect kernel names no tree: there is no /usr/src/linux"},
+		{
+			"when it is not a link", &fstest.MapFile{Data: nil, Mode: fs.ModeDir},
+			"eselect kernel names no tree: /usr/src/linux is not a link to a tree",
+		},
+		{
+			"when it names no installed tree", &fstest.MapFile{Data: []byte("linux-6.14-gone"), Mode: fs.ModeSymlink},
+			"eselect kernel names /usr/src/linux-6.14-gone, which is not a tree installed in /usr/src",
+		},
+		{
+			"when it names a tree elsewhere", &fstest.MapFile{Data: []byte("/home/linux-6.12.8"), Mode: fs.ModeSymlink},
+			"eselect kernel names /home/linux-6.12.8, which is not a tree installed in /usr/src",
+		},
+		{
+			"when the version of its tree is not known",
+			&fstest.MapFile{Data: []byte("linux-5.15-broken"), Mode: fs.ModeSymlink},
+			"the version of the tree of eselect kernel, linux-5.15-broken, is not known",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			run := eselectRun(t, newestTree)
+			delete(run.root, "usr/src/linux")
+
+			if tt.link != nil {
+				run.root["usr/src/linux"] = tt.link
+			}
+
+			outcome, commands := selected(t, run)
+			assert.Equal(t, pipeline.Fail(tt.want), outcome)
+			assert.Equal(t, []runner.Command{treesQuery}, commands)
+		})
+	}
+}
+
+func TestSelectPretendsToBuildTheTreeOfEselect(t *testing.T) {
+	t.Parallel()
+
+	run := eselectRun(t, newestTree)
+
+	lines, err := run.step(t, selectName).Pretend(t.Context(), run.env())
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"the tree of eselect kernel, linux-6.12.8-gentoo, is newer than the running kernel, 6.12.5-gentoo: " +
+			"would build it, without asking",
+	}, lines)
+
+	older := eselectRun(t, "linux-6.11.2-old")
+
+	lines, err = older.step(t, selectName).Pretend(t.Context(), older.env())
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"the tree of eselect kernel, linux-6.11.2-old, is not newer than the running kernel, 6.12.5-gentoo: " +
+			"the run would end here",
+	}, lines)
+
+	missing := eselectRun(t, "linux-6.14-gone")
+
+	_, err = missing.step(t, selectName).Pretend(t.Context(), missing.env())
+	require.EqualError(t, err, "eselect kernel names /usr/src/linux-6.14-gone, which is not a tree installed in /usr/src")
 }
 
 func TestSelectOffersTheNineNewestOfMore(t *testing.T) {

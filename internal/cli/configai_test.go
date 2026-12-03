@@ -24,12 +24,14 @@ import (
 
 // What `emergup config ai` shows and runs, on the system of newAISession.
 const (
-	subcommandAI  = "ai"
-	otherClaude   = "/opt/claude/bin/claude-dev"
-	aiDropIn      = "/etc/emergup/config.d/50-ai.toml"
-	tempFile      = "/tmp/emergup-1"
-	writeQuestion = "==> Write it? [Y/n/?] "
-	ready         = "==> claude is installed and logged in.\n" +
+	subcommandAI = "ai"
+	otherClaude  = "/opt/claude/bin/claude-dev"
+	aiDropIn     = "/etc/emergup/config.d/50-ai.toml"
+	tempFile     = "/tmp/emergup-1"
+	// installProgram puts a file in place, as root.
+	installProgram = "install"
+	writeQuestion  = "==> Write it? [Y/n/?] "
+	ready          = "==> claude is installed and logged in.\n" +
 		"==> The drop-in to write, " + aiDropIn + ":\n"
 	loggedIn  = `{"loggedIn":true,"authMethod":"claude.ai","email":"someone@example.org"}` + "\n"
 	loggedOut = `{"loggedIn":false,"authMethod":"none"}` + "\n"
@@ -49,7 +51,7 @@ var authStatus = runner.Command{Args: []string{claudeCode, "auth", "status", "--
 //
 //nolint:gochecknoglobals // The command several tests expect.
 var installDropIn = runner.Command{
-	Args: []string{sudo, "install", "-D", "-m", "0644", tempFile, aiDropIn}, Mode: runner.Stream, Root: true,
+	Args: []string{sudo, installProgram, "-D", "-m", "0644", tempFile, aiDropIn}, Mode: runner.Stream, Root: true,
 }
 
 // temps is a fake cli.TempFiles, which keeps the files in memory; with err
@@ -106,7 +108,7 @@ func (w *claudeSystem) Run(ctx context.Context, cmd runner.Command) (runner.Resu
 		_, _ = io.WriteString(cmd.Into, w.status)
 
 		return runner.Result{ExitCode: w.statusCode}, nil
-	case slices.Contains(cmd.Args, "install") && w.installCode == 0:
+	case slices.Contains(cmd.Args, installProgram) && w.installCode == 0:
 		from, to := cmd.Args[len(cmd.Args)-2], cmd.Args[len(cmd.Args)-1]
 		w.root[strings.TrimPrefix(to, "/")] = &fstest.MapFile{Data: []byte(w.temps.files[from])}
 	}

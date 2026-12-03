@@ -30,7 +30,8 @@ type Kernel struct {
 // them.
 type KernelSteps struct {
 	Sources KernelSources `toml:"sources"`
-	Select  Step          `toml:"select"`
+	Select  KernelSelect  `toml:"select"`
+	Backup  KernelBackup  `toml:"backup"`
 }
 
 // KernelSources updates the package of the running kernel's sources and
@@ -42,6 +43,37 @@ type KernelSources struct {
 	// Packages are updated with the sources, such as the kernel's headers.
 	Packages Entries `toml:"packages"`
 }
+
+// KernelSelect chooses the tree to build, as Tree says, and makes it the
+// tree of eselect kernel with Command, followed by the tree's name. It has
+// no Enabled: the later steps build the tree it chooses, and with no newer
+// tree it ends the run before their hooks.
+type KernelSelect struct {
+	Tree    SelectTree `toml:"tree"`
+	Command []string   `toml:"command"`
+}
+
+// KernelBackup saves what the revert of an upgrade needs, the running
+// kernel's configuration and a record of the upgrade, in a directory of
+// BackupDir for each upgrade, which only root can read.
+type KernelBackup struct {
+	Enabled   bool   `toml:"enabled"`
+	BackupDir string `toml:"backup-dir"`
+}
+
+// SelectTree chooses how the select step of `emergup kernel` chooses the
+// tree to build; the configuration writes it by name, see String.
+type SelectTree int
+
+// The ways of choosing the tree to build.
+const (
+	// SelectAsk asks which of the trees newer than the running kernel to
+	// build, the newest being the usual answer.
+	SelectAsk SelectTree = iota
+	// SelectEselect builds the tree of eselect kernel, without asking, when
+	// it is newer than the running kernel.
+	SelectEselect
+)
 
 // AI says which backend, if any, assists at the questions of a run, and
 // how each backend is set up, in a table of its own.
@@ -389,8 +421,12 @@ func NewHook() Hook {
 	}
 }
 
-// emerge is Portage's command, which most built-in steps start.
-const emerge = "emerge"
+// emerge is Portage's command, which most built-in steps start, and
+// eselect Gentoo's tool for the news and the kernel's tree.
+const (
+	emerge  = "emerge"
+	eselect = "eselect"
+)
 
 // defaultInterval is how old a sync or a live package's build may be before
 // a run renews it.
@@ -438,7 +474,8 @@ func defaultKernel() Kernel {
 				Options:  []string{"--verbose", "--update", "--oneshot"},
 				Packages: Entries{"sys-kernel/linux-headers"},
 			},
-			Select: Step{Enabled: true, Command: []string{"eselect", "kernel", "set"}},
+			Select: KernelSelect{Tree: SelectAsk, Command: []string{eselect, "kernel", "set"}},
+			Backup: KernelBackup{Enabled: true, BackupDir: "/var/lib/emergup/kernel-backups"},
 		},
 		Hooks: Hooks{},
 	}
@@ -457,7 +494,7 @@ func Default() Config {
 				MinInterval: defaultInterval,
 				AlwaysSync:  Entries{},
 			},
-			News: Step{Enabled: true, Command: []string{"eselect", "news", "read", "new"}},
+			News: Step{Enabled: true, Command: []string{eselect, "news", "read", "new"}},
 			Update: Update{
 				Step:    Step{Enabled: true, Command: []string{emerge}},
 				Options: []string{"--verbose", "--update", "--deep", "--newuse", "--verbose-conflicts"},
