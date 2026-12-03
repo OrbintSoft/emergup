@@ -30,6 +30,11 @@ COPY tester.sudoers /etc/sudoers.d/tester
 RUN chmod 0440 /etc/sudoers.d/tester \
     && visudo --check --strict
 
+# The tests give a command its input through this script, inside the
+# container, rather than through the standard input of docker exec; it is
+# executable in the repository, and COPY keeps its mode.
+COPY emergup-test-input.sh /usr/local/bin/emergup-test-input
+
 COPY etc/ /etc/
 
 # The test repository: its upstream, then the synced copy Portage uses,

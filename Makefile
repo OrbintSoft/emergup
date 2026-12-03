@@ -46,7 +46,7 @@ HADOLINT      ?= $(DOCKER) run --rm --interactive docker.io/hadolint/hadolint:v2
 SHELLCHECK    ?= $(DOCKER) run --rm --volume '$(CURDIR):/mnt:ro' --workdir /mnt docker.io/koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
 
 # The shell scripts shellcheck lints.
-SHELL_SCRIPTS := $(wildcard test/integration/testdata/*/*.sh)
+SHELL_SCRIPTS := $(wildcard test/integration/image/*.sh test/integration/testdata/*/*.sh)
 
 BUILDDIR := bin
 BINARY   := emergup

@@ -50,9 +50,32 @@ const (
 	fakeAPI = "/usr/local/bin/emergup-test-api"
 )
 
-// interactive is the option of exec that gives a command its standard
-// input.
+// interactive is the option of exec that passes the standard input of
+// docker exec on to the command: only the runs whose input stays open while
+// they go on, in the background or on a terminal, use it. docker can fail
+// to end that input when the host is busy, so a command with all its input
+// at once gets it from feeder instead, inside the container.
 const interactive = "--interactive"
+
+// feeder is the script of the image that runs a command with the text of
+// its first argument on its standard input.
+const feeder = "/usr/local/bin/emergup-test-input"
+
+// execTimeout is the most a container command takes: one that waits for
+// what never comes fails its test, rather than the whole suite at its
+// timeout.
+const execTimeout = 5 * time.Minute
+
+// withInput returns the command line that runs args with input on their
+// standard input, through feeder; with no input, args alone, whose standard
+// input is then /dev/null.
+func withInput(input string, args []string) []string {
+	if input == "" {
+		return args
+	}
+
+	return slices.Concat([]string{feeder, input}, args)
+}
 
 // The users of the image.
 const (
@@ -115,7 +138,7 @@ func start(t *testing.T) *container {
 
 	ctr := &container{t: t, docker: cmp.Or(os.Getenv(dockerVariable), "docker"), id: "", snapshots: 0}
 
-	started := ctr.command(t.Context(), nil, "run", "--detach", "--rm", "--network", "none",
+	started := ctr.command(t.Context(), "run", "--detach", "--rm", "--network", "none",
 		"--volume", setting(t, binaryVariable)+":/usr/local/bin/emergup:ro",
 		"--volume", setting(t, apiVariable)+":"+fakeAPI+":ro",
 		setting(t, imageVariable), "sleep", "infinity")
@@ -127,7 +150,7 @@ func start(t *testing.T) *container {
 	ctx := context.WithoutCancel(t.Context())
 
 	t.Cleanup(func() {
-		removed := ctr.command(ctx, nil, "rm", "--force", ctr.id)
+		removed := ctr.command(ctx, "rm", "--force", ctr.id)
 		if removed.code != 0 {
 			t.Errorf("the container %s is not removed: %s", ctr.id, removed.stderr)
 		}
@@ -173,16 +196,13 @@ func (c *container) emergupWith(env []string, args ...string) result {
 func (c *container) emergupInputWith(env []string, input string, args ...string) result {
 	c.t.Helper()
 
-	options := make([]string, 0, 1+2*len(env))
-	options = append(options, interactive)
+	options := make([]string, 0, 2*len(env))
 
 	for _, variable := range env {
 		options = append(options, "--env", variable)
 	}
 
-	args = append([]string{program}, args...)
-
-	return c.command(c.t.Context(), strings.NewReader(input), c.execArgs(tester, options, args)...)
+	return c.command(c.t.Context(), c.execArgs(tester, options, withInput(input, append([]string{program}, args...)))...)
 }
 
 // emergupRun runs `emergup run` with options as tester, with input on its
@@ -211,7 +231,7 @@ func (c *container) emergupTerminal(env []string, args ...string) result {
 		options = append(options, "--env", variable)
 	}
 
-	return c.command(c.t.Context(), nil, c.execArgs(tester, options, append([]string{program}, args...))...)
+	return c.command(c.t.Context(), c.execArgs(tester, options, append([]string{program}, args...))...)
 }
 
 // runTimeout is how long a run in the background gets to end once it has
@@ -423,7 +443,7 @@ func (c *container) exists(path string) bool {
 func (c *container) install(source, target string) {
 	c.t.Helper()
 
-	copied := c.command(c.t.Context(), nil, "cp", source, c.id+":"+target)
+	copied := c.command(c.t.Context(), "cp", source, c.id+":"+target)
 	require.Equal(c.t, 0, copied.code, "%s is not copied: %s", source, copied.stderr)
 
 	c.root("chown", "root:root", target)
@@ -445,7 +465,7 @@ func (c *container) publish(name string) {
 func (c *container) publishTree(name string) {
 	c.t.Helper()
 
-	copied := c.command(c.t.Context(), nil, "cp", filepath.Join("testdata", name)+"/.", c.id+":"+upstream)
+	copied := c.command(c.t.Context(), "cp", filepath.Join("testdata", name)+"/.", c.id+":"+upstream)
 	require.Equal(c.t, 0, copied.code, "%s is not copied: %s", name, copied.stderr)
 
 	c.root("chown", "-R", "root:root", upstream)
@@ -508,7 +528,7 @@ func (c *container) dropIns(name string) {
 func (c *container) exec(user, input string, args ...string) result {
 	c.t.Helper()
 
-	return c.command(c.t.Context(), strings.NewReader(input), c.execArgs(user, []string{interactive}, args)...)
+	return c.command(c.t.Context(), c.execArgs(user, nil, withInput(input, args))...)
 }
 
 // execArgs returns the arguments of the container command that runs args
@@ -517,20 +537,27 @@ func (c *container) execArgs(user string, options, args []string) []string {
 	return slices.Concat([]string{"exec"}, options, []string{"--user", user, c.id}, args)
 }
 
-// command runs the container command with args, and input on its standard
-// input when it is not nil, and returns what it did; the test fails when
-// the command cannot run at all.
-func (c *container) command(ctx context.Context, input io.Reader, args ...string) result {
+// command runs the container command with args, with no standard input,
+// and returns what it did; the test fails when the command cannot run at
+// all, or does not end within execTimeout.
+func (c *container) command(ctx context.Context, args ...string) result {
 	c.t.Helper()
 
 	var stdout, stderr bytes.Buffer
 
-	cmd := exec.CommandContext(ctx, c.docker, args...) //nolint:gosec // The tests choose what runs.
-	cmd.Stdin = input
+	timed, cancel := context.WithTimeout(ctx, execTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(timed, c.docker, args...) //nolint:gosec // The tests choose what runs.
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
 	err := cmd.Run()
+
+	if errors.Is(timed.Err(), context.DeadlineExceeded) {
+		c.t.Fatalf("%s %s did not end within %s, with the output:\n%s%s", c.docker, strings.Join(args, " "),
+			execTimeout, stdout.String(), stderr.String())
+	}
 
 	var exitError *exec.ExitError
 	if err != nil && !errors.As(err, &exitError) {
