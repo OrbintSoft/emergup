@@ -49,7 +49,7 @@ const (
 func TestKernelStepNamesAreItsStepsInOrder(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"sources", "select", backupName, "configure"}, KernelStepNames())
+	assert.Equal(t, []string{"sources", "select", backupName, "configure", "build"}, KernelStepNames())
 }
 
 func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
@@ -59,8 +59,10 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 		MainFile: file("[kernel.steps.sources]\noptions = [\"--color=n\"]\npackages = [\"sys-kernel/linux-firmware\"]\n" +
 			"\n[kernel.steps.select]\ntree = \"eselect\"\ncommand = [\"eselect\", \"--brief\", \"kernel\", \"set\"]\n" +
 			"\n[kernel.steps.backup]\nenabled = false\nbackup-dir = \"/srv/kernels\"\n" +
-			"\n[kernel.steps.configure]\ntool = [\"make\", \"nconfig\"]\nvisual-diff-command = [\"meld\"]\n"),
-		dropIn("10-llvm.toml"): file("[kernel.steps.configure]\nhelp-command = [\"make\", \"LLVM=1\", \"helpnewconfig\"]\n"),
+			"\n[kernel.steps.configure]\ntool = [\"make\", \"nconfig\"]\nvisual-diff-command = [\"meld\"]\n" +
+			"\n[kernel.steps.build]\nportage-makeopts = false\n"),
+		dropIn("20-build.toml"): file("[kernel.steps.build]\ncommand = [\"make\", \"-j4\"]\n"),
+		dropIn("10-llvm.toml"):  file("[kernel.steps.configure]\nhelp-command = [\"make\", \"LLVM=1\", \"helpnewconfig\"]\n"),
 	})
 	require.NoError(t, err)
 
@@ -79,6 +81,7 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 			DiffCommand:       defaultDiff(),
 			VisualDiffCommand: []string{"meld"},
 		},
+		Build: KernelBuild{Step: Step{Enabled: true, Command: []string{makeProgram, "-j4"}}, PortageMakeopts: false},
 	}, cfg.Kernel.Steps)
 }
 
@@ -135,7 +138,7 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 	t.Parallel()
 
 	const kernelSteps = `expected "before-" or "after-" followed by run or a step of emergup kernel ` +
-		"(sources, select, backup, configure)"
+		"(sources, select, backup, configure, build)"
 
 	tests := []struct {
 		name    string
@@ -202,6 +205,10 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 		{
 			"empty configuration tool", "[kernel.steps.configure]\ntool = []\n",
 			2, 1, "kernel.steps.configure.tool", emptyCommand,
+		},
+		{
+			"empty build command", "[kernel.steps.build]\ncommand = []\n",
+			2, 1, "kernel.steps.build.command", emptyCommand,
 		},
 		{
 			"empty kernel help command", "[kernel.steps.configure]\nhelp-command = []\n",

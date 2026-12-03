@@ -90,6 +90,7 @@ func wantKernel() Kernel {
 				DiffCommand:       defaultDiff(),
 				VisualDiffCommand: []string{},
 			},
+			Build: KernelBuild{Step: Step{Enabled: true, Command: []string{makeProgram}}, PortageMakeopts: true},
 		},
 		Hooks: Hooks{},
 	}

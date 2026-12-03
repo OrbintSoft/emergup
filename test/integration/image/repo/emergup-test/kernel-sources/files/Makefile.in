@@ -10,14 +10,20 @@ SUBLEVEL = @SUBLEVEL@
 EXTRAVERSION = -emergup
 NAME = emergup test
 
-# The configuration targets that emergup kernel runs in the tree, as root,
-# instead of the kernel's: olddefconfig gives the configuration the new
+# The targets that emergup kernel runs in the tree, as root, instead of the
+# kernel's. The default one, the build, writes the release of the tree's
+# kernel where the kernel's build writes it. Of the configuration targets,
+# olddefconfig gives the configuration the new
 # option of the tests, once, and menuconfig, the configuration tool, sets
 # another without asking; helpnewconfig writes the help of the options of
 # the tree's own configuration that KCONFIG_CONFIG has no value for.
-.PHONY: olddefconfig menuconfig helpnewconfig
+.PHONY: all olddefconfig menuconfig helpnewconfig
 
 KCONFIG_CONFIG ?= .config
+
+all:
+	mkdir -p include/config
+	echo '$(VERSION).$(PATCHLEVEL).$(SUBLEVEL)$(EXTRAVERSION)' >include/config/kernel.release
 
 olddefconfig:
 	grep -q '^CONFIG_EMERGUP_NEW=' .config || echo 'CONFIG_EMERGUP_NEW=y' >>.config

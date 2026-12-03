@@ -22,6 +22,7 @@ import (
 // options action, and the target of make that writes the help.
 const (
 	helpTarget      = "helpnewconfig"
+	llvmOption      = "LLVM=1"
 	optionsFile     = kernelRunDir + "/options-linux-6.12.8-gentoo"
 	runningMakefile = "usr/src/linux-6.12.5-gentoo/Makefile"
 	optionsShown    = "show the options with their help\n==> the options are in " + optionsFile + "\n"
@@ -91,7 +92,7 @@ func TestConfigureShowsTheOptionsWithTheHelpCommand(t *testing.T) {
 	t.Parallel()
 
 	run := optionsRun(t, nil, 'v', 'o', ui.KeyEnter)
-	llvm := []string{makeProgram, "LLVM=1", helpTarget}
+	llvm := []string{makeProgram, llvmOption, helpTarget}
 	run.cfg.Kernel.Steps.Configure.HelpCommand = llvm
 
 	outcome, commands, _ := configured(t, run)

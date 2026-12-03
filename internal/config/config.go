@@ -33,6 +33,7 @@ type KernelSteps struct {
 	Select    KernelSelect    `toml:"select"`
 	Backup    KernelBackup    `toml:"backup"`
 	Configure KernelConfigure `toml:"configure"`
+	Build     KernelBuild     `toml:"build"`
 }
 
 // KernelSources updates the package of the running kernel's sources and
@@ -78,6 +79,15 @@ type KernelConfigure struct {
 	HelpCommand       []string `toml:"help-command"`
 	DiffCommand       []string `toml:"diff-command"`
 	VisualDiffCommand []string `toml:"visual-diff-command"`
+}
+
+// KernelBuild builds the kernel in the tree chosen: Command, such as make,
+// runs there as root; with PortageMakeopts, emergup adds Portage's MAKEOPTS
+// after it.
+type KernelBuild struct {
+	Step
+
+	PortageMakeopts bool `toml:"portage-makeopts"`
 }
 
 // SelectTree chooses how the select step of `emergup kernel` chooses the
@@ -504,6 +514,7 @@ func defaultKernel() Kernel {
 				DiffCommand:       []string{"diff", "--unified", "--color=auto"},
 				VisualDiffCommand: []string{},
 			},
+			Build: KernelBuild{Step: Step{Enabled: true, Command: []string{makeTool}}, PortageMakeopts: true},
 		},
 		Hooks: Hooks{},
 	}

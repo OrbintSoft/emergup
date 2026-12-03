@@ -1582,7 +1582,27 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         without it. The integration tests stand in for helpnewconfig
         with a script of the image: the options a tree knows are those of
         its own `.config`.
-- [ ] **11.3** `build`, `modules` with its check, and `install`.
+- [~] **11.3** `build`, `modules` with its check, and `install`. Three
+      PRs, one for each step, decided with the maintainer on 2026-12-03:
+      - `build` (KRN-6): `command`, `make`, with Portage's `MAKEOPTS`
+        after it (`portageq envvar MAKEOPTS`; status 1, not set: none)
+        unless `portage-makeopts` is false, for whoever chooses the jobs
+        in the command; as root, in the tree. The release built is read
+        from the tree (`include/config/kernel.release`) and added to the
+        record of the upgrade; the later steps read it there too, so that
+        a build skipped, done by an earlier attempt, does not stop them.
+      - `modules` (KRN-7): `make modules_install`, then, when packages
+        own files under `/lib/modules/<running release>` (`portageq
+        owners`, which matches directories), `emerge` with `options`,
+        `--oneshot --usepkg=n` by default (no entry in the world sets, no
+        binary package built for another kernel), and `@module-rebuild`;
+        then each of those packages must own files under
+        `/lib/modules/<new release>`.
+      - `install` (KRN-8): the `[kernel.steps.bootloader]` table arrives
+        here with `command` and `check-files`, which `install` saves with
+        the listing of `/boot` in the upgrade's backup directory, made
+        when `backup` did not run; the bootloader step and its checks are
+        11.4's. Then `make install`, as root, in the tree.
 - [ ] **11.4** `initramfs` and `bootloader`, with their checks, the
       check at the start, and a failure after `install`.
 - [ ] **11.5** `clean`.
