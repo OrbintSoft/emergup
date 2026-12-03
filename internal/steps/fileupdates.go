@@ -159,10 +159,10 @@ func settledOutcome(files []fileToSettle, postponed map[string]string, merged []
 	}
 
 	if len(rows) == len(files) {
-		return pipeline.Outcome{Status: pipeline.Skipped, Reason: allPostponed, Notes: notes}
+		return pipeline.Outcome{Status: pipeline.Skipped, Reason: allPostponed, Notes: notes, Last: false}
 	}
 
-	return pipeline.Outcome{Status: pipeline.Succeeded, Reason: "", Notes: notes}
+	return pipeline.Outcome{Status: pipeline.Succeeded, Reason: "", Notes: notes, Last: false}
 }
 
 // inspect finds, for each pending file, whether it can be replaced, whether

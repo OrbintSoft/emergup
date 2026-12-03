@@ -189,7 +189,7 @@ func TestPreservedRebuildFails(t *testing.T) {
 			"could not list the preserved libraries: portageq exited with status 2",
 		},
 		{
-			"when portageq does not start",
+			whenPortageqDoesNotStart,
 			[]runnertest.Answer{{Err: errCannotStart}},
 			"could not list the preserved libraries: " + errCannotStart.Error(),
 		},

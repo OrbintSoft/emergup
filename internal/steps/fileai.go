@@ -10,7 +10,6 @@ import (
 
 	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
-	"github.com/OrbintSoft/emergup/internal/runner"
 	"github.com/OrbintSoft/emergup/internal/ui"
 )
 
@@ -131,30 +130,19 @@ func (s *settler) content(title, file string) ai.Part {
 }
 
 // owner names the packages Portage says file belongs to, asked
-// unprivileged; unknownOwner when it names none, as when it exits with 1
-// having found none.
+// unprivileged; unknownOwner when it names none, or cannot say.
 func (s *settler) owner(ctx context.Context, file string) string {
-	result, err := s.env.Runner.Run(ctx, runner.Command{
-		Args: []string{portageq, "owners", "/", file}, Mode: runner.Capture, Root: false,
-		Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",
-	})
-	if err != nil {
+	owners, err := ownersOf(ctx, s.env.Runner, file)
+	if err != nil || len(owners) == 0 {
 		return unknownOwner
 	}
 
-	var owners []string
-
-	for line := range strings.Lines(string(result.Output)) {
-		if name := strings.TrimSpace(line); name != "" && !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
-			owners = append(owners, name)
-		}
+	names := make([]string, 0, len(owners))
+	for _, owner := range owners {
+		names = append(names, owner.pkg)
 	}
 
-	if len(owners) == 0 {
-		return unknownOwner
-	}
-
-	return strings.Join(owners, ", ")
+	return strings.Join(names, ", ")
 }
 
 // installMergeOfAI writes merged, the file the AI merged, as the merge of

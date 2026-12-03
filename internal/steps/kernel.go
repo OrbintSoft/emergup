@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package steps
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/OrbintSoft/emergup/internal/config"
+	"github.com/OrbintSoft/emergup/internal/pipeline"
+	"github.com/OrbintSoft/emergup/internal/runner"
+)
+
+// ErrDistributionKernel is the error of `emergup kernel` on a distribution
+// kernel, which the update of the other packages builds or installs.
+var ErrDistributionKernel = errors.New("a distribution kernel")
+
+// errNoRelease is the error of a uname that printed no release.
+var errNoRelease = errors.New("uname -r printed nothing")
+
+// modulesDir holds the modules of each kernel release; the build link of a
+// release names the tree it was built from.
+const modulesDir = "/lib/modules"
+
+// distributionEclass is the eclass of every distribution kernel, those its
+// package builds and those it installs from a binary.
+const distributionEclass = "kernel-install"
+
+// versionEnd matches the version, revision included, that ends the full
+// name of a package: "-6.12.5-r1" in "gentoo-sources-6.12.5-r1".
+var versionEnd = regexp.MustCompile(`-[0-9]+(\.[0-9]+)*[a-z]?(_(alpha|beta|pre|rc|p)[0-9]*)*(-r[0-9]+)?$`)
+
+// Kernel finds the running kernel and returns the steps of `emergup
+// kernel` that cfg sets up for it, in the order of its [kernel.steps]
+// section. It fails on a distribution kernel (ErrDistributionKernel), and
+// when it cannot find the running kernel's release or ask Portage about
+// its tree.
+func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, _ Options) ([]pipeline.Step, error) {
+	running, err := findRunningKernel(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+
+	return []pipeline.Step{
+		sourcesStep{config: cfg.Kernel.Steps.Sources, running: running},
+		selectStep{config: cfg.Kernel.Steps.Select, running: running},
+	}, nil
+}
+
+// runningKernel is the kernel emergup runs on.
+type runningKernel struct {
+	// release is what uname -r says, such as "6.12.5-gentoo".
+	release string
+	// tree is the directory of its sources; "" when it is not found.
+	tree string
+	// pkg is the installed package that owns tree, with its version, such
+	// as "sys-kernel/gentoo-sources-6.12.5"; "" when there is none, and
+	// unknown then says why.
+	pkg     string
+	unknown string
+}
+
+// findRunningKernel finds the running kernel: its release, its tree, and
+// the package of the tree, which must not be a distribution kernel. Its
+// queries change nothing, so they run unprivileged.
+func findRunningKernel(ctx context.Context, env pipeline.Env) (runningKernel, error) {
+	release, err := runningRelease(ctx, env.Runner)
+	if err != nil {
+		return runningKernel{}, err
+	}
+
+	running := runningKernel{release: release, tree: "", pkg: "", unknown: ""}
+
+	running.tree, running.unknown = builtFrom(env.Root, release)
+	if running.tree == "" {
+		return running, nil
+	}
+
+	owners, err := ownersOf(ctx, env.Runner, running.tree)
+	if err != nil {
+		return runningKernel{}, fmt.Errorf("could not find the package of %s: %w", running.tree, err)
+	}
+
+	if len(owners) == 0 {
+		running.unknown = "no package owns " + running.tree
+
+		return running, nil
+	}
+
+	running.pkg = owners[0].pkg
+
+	distribution, err := isDistributionKernel(ctx, env, running.pkg)
+	if err != nil {
+		return runningKernel{}, err
+	}
+
+	if distribution {
+		return runningKernel{}, fmt.Errorf("the running kernel, %s, comes from %s, %w, which emergup run updates "+
+			"with the other packages: emergup kernel upgrades a kernel built from sources",
+			release, running.pkg, ErrDistributionKernel)
+	}
+
+	return running, nil
+}
+
+// runningRelease returns the release of the running kernel, as uname -r
+// says it.
+func runningRelease(ctx context.Context, run runner.Runner) (string, error) {
+	command := []string{"uname", "-r"}
+
+	result, err := run.Run(ctx, runner.Command{
+		Args: command, Mode: runner.Capture, Root: false, Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",
+	})
+	if err != nil {
+		return "", fmt.Errorf("could not find the running kernel's release: %w", err)
+	}
+
+	if result.ExitCode != 0 {
+		return "", fmt.Errorf("could not find the running kernel's release: %w",
+			exitError{command: command[0], code: result.ExitCode})
+	}
+
+	release := strings.TrimSpace(string(result.Output))
+	if release == "" {
+		return "", fmt.Errorf("could not find the running kernel's release: %w", errNoRelease)
+	}
+
+	return release, nil
+}
+
+// builtFrom returns the tree that the kernel release was built from, as
+// the build link of its modules names it, or "" and why it is not found.
+func builtFrom(root fs.FS, release string) (string, string) {
+	link := path.Join(modulesDir, release, "build")
+	name := strings.TrimPrefix(link, "/")
+
+	info, err := fs.Lstat(root, name)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", "there is no " + link
+	case err != nil:
+		return "", fmt.Sprintf("could not read %s: %v", link, err)
+	case info.Mode()&fs.ModeSymlink == 0:
+		return "", link + " is not a link to the tree"
+	}
+
+	target, err := fs.ReadLink(root, name)
+	if err != nil {
+		return "", fmt.Sprintf("could not read %s: %v", link, err)
+	}
+
+	if !path.IsAbs(target) {
+		target = path.Join(path.Dir(link), target)
+	}
+
+	return path.Clean(target), ""
+}
+
+// isDistributionKernel reports whether the installed package pkg is a
+// distribution kernel, as the eclasses Portage recorded for it say. A
+// package that inherits none has no record of them.
+func isDistributionKernel(ctx context.Context, env pipeline.Env, pkg string) (bool, error) {
+	database, err := packageDatabase(ctx, env.Runner)
+	if err != nil {
+		return false, err
+	}
+
+	inherited := path.Join(strings.TrimPrefix(path.Clean(database), "/"), pkg, "INHERITED")
+
+	eclasses, err := fs.ReadFile(env.Root, inherited)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("could not read the eclasses of %s: %w", pkg, err)
+	}
+
+	return slices.Contains(strings.Fields(string(eclasses)), distributionEclass), nil
+}
+
+// packageName returns the category and name of pkg, an installed package
+// with its version: "sys-kernel/gentoo-sources" for
+// "sys-kernel/gentoo-sources-6.12.5".
+func packageName(pkg string) string {
+	name, _ := splitPackage(pkg)
+
+	return name
+}
+
+// splitPackage returns the category and name of pkg, an installed package
+// with its version, and that version: "sys-kernel/gentoo-sources" and
+// "6.12.5" for "sys-kernel/gentoo-sources-6.12.5"; pkg and "" when it ends
+// with no version.
+func splitPackage(pkg string) (string, string) {
+	if loc := versionEnd.FindStringIndex(pkg); loc != nil {
+		return pkg[:loc[0]], pkg[loc[0]+1:]
+	}
+
+	return pkg, ""
+}

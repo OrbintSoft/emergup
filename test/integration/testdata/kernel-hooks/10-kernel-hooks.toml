@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Hooks of `emergup kernel` before and after it and after its select step,
+# and a hook of `emergup run`, which `emergup kernel` does not run. Each one
+# is the hook of the tests, which records its context.
+
+[kernel.hooks.backup]
+at = "before-run"
+command = ["/usr/local/bin/emergup-test-hook"]
+
+[kernel.hooks.chosen]
+at = "after-select"
+command = ["/usr/local/bin/emergup-test-hook"]
+
+[kernel.hooks.notify]
+at = "after-run"
+command = ["/usr/local/bin/emergup-test-hook"]
+
+[hooks.check]
+at = "before-run"
+command = ["/usr/local/bin/emergup-test-hook"]

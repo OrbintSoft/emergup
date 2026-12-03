@@ -33,10 +33,11 @@ RUN chmod 0440 /etc/sudoers.d/tester \
 COPY etc/ /etc/
 
 # The test repository: its upstream, then the synced copy Portage uses,
-# with the package installed that the update tests upgrade. Last, the news
-# items emerge marked unread, those of the Gentoo tree, are read, so that a
-# run finds none unread: a test publishes the news it needs.
+# with the package installed that the update tests upgrade, and the kernel
+# sources that the running kernel of the kernel tests is built from. Last,
+# the news items emerge marked unread, those of the Gentoo tree, are read,
+# so that a run finds none unread: a test publishes the news it needs.
 COPY repo/ /srv/emergup-test/
 RUN emerge --sync emergup-test \
-    && emerge --quiet emergup-test/upgrade \
+    && emerge --quiet emergup-test/upgrade emergup-test/kernel-sources \
     && eselect news read --quiet all

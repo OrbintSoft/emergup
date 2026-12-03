@@ -50,6 +50,11 @@ const (
 	// and shows nothing; the log records only the command and its end: for
 	// a command whose output only an AI reads.
 	Quiet
+	// Query collects standard output in Result.Output, as Capture does,
+	// and copies both to the log, but shows nothing: for a query whose
+	// answer emergup reads, and whose complaints on standard error, such
+	// as the files no package owns, are not for the user.
+	Query
 )
 
 // Command is a program to run, with its arguments, and its Mode.
@@ -159,7 +164,7 @@ func (e *Exec) Run(ctx context.Context, cmd Command) (Result, error) {
 
 	result := Result{ExitCode: 0, Output: nil, Duration: time.Since(start)}
 
-	if cmd.Mode == Capture || cmd.Mode == StreamCapture {
+	if cmd.Mode == Capture || cmd.Mode == StreamCapture || cmd.Mode == Query {
 		result.Output = output.Bytes()
 	}
 
@@ -210,6 +215,9 @@ func (e *Exec) connect(child *exec.Cmd, cmd Command, log io.Writer, watch *watch
 	case StreamCapture:
 		child.Stdout = io.MultiWriter(orDiscard(e.Stdout), logged(), output)
 		child.Stderr = io.MultiWriter(orDiscard(e.Stderr), logged())
+	case Query:
+		child.Stdout = io.MultiWriter(output, logged())
+		child.Stderr = logged()
 	case Save, Quiet:
 		return e.connectInto(child, cmd, logged)
 	default:

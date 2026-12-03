@@ -596,3 +596,57 @@ func TestRunWritesTheNotesOfTheStepsAfterTheSummary(t *testing.T) {
 	require.Len(t, report.Steps, 1)
 	assert.Equal(t, notes, report.Steps[0].Notes)
 }
+
+func TestAStepCanLeaveTheRunNothingToDo(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.yes = true
+	rig.hooks = []pipeline.Hook{
+		hook("after-select", pipeline.After, "select"), hook("before-configure", pipeline.Before, "configure"),
+		hook("after-configure", pipeline.After, "configure"), hook("after-run", pipeline.After, pipeline.RunStep),
+	}
+
+	configure := rig.step("configure", time.Second, pipeline.Success())
+	disabled := rig.step("clean", time.Second, pipeline.Success())
+	disabled.disabled = true
+
+	report := rig.run(t.Context(),
+		rig.step("sources", 5*time.Second, pipeline.Success()),
+		rig.step("select", time.Second, pipeline.NothingLeft("no tree is newer than the running kernel")),
+		configure,
+		disabled,
+	)
+
+	assert.Contains(t, rig.out.String(), "==> [2/3] select: do select\n"+withYes+
+		"==> select skipped: no tree is newer than the running kernel\n"+
+		"==> hook after-select (after select): run-after-select\n"+
+		"==> hook after-run (after the run): run-after-run\n"+
+		summary+
+		"    sources    succeeded      5s\n"+
+		"    select     skipped        1s  no tree is newer than the running kernel\n"+
+		"    configure  not run            nothing left to do\n"+
+		"    clean      disabled\n"+
+		"==> The run finished in 6s.\n")
+	assert.False(t, configure.ran)
+	assert.Equal(t, ran("after-select", "after-run"), rig.programs(), "no hook of a step left")
+	assert.Equal(t, pipeline.RunFinished, report.Result)
+	assert.True(t, report.Steps[1].Last)
+	assert.False(t, report.Steps[0].Last)
+}
+
+func TestAFailedStepLeavesTheRestToDo(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t, ui.KeyEnter, 's', ui.KeyEnter)
+
+	failed := pipeline.Fail("emerge exited with status 1")
+	failed.Last = true
+	next := rig.step("configure", time.Second, pipeline.Success())
+
+	report := rig.run(t.Context(), rig.step("select", time.Second, failed), next)
+
+	assert.True(t, next.ran, "passed over, the failed step leaves the next one to run")
+	assert.False(t, report.Steps[0].Last)
+	assert.Equal(t, pipeline.RunFailed, report.Result)
+}

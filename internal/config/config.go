@@ -16,6 +16,31 @@ type Config struct {
 	Colors      Colors      `toml:"colors"`
 	Runs        Runs        `toml:"runs"`
 	AI          AI          `toml:"ai"`
+	Kernel      Kernel      `toml:"kernel"`
+}
+
+// Kernel is the configuration of `emergup kernel`, which upgrades a kernel
+// built from sources: its steps, and its hooks, apart from those of a run.
+type Kernel struct {
+	Steps KernelSteps `toml:"steps"`
+	Hooks Hooks       `toml:"hooks"`
+}
+
+// KernelSteps holds the steps of `emergup kernel`, in the order it performs
+// them.
+type KernelSteps struct {
+	Sources KernelSources `toml:"sources"`
+	Select  Step          `toml:"select"`
+}
+
+// KernelSources updates the package of the running kernel's sources and
+// Packages: its command, then Options and the packages, after a --pretend.
+type KernelSources struct {
+	Step
+
+	Options []string `toml:"options"`
+	// Packages are updated with the sources, such as the kernel's headers.
+	Packages Entries `toml:"packages"`
 }
 
 // AI says which backend, if any, assists at the questions of a run, and
@@ -403,6 +428,22 @@ func defaultFileUpdates() FileUpdates {
 	}
 }
 
+// defaultKernel returns the default of `emergup kernel`: its steps
+// enabled, the headers updated with the sources, and no hooks.
+func defaultKernel() Kernel {
+	return Kernel{
+		Steps: KernelSteps{
+			Sources: KernelSources{
+				Step:     Step{Enabled: true, Command: []string{emerge}},
+				Options:  []string{"--verbose", "--update", "--oneshot"},
+				Packages: Entries{"sys-kernel/linux-headers"},
+			},
+			Select: Step{Enabled: true, Command: []string{"eselect", "kernel", "set"}},
+		},
+		Hooks: Hooks{},
+	}
+}
+
 // Default returns the generic defaults, a new value on every call. They suit
 // any Gentoo system: every built-in step enabled, running Portage's own tools,
 // nothing excluded or always synced, and no custom steps or hooks. The colours are among the sixteen
@@ -443,7 +484,8 @@ func Default() Config {
 			Failure: style(bold, named(red)),
 			Notice:  style(0, named(magenta)),
 		},
-		Runs: Runs{Keep: defaultKeep},
+		Runs:   Runs{Keep: defaultKeep},
+		Kernel: defaultKernel(),
 		AI: AI{
 			Backend:    BackendNone,
 			ClaudeCode: ClaudeCodeBackend{Command: []string{"claude", "--safe-mode"}},

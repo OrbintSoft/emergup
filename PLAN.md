@@ -110,7 +110,12 @@ split into sub-steps in a gitignored `<activity>-steps.md`.
   JSON embedded in the binary): the unit tests compare what the API is sent
   with the file, and each schema with the input the tool decodes.
   pkgcheck is not used on the synthetic ebuilds: it needs the Gentoo tree and
-  judges ebuilds meant for a real repository. The two C sources of the test
+  judges ebuilds meant for a real repository; nor on the stand-in eclass of
+  the kernel tests (`kernel-install`), which Portage reads when a test
+  installs the distribution kernel. The template of the kernel trees'
+  Makefile (`files/Makefile.in`, variables only) has no linter: checkmake
+  judges a project's Makefile, and the kernel tests read the version it
+  gives. The two C sources of the test
   library and program have no linter either: a few lines each, compiled by
   their ebuilds in the tests that need them. The shell scripts, the first
   being the hook of the integration tests, are linted by shellcheck (`make
@@ -1483,7 +1488,30 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
       KRN-15, AI-15 and AI-16, all planned. The example configuration
       gets the keys of `[kernel]` with the step that reads them, as its
       test wants every key it shows to be one the code knows.
-- [ ] **11.1** `emergup kernel` and its hooks, `sources` and `select`.
+- [x] **11.1** `emergup kernel` and its hooks, `sources` and `select`
+      (KRN-2, KRN-3 done; KRN-1, KRN-13 partial).
+      - `emergup kernel` (`-y`, `-p`) runs on the engine of `run`, with
+        its lock and run directories, and its own hooks
+        (`[kernel.hooks]`, checked against `[kernel.steps]`). Before any
+        hook it finds the running kernel: `uname -r`, the tree of
+        `/lib/modules/<release>/build`, its package (`portageq owners`),
+        and refuses a distribution kernel (the eclass `kernel-install`)
+        with status 1.
+      - `sources`: pretend, question, `emerge --update --oneshot` of the
+        running kernel's package and `packages`; without that package,
+        `packages` alone, saying so.
+      - `select`: the trees of `/usr/src/linux-*`, by their packages'
+        versions in Portage's order (PMS), or their Makefile's; Enter the
+        newest, `o` another newer one, `l` the list, `a` abort; `eselect
+        kernel set`, elevated. With none newer the run ends
+        (`Outcome.Last`, new in the pipeline: the later steps and their
+        hooks do not run).
+      - The runner's mode `Query` keeps what `portageq owners` says of the
+        files no package owns out of the terminal (in the log only).
+      - The integration image installs synthetic kernel sources; a fake
+        `uname` and the modules link make them the running kernel.
+      - Open for 11.2: the chosen tree is not kept for the later steps
+        yet, and which tree they build with `select` disabled.
 - [ ] **11.2** `backup`, and `configure` with its question.
 - [ ] **11.3** `build`, `modules` with its check, and `install`.
 - [ ] **11.4** `initramfs` and `bootloader`, with their checks, the

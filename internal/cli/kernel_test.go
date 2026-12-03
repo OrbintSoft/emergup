@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package cli_test
+
+import (
+	"io/fs"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/OrbintSoft/emergup/internal/lock"
+	"github.com/OrbintSoft/emergup/internal/runner"
+)
+
+// commandKernel is the command that upgrades a kernel.
+const commandKernel = "kernel"
+
+// The running kernel of the kernel sessions, and the queries that find it.
+const (
+	kernelRelease  = "6.12.5-gentoo"
+	kernelTree     = "/usr/src/linux-6.12.5-gentoo"
+	kernelPackage  = "sys-kernel/gentoo-sources-6.12.5"
+	kindUname      = "uname -r"
+	kindOwners     = "portageq owners"
+	kernelEclasses = "var/db/pkg/" + kernelPackage + "/INHERITED"
+)
+
+// newKernelSession returns a session, with the kernel hooks of
+// kernelHooksConfig, whose running kernel was built from the sources of
+// gentoo-sources.
+func newKernelSession(t *testing.T) *session {
+	t.Helper()
+
+	sess := newSession(t)
+	sess.root = kernelRoot(kernelHooksConfig, "kernel-2\n")
+	sess.runner.outputs[kindUname] = kernelRelease + "\n"
+	sess.runner.outputs[kindOwners] = kernelPackage + "\n\t" + kernelTree + "\n"
+
+	return sess
+}
+
+// kernelRoot returns a root file system with the configuration file
+// config, whose running kernel was built from the tree of a package that
+// inherits eclasses.
+func kernelRoot(config, eclasses string) fstest.MapFS {
+	return fstest.MapFS{
+		configFile:                        {Data: []byte(config)},
+		"lib/modules/6.12.5-gentoo/build": {Data: []byte(kernelTree), Mode: fs.ModeSymlink},
+		kernelEclasses:                    {Data: []byte(eclasses)},
+	}
+}
+
+// asRoot returns the commands of commands that run as root.
+func asRoot(commands []runner.Command) []runner.Command {
+	var root []runner.Command
+
+	for _, command := range commands {
+		if command.Root {
+			root = append(root, command)
+		}
+	}
+
+	return root
+}
+
+// kernelHooksConfig sets a hook before and after the whole of `emergup
+// kernel`, and one before the whole of a run, which `kernel` does not run.
+const kernelHooksConfig = "[kernel.hooks.backup]\nat = \"before-run\"\ncommand = [\"/usr/local/bin/backup\"]\n\n" +
+	"[kernel.hooks.notify]\nat = \"after-run\"\ncommand = [\"/usr/local/bin/notify\", \"kernel\"]\n\n" +
+	"[hooks.check]\nat = \"before-run\"\ncommand = [\"/usr/local/bin/check\"]\n"
+
+func TestKernelRunsItsOwnHooks(t *testing.T) {
+	t.Parallel()
+
+	sess := newKernelSession(t)
+	sess.keys.silent = true
+
+	code, stdout, stderr := sess.run(t, commandKernel, optionYes)
+	assert.Equal(t, 0, code)
+	assert.Empty(t, stderr)
+	assert.True(t, strings.HasPrefix(stdout, "==> hook backup (before the run): /usr/local/bin/backup\n"), stdout)
+	assert.Contains(t, stdout, "==> hook notify (after the run): /usr/local/bin/notify kernel\n==> Summary\n")
+	assert.True(t, strings.HasSuffix(stdout, finished+logLine), stdout)
+	assert.NotContains(t, stdout, "check", "the hooks of a run are not the kernel's")
+
+	hooks := hookCommands(sess.runner.Commands())
+	if assert.Len(t, hooks, 2) {
+		assert.Equal(t, []string{"/usr/local/bin/backup"}, hooks[0].Args)
+		assert.Contains(t, hooks[0].Env, "EMERGUP_RUN_DIR="+runDir, "a run directory of its own")
+	}
+
+	assert.True(t, sess.lock.locked, "kernel takes the lock of the runs")
+	assert.True(t, sess.lock.released)
+}
+
+func TestKernelRefusesToStartWhileARunIsActive(t *testing.T) {
+	t.Parallel()
+
+	sess := newSession(t)
+	sess.lock.err = &lock.HeldError{PID: 1234}
+	sess.keys.silent = true
+
+	code, stdout, _ := sess.run(t, commandKernel, "-y")
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "==> another emergup run of this user is active: process 1234\n", stdout)
+}
+
+func TestKernelPretendShowsItsHooksAndRunsNothing(t *testing.T) {
+	t.Parallel()
+
+	for _, option := range []string{optionPretend, "-p"} {
+		t.Run(option, func(t *testing.T) {
+			t.Parallel()
+
+			sess := newKernelSession(t)
+			sess.lock.err = &lock.HeldError{PID: 1234}
+			sess.keys.silent = true
+
+			code, stdout, stderr := sess.run(t, commandKernel, option)
+			assert.Equal(t, 0, code, "a pretend takes no lock")
+			assert.Empty(t, stderr)
+			assert.Equal(t, "    hook backup (before the run): /usr/local/bin/backup\n"+
+				"==> [1/2] sources: update the kernel sources\n"+
+				"    emerge --verbose --update --oneshot --pretend --color=n "+
+				"sys-kernel/gentoo-sources sys-kernel/linux-headers\n"+
+				"    then, once confirmed: emerge --verbose --update --oneshot --color=n "+
+				"sys-kernel/gentoo-sources sys-kernel/linux-headers\n"+
+				"==> [2/2] select: choose the tree to build\n"+
+				"    no installed tree is newer than the running kernel, 6.12.5-gentoo: the run would end here\n"+
+				"    hook notify (after the run): /usr/local/bin/notify kernel\n", stdout)
+			assert.Len(t, sess.runner.Commands(), 3, "the queries that find the running kernel")
+			assert.Empty(t, asRoot(sess.runner.Commands()), "nothing as root")
+			assert.False(t, sess.runs.created, "no run directory")
+		})
+	}
+}
+
+func TestKernelUsageErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"an unknown option", []string{commandKernel, "--force-sync"}, `emergup kernel: unknown option "--force-sync"`},
+		{"an argument", []string{commandKernel, "6.12"}, `emergup kernel: unexpected argument "6.12"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sess := newSession(t)
+			sess.keys.silent = true
+
+			code, stdout, stderr := sess.run(t, tt.args...)
+			assert.Equal(t, 2, code)
+			assert.Empty(t, stdout)
+			assert.Contains(t, stderr, tt.want+"\n\n"+usageLine)
+		})
+	}
+}
+
+func TestKernelRefusesADistributionKernel(t *testing.T) {
+	t.Parallel()
+
+	for _, option := range []string{optionYes, optionPretend} {
+		t.Run(option, func(t *testing.T) {
+			t.Parallel()
+
+			sess := newKernelSession(t)
+			sess.root = kernelRoot(kernelHooksConfig, "kernel-build kernel-install\n")
+			sess.keys.silent = true
+
+			code, stdout, stderr := sess.run(t, commandKernel, option)
+			assert.Equal(t, 1, code)
+			assert.Empty(t, stderr)
+			assert.True(t, strings.HasPrefix(stdout, "==> the running kernel, 6.12.5-gentoo, comes from "+
+				kernelPackage+", a distribution kernel, which emergup run updates with the other packages: "+
+				"emergup kernel upgrades a kernel built from sources\n"), stdout)
+			assert.Empty(t, hookCommands(sess.runner.Commands()), "no hook runs")
+			assert.Empty(t, asRoot(sess.runner.Commands()), "nothing as root")
+			assert.NotContains(t, stdout, "sources:", "no step runs")
+		})
+	}
+}
+
+func TestKernelEndsWhenItCannotFindTheRunningKernel(t *testing.T) {
+	t.Parallel()
+
+	sess := newKernelSession(t)
+	sess.runner.codes = map[string]int{kindUname: 1}
+	sess.keys.silent = true
+
+	code, stdout, _ := sess.run(t, commandKernel, optionYes)
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "==> could not find the running kernel's release: uname exited with status 1\n"+logLine, stdout)
+	assert.Empty(t, hookCommands(sess.runner.Commands()), "no hook runs")
+}
+
+func TestKernelSelectsTheNewestTree(t *testing.T) {
+	t.Parallel()
+
+	root := kernelRoot(kernelHooksConfig, "kernel-2\n")
+	root["usr/src/linux-6.12.5-gentoo/Makefile"] = &fstest.MapFile{Data: []byte("all:\n")}
+	root["usr/src/linux-6.12.8-gentoo/Makefile"] = &fstest.MapFile{Data: []byte("all:\n")}
+
+	sess := newKernelSession(t)
+	sess.root = root
+	sess.runner.outputs[kindOwners] = kernelPackage + "\n\t" + kernelTree + "\n" +
+		"sys-kernel/gentoo-sources-6.12.8\n\t/usr/src/linux-6.12.8-gentoo\n"
+	sess.keys.silent = true
+
+	code, stdout, stderr := sess.run(t, commandKernel, optionYes)
+	assert.Equal(t, 0, code)
+	assert.Empty(t, stderr)
+	assert.Contains(t, stdout, "==> [2/2] select: choose the tree to build\n"+
+		"==> 1 installed tree is newer than the running kernel, 6.12.5-gentoo\n"+
+		"==> Select the newest, linux-6.12.8-gentoo? [Y/l/a/?] select it (--yes)\n")
+
+	elevated := asRoot(sess.runner.Commands())
+	if assert.NotEmpty(t, elevated) {
+		assert.Equal(t, []string{sudo, "eselect", "kernel", "set", "linux-6.12.8-gentoo"}, elevated[len(elevated)-1].Args)
+	}
+}

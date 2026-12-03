@@ -114,6 +114,25 @@ func TestCaptureCollectsStandardOutput(t *testing.T) {
 	assert.Contains(t, out.log.String(), "warning\n")
 }
 
+func TestQueryCollectsStandardOutputAndOnlyLogsStandardError(t *testing.T) {
+	t.Parallel()
+
+	exec, out := newExec("")
+
+	result, err := exec.Run(t.Context(), childCommand(runner.Query, "out:data", "bold:none of these", "exit:1"))
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.ExitCode)
+	assert.Equal(t, "data\n", string(result.Output))
+
+	assert.Empty(t, out.stdout.String())
+	assert.Empty(t, out.stderr.String(), "nothing is shown")
+
+	log := out.log.String()
+	assert.Contains(t, log, "\ndata\n")
+	assert.Contains(t, log, "\nnone of these\n")
+	assert.NotContains(t, log, "\x1b")
+}
+
 func TestStreamCaptureShowsAndCollectsTheOutput(t *testing.T) {
 	t.Parallel()
 
@@ -152,7 +171,7 @@ func TestTerminalConnectsTheStandardStreams(t *testing.T) {
 func TestStreamAndCaptureGiveNoStandardInput(t *testing.T) {
 	t.Parallel()
 
-	for _, mode := range []runner.Mode{runner.Stream, runner.Capture, runner.StreamCapture} {
+	for _, mode := range []runner.Mode{runner.Stream, runner.Capture, runner.StreamCapture, runner.Query} {
 		exec, out := newExec("typed\n")
 
 		result, err := exec.Run(t.Context(), childCommand(mode, "echo-stdin"))

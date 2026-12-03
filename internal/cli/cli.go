@@ -58,6 +58,9 @@ commands:
     -y, --yes      take the usual answer to every question
     -p, --pretend  show the steps and what they would run, and run nothing
     --force-sync   sync every repository, however recently it was synced
+  kernel         upgrade a kernel built from sources, step by step
+    -y, --yes      take the usual answer to every question
+    -p, --pretend  show the steps and what they would run, and run nothing
   news           list the unread news items and offer to read them
     --all          list every news item, those read too, and ask nothing
   config check   validate the configuration files and report each problem
@@ -133,6 +136,10 @@ func Main(ctx context.Context, env Env, invokedAs string, args []string) int {
 	}
 
 	command, rest := args[0], args[1:]
+	if subcommand, known := subcommands()[command]; known {
+		return subcommand(ctx, env, prog, rest)
+	}
+
 	switch command {
 	case "version", "--version":
 		if len(rest) > 0 {
@@ -150,14 +157,20 @@ func Main(ctx context.Context, env Env, invokedAs string, args []string) int {
 		printUsage(stdout, prog)
 
 		return exitOK
-	case "run":
-		return runCommand(ctx, env, prog, rest)
-	case "news":
-		return newsCommand(ctx, env, prog, rest)
-	case "config":
-		return configCommand(ctx, env, prog, rest)
 	default:
 		return unknownCommand(stderr, prog, command)
+	}
+}
+
+// subcommands maps each command that reads the arguments after it to the
+// function that runs it, which gets the name the program was invoked as and
+// those arguments.
+func subcommands() map[string]func(ctx context.Context, env Env, prog string, args []string) int {
+	return map[string]func(ctx context.Context, env Env, prog string, args []string) int{
+		"run":    runCommand,
+		"kernel": kernelCommand,
+		"news":   newsCommand,
+		"config": configCommand,
 	}
 }
 
@@ -182,6 +195,33 @@ type runOptions struct {
 	forceSync bool
 }
 
+// stepRun is a command that runs steps, `run` or `kernel`: its steps and
+// its hooks.
+type stepRun struct {
+	// hooks are the hooks of the command, as the configuration sets them.
+	hooks config.Hooks
+	// steps returns the steps, which may look at the system through env,
+	// with assistant, nil for none, for the AI actions of their questions,
+	// and runDir, the run's directory, "" for a pretend, which has none.
+	// An error says why the command cannot run its steps.
+	steps func(ctx context.Context, env pipeline.Env, assistant *ai.Assistant, runDir string) ([]pipeline.Step, error)
+}
+
+// find returns the steps of what, as its steps function does, and whether
+// it found them: when not, it has said why on the env's printer.
+func (what stepRun) find(ctx context.Context, env pipeline.Env, assistant *ai.Assistant,
+	runDir string,
+) ([]pipeline.Step, bool) {
+	all, err := what.steps(ctx, env, assistant, runDir)
+	if err != nil {
+		env.Printer.Failure(err.Error())
+
+		return nil, false
+	}
+
+	return all, true
+}
+
 // runCommand runs `run`: the built-in steps, one after the other, or with
 // --pretend what they would do.
 func runCommand(ctx context.Context, env Env, prog string, args []string) int {
@@ -195,18 +235,52 @@ func runCommand(ctx context.Context, env Env, prog string, args []string) int {
 		return reportProblems(env.Stderr, err)
 	}
 
-	printer := ui.Printer{Out: env.Stdout, Colors: cfg.Colors, Color: env.Color, Log: nil}
-
-	if options.pretend {
-		return pretend(ctx, env, cfg, printer, options)
-	}
-
-	return runSteps(ctx, env, cfg, printer, options)
+	return runOrPretend(ctx, env, cfg, options.yes, options.pretend, stepRun{
+		hooks: cfg.Hooks,
+		steps: func(_ context.Context, _ pipeline.Env, assistant *ai.Assistant, runDir string) ([]pipeline.Step, error) {
+			return stepsOf(cfg, options, assistant, runDir), nil
+		},
+	})
 }
 
-// pretend shows what a run would do, without the lock or a run directory:
-// it changes nothing.
-func pretend(ctx context.Context, env Env, cfg config.Config, printer ui.Printer, options runOptions) int {
+// kernelCommand runs `kernel`: the steps that upgrade a kernel built from
+// sources, one after the other, or with --pretend what they would do.
+func kernelCommand(ctx context.Context, env Env, prog string, args []string) int {
+	options, valid := parseKernelOptions(env.Stderr, prog, args)
+	if !valid {
+		return exitUsage
+	}
+
+	cfg, err := config.Load(ctx, env.Root)
+	if err != nil {
+		return reportProblems(env.Stderr, err)
+	}
+
+	return runOrPretend(ctx, env, cfg, options.yes, options.pretend, stepRun{
+		hooks: cfg.Kernel.Hooks,
+		steps: func(ctx context.Context, env pipeline.Env, assistant *ai.Assistant, runDir string) ([]pipeline.Step, error) {
+			return steps.Kernel(ctx, env, cfg, steps.Options{
+				ForceSync: false, Assistant: assistant, RunDir: runDir, Limits: limitsOf(cfg.AI.Investigation),
+			})
+		},
+	})
+}
+
+// runOrPretend runs the steps of what, taking the usual answer to every
+// question when yes is set, or with pretend shows what they would do.
+func runOrPretend(ctx context.Context, env Env, cfg config.Config, yes, pretended bool, what stepRun) int {
+	printer := ui.Printer{Out: env.Stdout, Colors: cfg.Colors, Color: env.Color, Log: nil}
+
+	if pretended {
+		return pretend(ctx, env, cfg, printer, what)
+	}
+
+	return runSteps(ctx, env, cfg, printer, yes, what)
+}
+
+// pretend shows what the steps of what would do, without the lock or a run
+// directory: it changes nothing.
+func pretend(ctx context.Context, env Env, cfg config.Config, printer ui.Printer, what stepRun) int {
 	if elevation.IsRoot(env.System) {
 		printer.Notice(runningAsRoot)
 	}
@@ -219,16 +293,22 @@ func pretend(ctx context.Context, env Env, cfg config.Config, printer ui.Printer
 	// --pretend runs nothing as root, so there is nothing to keep, nor to
 	// authenticate for.
 	stepsEnv := newStepsEnv(env, printer, throughAlone(program), nil, false)
-	stepsEnv.Hooks = steps.Hooks(cfg.Hooks)
+	stepsEnv.Hooks = steps.Hooks(what.hooks)
+
+	all, found := what.find(ctx, stepsEnv, nil, "")
+	if !found {
+		return exitProblem
+	}
 
 	sayWhatDoasMustKeep(printer, program, cfg.Elevation.KeepEnv, stepsEnv.Hooks)
 
-	return exitStatus(pipeline.Pretend(ctx, stepsEnv, stepsOf(cfg, options, nil, "")))
+	return exitStatus(pipeline.Pretend(ctx, stepsEnv, all))
 }
 
-// runSteps runs the built-in steps while it holds the lock, with a log in
-// a run directory of their own.
-func runSteps(ctx context.Context, env Env, cfg config.Config, printer ui.Printer, options runOptions) int {
+// runSteps runs the steps of what while it holds the lock, with a log in a
+// run directory of their own, taking the usual answer to every question
+// when yes is set.
+func runSteps(ctx context.Context, env Env, cfg config.Config, printer ui.Printer, yes bool, what stepRun) int {
 	// The user can stop the run at the question after a failed sudo -v,
 	// below the steps.
 	ctx, stop := context.WithCancel(ctx)
@@ -277,8 +357,35 @@ func runSteps(ctx context.Context, env Env, cfg config.Config, printer ui.Printe
 	}
 
 	root := rootCommands{program: program, keep: cfg.Elevation.KeepEnv, validate: cfg.Elevation.Validate, stop: stop}
-	stepsEnv := newStepsEnv(env, printer, root, run.Log, options.yes)
-	stepsEnv.Hooks = steps.Hooks(cfg.Hooks)
+	stepsEnv, failures, assistant := newRunEnv(env, cfg, printer, root, run, yes, what.hooks)
+
+	// The steps may need to look at the system first, and a command that
+	// cannot run them ends before any hook.
+	all, found := what.find(ctx, stepsEnv, assistant, run.Dir)
+	if !found {
+		return exitProblem
+	}
+
+	sayWhatDoasMustKeep(printer, program, cfg.Elevation.KeepEnv, stepsEnv.Hooks)
+
+	result := pipeline.Run(ctx, stepsEnv, all).Result
+
+	for _, dir := range failures.written {
+		printer.Info("The failure report is in " + dir)
+	}
+
+	return exitStatus(result)
+}
+
+// newRunEnv returns what the steps of run work with: commands run as root
+// says, the command's hooks are hooks, and the usual answer to every
+// question is taken when yes is set. With it come the run's failure
+// report and the assistant of the steps' questions, nil for none.
+func newRunEnv(env Env, cfg config.Config, printer ui.Printer, root rootCommands, run rundir.Run, yes bool,
+	hooks config.Hooks,
+) (pipeline.Env, *failureReport, *ai.Assistant) {
+	stepsEnv := newStepsEnv(env, printer, root, run.Log, yes)
+	stepsEnv.Hooks = steps.Hooks(hooks)
 	stepsEnv.HookEnv = pipeline.RunDirEnv(run.Dir, run.LogPath)
 
 	failures := newFailureReport(env, stepsEnv.Runner, run, printer)
@@ -288,15 +395,7 @@ func runSteps(ctx context.Context, env Env, cfg config.Config, printer ui.Printe
 	assistant := newAssistant(cfg.AI, env, failures.recorder.Next, stepsEnv.Menu, filepath.Dir(filepath.Dir(run.Dir)))
 	stepsEnv.FailureHelps = failures.helps(assistant, cfg.AI.Investigation, stepsEnv.Runner)
 
-	sayWhatDoasMustKeep(printer, program, cfg.Elevation.KeepEnv, stepsEnv.Hooks)
-
-	result := pipeline.Run(ctx, stepsEnv, stepsOf(cfg, options, assistant, run.Dir)).Result
-
-	for _, dir := range failures.written {
-		printer.Info("The failure report is in " + dir)
-	}
-
-	return exitStatus(result)
+	return stepsEnv, failures, assistant
 }
 
 // newFailureReport returns the failure report of run, whose steps run
@@ -438,26 +537,54 @@ func newStepsEnv(env Env, printer ui.Printer, root rootCommands, log io.Writer, 
 func parseRunOptions(stderr io.Writer, prog string, args []string) (runOptions, bool) {
 	options := runOptions{yes: false, pretend: false, forceSync: false}
 
-	for _, arg := range args {
-		switch arg {
-		case "-y", "--yes":
-			options.yes = true
-		case "-p", "--pretend":
-			options.pretend = true
-		case "--force-sync":
-			options.forceSync = true
-		default:
-			if strings.HasPrefix(arg, "-") {
-				unknownOption(stderr, prog, "run", arg)
-			} else {
-				unexpectedArgument(stderr, prog, "run", arg)
-			}
+	valid := parseFlags(stderr, prog, "run", args, map[string]*bool{
+		"-y": &options.yes, "--yes": &options.yes, "-p": &options.pretend, "--pretend": &options.pretend,
+		"--force-sync": &options.forceSync,
+	})
 
-			return options, false
+	return options, valid
+}
+
+// parseFlags sets, for each of args, the flag of flags it names, args being
+// those of command; on an argument that names none it writes the mistake
+// with the usage and returns false.
+func parseFlags(stderr io.Writer, prog, command string, args []string, flags map[string]*bool) bool {
+	for _, arg := range args {
+		flag, known := flags[arg]
+
+		switch {
+		case known:
+			*flag = true
+		case strings.HasPrefix(arg, "-"):
+			unknownOption(stderr, prog, command, arg)
+
+			return false
+		default:
+			unexpectedArgument(stderr, prog, command, arg)
+
+			return false
 		}
 	}
 
-	return options, true
+	return true
+}
+
+// kernelOptions are the options of `kernel`.
+type kernelOptions struct {
+	yes     bool
+	pretend bool
+}
+
+// parseKernelOptions reads the options of `kernel`; on a mistake it writes
+// it with the usage and returns false.
+func parseKernelOptions(stderr io.Writer, prog string, args []string) (kernelOptions, bool) {
+	options := kernelOptions{yes: false, pretend: false}
+
+	valid := parseFlags(stderr, prog, "kernel", args, map[string]*bool{
+		"-y": &options.yes, "--yes": &options.yes, "-p": &options.pretend, "--pretend": &options.pretend,
+	})
+
+	return options, valid
 }
 
 // exitStatus returns the exit status of a run that ended with result.
@@ -586,22 +713,9 @@ func newsElevation(
 func parseNewsOptions(stderr io.Writer, prog string, args []string) (bool, bool) {
 	all := false
 
-	for _, arg := range args {
-		switch {
-		case arg == "--all":
-			all = true
-		case strings.HasPrefix(arg, "-"):
-			unknownOption(stderr, prog, "news", arg)
+	valid := parseFlags(stderr, prog, "news", args, map[string]*bool{"--all": &all})
 
-			return all, false
-		default:
-			unexpectedArgument(stderr, prog, "news", arg)
-
-			return all, false
-		}
-	}
-
-	return all, true
+	return all, valid
 }
 
 // configCommand runs a subcommand of `config`: ai, check or show.

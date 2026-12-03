@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# `emergup kernel` updates the package of the test repository that the
+# update tests upgrade with the running kernel's sources, in place of the
+# headers, which the test image cannot fetch.
+
+[kernel.steps.sources]
+packages = ["-*", "emergup-test/upgrade"]

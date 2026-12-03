@@ -8,10 +8,10 @@
 # read after this file in lexical order; see the examples next to this file.
 #
 # A drop-in changes only the values it sets. The lists of entries (exclude,
-# always-sync, keep-env, and the directories, commands and denied-commands
-# of an investigation) add up across files like USE in make.conf: a later
-# file adds its entries, "-entry" removes one added earlier and "-*" clears
-# the list.
+# always-sync, keep-env, the directories, commands and denied-commands of an
+# investigation, and the packages of the kernel's sources) add up across
+# files like USE in make.conf: a later file adds its entries, "-entry"
+# removes one added earlier and "-*" clears the list.
 # Every other value, a command line included, is replaced by the later file.
 #
 # `emergup config check` validates the files and reports each problem with
@@ -342,3 +342,29 @@
 #denied-commands = ["ps", "hostname", "who", "w", "last"]
 #budget = 1
 #tokens = 250000
+
+[kernel.steps.sources]
+# `emergup kernel` upgrades a kernel built from sources, step by step, with
+# steps of its own, [kernel.steps.<name>]. This one updates the package of
+# the running kernel's sources, which emergup finds, and those of packages:
+# the command is followed by the options and the packages, and emergup runs
+# it with --pretend first and asks; --oneshot keeps them out of the world
+# set. packages is a list of entries, as exclude is, and does not depend on
+# it: the headers are updated by `emergup run` too unless it excludes them,
+# as the drop-in 10-exclude.toml does.
+#enabled = true
+#command = ["emerge"]
+#options = ["--verbose", "--update", "--oneshot"]
+#packages = ["sys-kernel/linux-headers"]
+
+[kernel.steps.select]
+# Chooses the installed tree to build, one newer than the running kernel's,
+# and makes it the tree of eselect kernel: the command is followed by the
+# tree's name. With no newer tree, `emergup kernel` ends here.
+#enabled = true
+#command = ["eselect", "kernel", "set"]
+
+# The hooks of `emergup kernel` are tables of their own,
+# [kernel.hooks.<name>], with the keys of the hooks of a run; they run
+# before or after it ("before-run", "after-run") or one of its steps
+# (sources, select), and the hooks of a run do not run there.

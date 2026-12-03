@@ -111,6 +111,7 @@ func apply(fsys fs.FS, name string, cfg *Config, origins *Origins) []*Error {
 
 	addTables(&cfg.CustomSteps, set.CustomSteps, NewCustomStep)
 	addTables(&cfg.Hooks, set.Hooks, NewHook)
+	addTables(&cfg.Kernel.Hooks, set.Kernel.Hooks, NewHook)
 
 	err = toml.NewDecoder(bytes.NewReader(data)).Decode(cfg)
 	if err != nil {
@@ -126,6 +127,7 @@ func apply(fsys fs.FS, name string, cfg *Config, origins *Origins) []*Error {
 	origins.setBy(file, keys)
 	origins.setTablesBy(file, customStepsTable, maps.Keys(set.CustomSteps))
 	origins.setTablesBy(file, hooksTable, maps.Keys(set.Hooks))
+	origins.setTablesBy(file, kernelHooksTable, maps.Keys(set.Kernel.Hooks))
 
 	return nil
 }
@@ -262,6 +264,7 @@ func (c *Config) entryLists() []entryList {
 		{key: "ai.investigation.directories", entries: &c.AI.Investigation.Directories},
 		{key: "ai.investigation.commands", entries: &c.AI.Investigation.Commands},
 		{key: "ai.investigation.denied-commands", entries: &c.AI.Investigation.DeniedCommands},
+		{key: "kernel.steps.sources.packages", entries: &c.Kernel.Steps.Sources.Packages},
 	}
 }
 

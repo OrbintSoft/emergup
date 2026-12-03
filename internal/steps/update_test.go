@@ -27,6 +27,8 @@ import (
 // use.
 const (
 	pretendFlag    = "--pretend"
+	verboseFlag    = "--verbose"
+	updateFlag     = "--update"
 	updateQuestion = "==> Update these packages? [Y/s/a/?] "
 	updateName     = "update"
 	kernelSources  = "sys-kernel/gentoo-sources"
@@ -41,6 +43,11 @@ const (
 	caseAbort         = "abort the run"
 	caseEndOfInput    = "the end of the input"
 	whenPortageqFails = "when portageq fails"
+	// whenPortageqDoesNotStart is the case of a query that cannot start.
+	whenPortageqDoesNotStart = "when portageq does not start"
+	caseCtrlC                = "Ctrl-C"
+	// ownersQuery is the query of portageq that names the owners of files.
+	ownersQuery = "owners"
 )
 
 // keys answers the questions with its keys, then with the end of the
@@ -133,7 +140,7 @@ func (r *updateRun) env() pipeline.Env {
 // update returns the update command, with --pretend or not, and before
 // the target the extra arguments.
 func update(pretend bool, extra ...string) runner.Command {
-	args := []string{emerge, "--verbose", "--update", "--deep", "--newuse", "--verbose-conflicts"}
+	args := []string{emerge, verboseFlag, updateFlag, "--deep", "--newuse", "--verbose-conflicts"}
 
 	command := runner.Command{Args: nil, Mode: runner.Stream, Root: true}
 
@@ -226,7 +233,7 @@ func TestUpdateAnswers(t *testing.T) {
 	}{
 		{"skip the update", []rune{'s'}, pipeline.Skip("you chose not to update")},
 		{caseAbort, []rune{'a'}, pipeline.Abort("you aborted the run")},
-		{"Ctrl-C", []rune{ui.KeyInterrupt}, pipeline.Abort("you aborted the run")},
+		{caseCtrlC, []rune{ui.KeyInterrupt}, pipeline.Abort("you aborted the run")},
 		{caseEndOfInput, nil, pipeline.Abort("you aborted the run")},
 	}
 	for _, tt := range tests {
@@ -316,7 +323,7 @@ func TestUpdatePretendShowsBothCommands(t *testing.T) {
 // checkHeldBack returns the command that checks the excluded atoms for an
 // update.
 func checkHeldBack(atoms ...string) runner.Command {
-	args := append([]string{emerge, pretendFlag, "--update", "--nodeps", "--color=n"}, atoms...)
+	args := append([]string{emerge, pretendFlag, updateFlag, "--nodeps", "--color=n"}, atoms...)
 
 	return runner.Command{Args: args, Mode: runner.Capture, Root: false}
 }
