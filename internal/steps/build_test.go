@@ -176,7 +176,7 @@ func buildFailures() []buildFailure {
 		{
 			"when make fails", false, nil,
 			[]runnertest.Answer{printed(portageMakeopts), exited(2)},
-			"make exited with status 2",
+			makeFailed,
 			[]runner.Command{makeoptsQuery, buildKernel},
 		},
 		{

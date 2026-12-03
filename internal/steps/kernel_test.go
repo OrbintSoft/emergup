@@ -36,6 +36,7 @@ const (
 	alonePrefix     = "==> the package of the running kernel's sources is not known ("
 	noDatabase      = "could not find the installed packages: portageq exited with status 1"
 	installFailed   = "install exited with status 1"
+	makeFailed      = "make exited with status 2"
 )
 
 // The queries that find the running kernel.
@@ -168,7 +169,7 @@ func (r *kernelRun) step(t *testing.T, name string) pipeline.Step {
 // sourcesUpdate returns the command that updates packages, with --pretend
 // or not.
 func sourcesUpdate(pretend bool, packages ...string) runner.Command {
-	args := []string{emerge, verboseFlag, updateFlag, "--oneshot"}
+	args := []string{emerge, verboseFlag, updateFlag, oneshotFlag}
 	command := runner.Command{Args: nil, Mode: runner.Stream, Root: true}
 
 	if pretend {

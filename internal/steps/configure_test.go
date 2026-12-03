@@ -414,7 +414,7 @@ func TestConfigureFails(t *testing.T) {
 		{
 			"when olddefconfig fails", nil,
 			[]runnertest.Answer{exited(0), exited(2)},
-			"make exited with status 2",
+			makeFailed,
 			[]runner.Command{copyRunningConfig, makeOlddefconfig},
 		},
 		{

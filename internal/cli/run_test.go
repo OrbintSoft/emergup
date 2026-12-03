@@ -245,10 +245,12 @@ func (s *store) Prune(keep int, current string) error {
 
 // The kinds of command portage answers.
 const (
-	kindPretend    = "pretend"
-	kindDepclean   = "depclean pretend"
-	kindVDB        = "portageq vdb_path"
-	kindRepository = "portageq repos_config"
+	kindPretend  = "pretend"
+	kindDepclean = "depclean pretend"
+	kindVDB      = "portageq vdb_path"
+	// kindModuleOwners asks which packages have modules for a kernel.
+	kindModuleOwners = "portageq owners of modules"
+	kindRepository   = "portageq repos_config"
 )
 
 // portage is a runner.Runner for a system's Portage: it answers each
@@ -263,9 +265,12 @@ type portage struct {
 }
 
 // commandKind says what cmd does, for portage: kindDepclean or
-// kindPretend for a pretend, otherwise its first two words.
+// kindPretend for a pretend, kindModuleOwners for the query of the
+// packages with modules, otherwise its first two words.
 func commandKind(cmd runner.Command) string {
 	switch {
+	case len(cmd.Args) > 3 && cmd.Args[1] == "owners" && strings.HasPrefix(cmd.Args[3], "/lib/modules/"):
+		return kindModuleOwners
 	case slices.Contains(cmd.Args, optionPretend) && slices.Contains(cmd.Args, "--depclean"):
 		return kindDepclean
 	case slices.Contains(cmd.Args, optionPretend):

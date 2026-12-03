@@ -29,6 +29,7 @@ const (
 	pretendFlag    = "--pretend"
 	verboseFlag    = "--verbose"
 	updateFlag     = "--update"
+	oneshotFlag    = "--oneshot"
 	updateQuestion = "==> Update these packages? [Y/s/a/?] "
 	updateName     = "update"
 	kernelSources  = "sys-kernel/gentoo-sources"

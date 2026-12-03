@@ -15,6 +15,7 @@ const (
 	linuxHeaders     = "sys-kernel/linux-headers"
 	optionUpdate     = "--update"
 	optionVerbose    = "--verbose"
+	optionOneshot    = "--oneshot"
 	eselectProgram   = "eselect"
 	nameWithCapitals = "name with capitals"
 )
@@ -44,12 +45,16 @@ const (
 	keyKernelBackupDir = "kernel.steps.backup.backup-dir"
 	// colorAuto lets diff colour its output on a terminal.
 	colorAuto = "--color=auto"
+	// modulesInstall installs a kernel's modules, and moduleRebuild is the
+	// set of the packages that have modules.
+	modulesInstall = "modules_install"
+	moduleRebuild  = "@module-rebuild"
 )
 
 func TestKernelStepNamesAreItsStepsInOrder(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"sources", "select", backupName, "configure", "build"}, KernelStepNames())
+	assert.Equal(t, []string{"sources", "select", backupName, "configure", "build", "modules"}, KernelStepNames())
 }
 
 func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
@@ -60,7 +65,8 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 			"\n[kernel.steps.select]\ntree = \"eselect\"\ncommand = [\"eselect\", \"--brief\", \"kernel\", \"set\"]\n" +
 			"\n[kernel.steps.backup]\nenabled = false\nbackup-dir = \"/srv/kernels\"\n" +
 			"\n[kernel.steps.configure]\ntool = [\"make\", \"nconfig\"]\nvisual-diff-command = [\"meld\"]\n" +
-			"\n[kernel.steps.build]\nportage-makeopts = false\n"),
+			"\n[kernel.steps.build]\nportage-makeopts = false\n" +
+			"\n[kernel.steps.modules]\nrebuild-command = [\"emerge\", \"--oneshot\", \"@module-rebuild\"]\n"),
 		dropIn("20-build.toml"): file("[kernel.steps.build]\ncommand = [\"make\", \"-j4\"]\n"),
 		dropIn("10-llvm.toml"):  file("[kernel.steps.configure]\nhelp-command = [\"make\", \"LLVM=1\", \"helpnewconfig\"]\n"),
 	})
@@ -82,6 +88,10 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 			VisualDiffCommand: []string{"meld"},
 		},
 		Build: KernelBuild{Step: Step{Enabled: true, Command: []string{makeProgram, "-j4"}}, PortageMakeopts: false},
+		Modules: KernelModules{
+			Step:           Step{Enabled: true, Command: []string{makeProgram, modulesInstall}},
+			RebuildCommand: []string{emerge, optionOneshot, moduleRebuild},
+		},
 	}, cfg.Kernel.Steps)
 }
 
@@ -138,7 +148,7 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 	t.Parallel()
 
 	const kernelSteps = `expected "before-" or "after-" followed by run or a step of emergup kernel ` +
-		"(sources, select, backup, configure, build)"
+		"(sources, select, backup, configure, build, modules)"
 
 	tests := []struct {
 		name    string
@@ -205,6 +215,14 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 		{
 			"empty configuration tool", "[kernel.steps.configure]\ntool = []\n",
 			2, 1, "kernel.steps.configure.tool", emptyCommand,
+		},
+		{
+			"empty modules command", "[kernel.steps.modules]\ncommand = []\n",
+			2, 1, "kernel.steps.modules.command", emptyCommand,
+		},
+		{
+			"empty rebuild command", "[kernel.steps.modules]\nrebuild-command = [\"\"]\n",
+			2, 1, "kernel.steps.modules.rebuild-command", emptyProgram,
 		},
 		{
 			"empty build command", "[kernel.steps.build]\ncommand = []\n",

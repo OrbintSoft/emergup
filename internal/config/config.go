@@ -34,6 +34,7 @@ type KernelSteps struct {
 	Backup    KernelBackup    `toml:"backup"`
 	Configure KernelConfigure `toml:"configure"`
 	Build     KernelBuild     `toml:"build"`
+	Modules   KernelModules   `toml:"modules"`
 }
 
 // KernelSources updates the package of the running kernel's sources and
@@ -88,6 +89,16 @@ type KernelBuild struct {
 	Step
 
 	PortageMakeopts bool `toml:"portage-makeopts"`
+}
+
+// KernelModules installs the modules of the kernel built: Command, such as
+// make modules_install, runs in its tree, as root. RebuildCommand, such as
+// emerge @module-rebuild, rebuilds as root the external modules of the
+// packages that have modules for the running kernel, when there are any.
+type KernelModules struct {
+	Step
+
+	RebuildCommand []string `toml:"rebuild-command"`
 }
 
 // SelectTree chooses how the select step of `emergup kernel` chooses the
@@ -452,11 +463,13 @@ func NewHook() Hook {
 
 // emerge is Portage's command, which most built-in steps start, eselect
 // Gentoo's tool for the news and the kernel's tree, and make the kernel's
-// build tool, which configures it too.
+// build tool, which configures it too; oneshot keeps what emerge installs
+// out of the world set.
 const (
 	emerge   = "emerge"
 	eselect  = "eselect"
 	makeTool = "make"
+	oneshot  = "--oneshot"
 )
 
 // defaultInterval is how old a sync or a live package's build may be before
@@ -502,7 +515,7 @@ func defaultKernel() Kernel {
 		Steps: KernelSteps{
 			Sources: KernelSources{
 				Step:     Step{Enabled: true, Command: []string{emerge}},
-				Options:  []string{"--verbose", "--update", "--oneshot"},
+				Options:  []string{"--verbose", "--update", oneshot},
 				Packages: Entries{"sys-kernel/linux-headers"},
 			},
 			Select: KernelSelect{Tree: SelectAsk, Command: []string{eselect, "kernel", "set"}},
@@ -515,6 +528,10 @@ func defaultKernel() Kernel {
 				VisualDiffCommand: []string{},
 			},
 			Build: KernelBuild{Step: Step{Enabled: true, Command: []string{makeTool}}, PortageMakeopts: true},
+			Modules: KernelModules{
+				Step:           Step{Enabled: true, Command: []string{makeTool, "modules_install"}},
+				RebuildCommand: []string{emerge, oneshot, "--usepkg=n", "@module-rebuild"},
+			},
 		},
 		Hooks: Hooks{},
 	}
@@ -541,7 +558,7 @@ func Default() Config {
 				Exclude: Entries{},
 			},
 			LiveRebuild: LiveRebuild{
-				Step:         Step{Enabled: true, Command: []string{emerge, "--oneshot"}},
+				Step:         Step{Enabled: true, Command: []string{emerge, oneshot}},
 				Mode:         LiveRebuildAuto,
 				Interval:     defaultInterval,
 				SmartCommand: []string{"smart-live-rebuild"},

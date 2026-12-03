@@ -12,18 +12,24 @@ NAME = emergup test
 
 # The targets that emergup kernel runs in the tree, as root, instead of the
 # kernel's. The default one, the build, writes the release of the tree's
-# kernel where the kernel's build writes it. Of the configuration targets,
-# olddefconfig gives the configuration the new
+# kernel where the kernel's build writes it; modules_install makes the
+# directory of the release's modules, with an empty modules.dep. Of the
+# configuration targets, olddefconfig gives the configuration the new
 # option of the tests, once, and menuconfig, the configuration tool, sets
 # another without asking; helpnewconfig writes the help of the options of
 # the tree's own configuration that KCONFIG_CONFIG has no value for.
-.PHONY: all olddefconfig menuconfig helpnewconfig
+.PHONY: all modules_install olddefconfig menuconfig helpnewconfig
 
 KCONFIG_CONFIG ?= .config
+KERNELRELEASE = $(VERSION).$(PATCHLEVEL).$(SUBLEVEL)$(EXTRAVERSION)
 
 all:
 	mkdir -p include/config
-	echo '$(VERSION).$(PATCHLEVEL).$(SUBLEVEL)$(EXTRAVERSION)' >include/config/kernel.release
+	echo '$(KERNELRELEASE)' >include/config/kernel.release
+
+modules_install:
+	mkdir -p /lib/modules/$(KERNELRELEASE)
+	touch /lib/modules/$(KERNELRELEASE)/modules.dep
 
 olddefconfig:
 	grep -q '^CONFIG_EMERGUP_NEW=' .config || echo 'CONFIG_EMERGUP_NEW=y' >>.config
