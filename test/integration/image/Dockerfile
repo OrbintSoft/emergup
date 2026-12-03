@@ -35,6 +35,10 @@ RUN chmod 0440 /etc/sudoers.d/tester \
 # executable in the repository, and COPY keeps its mode.
 COPY emergup-test-input.sh /usr/local/bin/emergup-test-input
 
+# The stand-in of make helpnewconfig in the kernel trees of the tests, which
+# their Makefile runs.
+COPY emergup-test-helpnewconfig.sh /usr/local/bin/emergup-test-helpnewconfig
+
 COPY etc/ /etc/
 
 # The test repository: its upstream, then the synced copy Portage uses,

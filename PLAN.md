@@ -1527,9 +1527,10 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         files no package owns out of the terminal (in the log only).
       - The integration image installs synthetic kernel sources; a fake
         `uname` and the modules link make them the running kernel.
-      - Open for 11.2: the chosen tree is not kept for the later steps
-        yet, and which tree they build with `select` disabled.
-- [~] **11.2** `backup`, and `configure` with its question. Three PRs:
+      - Settled in 11.2: the later steps build the tree `select`
+        chose, which the steps of an upgrade share, and `select` cannot be
+        turned off.
+- [x] **11.2** `backup`, and `configure` with its question. Three PRs:
       `backup`; `configure` and its question; the options with their help
       (`o`).
       - `select` cannot be turned off, decided with the maintainer on
@@ -1565,11 +1566,22 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         configuration in the run directory), `t` (`tool`, as root, on the
         terminal, then the row again), `l` (the files of the tree's top
         directory), `a`. Under `--yes` the summary lists the new options
-        and their values (KRN-13). `o`, with the help of the new options
-        (`make helpnewconfig` in the new tree, before `olddefconfig`) and
-        of the removed ones (the same in the running tree, on the new
-        configuration), and the values of the changed ones, is the third
-        PR.
+        and their values (KRN-13).
+      - `o` (KRN-5), settled with the maintainer on 2026-12-03: the
+        options listed in a file of the run directory, the invoking
+        user's (`install --mode=0600`), shown in their pager (`PAGER`, or
+        `less`; on the terminal), then the question again. The help is
+        read only on `o`, each time, so it follows `t` and works on a
+        configuration kept: `help-command` (`make helpnewconfig`, a new
+        key, so that `make LLVM=1` can be set as for `command`) with
+        `KCONFIG_CONFIG=<file>` added as an argument of make (sudo and
+        doas would not keep it from the environment), as root, in the new
+        tree on the copy of the running configuration that `v` uses, and
+        in the running kernel's tree, when it is installed, on the new
+        configuration. A help that fails is said, the options listed
+        without it. The integration tests stand in for helpnewconfig
+        with a script of the image: the options a tree knows are those of
+        its own `.config`.
 - [ ] **11.3** `build`, `modules` with its check, and `install`.
 - [ ] **11.4** `initramfs` and `bootloader`, with their checks, the
       check at the start, and a failure after `install`.

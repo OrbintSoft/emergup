@@ -60,6 +60,7 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 			"\n[kernel.steps.select]\ntree = \"eselect\"\ncommand = [\"eselect\", \"--brief\", \"kernel\", \"set\"]\n" +
 			"\n[kernel.steps.backup]\nenabled = false\nbackup-dir = \"/srv/kernels\"\n" +
 			"\n[kernel.steps.configure]\ntool = [\"make\", \"nconfig\"]\nvisual-diff-command = [\"meld\"]\n"),
+		dropIn("10-llvm.toml"): file("[kernel.steps.configure]\nhelp-command = [\"make\", \"LLVM=1\", \"helpnewconfig\"]\n"),
 	})
 	require.NoError(t, err)
 
@@ -74,6 +75,7 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 		Configure: KernelConfigure{
 			Step:              Step{Enabled: true, Command: []string{makeProgram, "olddefconfig"}},
 			Tool:              []string{makeProgram, "nconfig"},
+			HelpCommand:       []string{makeProgram, "LLVM=1", "helpnewconfig"},
 			DiffCommand:       defaultDiff(),
 			VisualDiffCommand: []string{"meld"},
 		},
@@ -200,6 +202,10 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 		{
 			"empty configuration tool", "[kernel.steps.configure]\ntool = []\n",
 			2, 1, "kernel.steps.configure.tool", emptyCommand,
+		},
+		{
+			"empty kernel help command", "[kernel.steps.configure]\nhelp-command = []\n",
+			2, 1, "kernel.steps.configure.help-command", emptyCommand,
 		},
 		{
 			"empty kernel diff command", "[kernel.steps.configure]\ndiff-command = []\n",

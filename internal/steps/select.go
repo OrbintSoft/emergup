@@ -33,6 +33,10 @@ const offerKeys = "123456789"
 // unknownVersion is shown for the version of a tree that is not known.
 const unknownVersion = "unknown"
 
+// treeMakefile is the Makefile of a kernel tree, in its top directory,
+// which sets its version.
+const treeMakefile = "Makefile"
+
 // The errors of a version that is not known, and of eselect kernel naming
 // no installed tree.
 var (
@@ -519,7 +523,7 @@ func treeVersion(root fs.FS, dir, pkg string) (packageVersion, string) {
 // patch level 13, the sublevel 0 and the extra version -rc3. It is ""
 // when the Makefile cannot be read.
 func makefileVersion(root fs.FS, dir string) string {
-	data, err := fs.ReadFile(root, strings.TrimPrefix(path.Join(dir, "Makefile"), "/"))
+	data, err := fs.ReadFile(root, strings.TrimPrefix(path.Join(dir, treeMakefile), "/"))
 	if err != nil {
 		return ""
 	}

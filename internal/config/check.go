@@ -137,6 +137,8 @@ func kernelRules() []valueRule {
 		commandRule("kernel.steps.configure.command",
 			func(cfg *Config) []string { return cfg.Kernel.Steps.Configure.Command }),
 		commandRule("kernel.steps.configure.tool", func(cfg *Config) []string { return cfg.Kernel.Steps.Configure.Tool }),
+		commandRule("kernel.steps.configure.help-command",
+			func(cfg *Config) []string { return cfg.Kernel.Steps.Configure.HelpCommand }),
 		commandRule("kernel.steps.configure.diff-command",
 			func(cfg *Config) []string { return cfg.Kernel.Steps.Configure.DiffCommand }),
 		{

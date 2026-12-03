@@ -1,0 +1,35 @@
+  HOSTCC  scripts/kconfig/conf.o
+  HOSTLD  scripts/kconfig/conf
+-----
+
+CONFIG_NEW_A:
+
+Say Y here to have the new A.
+-----
+A line of dashes is part of the help.
+Symbol: NEW_X [=y] in the help names no option.
+
+Symbol: NEW_A [=n]
+Type  : bool
+Defined at drivers/a/Kconfig:3
+  Prompt: The new A
+  Location:
+    -> Device Drivers
+      -> The new A (NEW_A [=n])
+
+-----
+-----
+
+There is no help available for this option.
+Symbol: (null) [=y]
+Type  : bool
+-----
+-----
+
+There is no help available for this option.
+Symbol: NEW_B [=n]
+Type  : bool
+Defined at drivers/b/Kconfig:1
+  Prompt: The new B
+
+-----

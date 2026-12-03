@@ -450,6 +450,16 @@ func (c *container) install(source, target string) {
 	c.root("chmod", "0644", target)
 }
 
+// installText writes text into the file target of the container, as
+// install copies one there.
+func (c *container) installText(text, target string) {
+	c.t.Helper()
+
+	written := filepath.Join(c.t.TempDir(), "text")
+	require.NoError(c.t, os.WriteFile(written, []byte(text), 0o600))
+	c.install(written, target)
+}
+
 // publish publishes a new snapshot of the test repository, with an empty
 // file named name added.
 func (c *container) publish(name string) {

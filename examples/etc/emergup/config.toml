@@ -383,11 +383,18 @@
 # as root, which gives the new options their defaults. A tree that already
 # has a .config, from an earlier attempt, keeps it unless the step is told
 # to start again. It then counts the new, removed and changed options and
-# asks what to do: build with it, view the differences, open the
-# configuration tool (tool, run in the tree as root), and more.
+# asks what to do: build with it, show those options with their help, view
+# the differences, open the configuration tool (tool, run in the tree as
+# root), and more.
 #enabled = true
 #command = ["make", "olddefconfig"]
 #tool = ["make", "menuconfig"]
+# Writes the help of the options a configuration has no value for, run as
+# root in a tree when the options are shown: in the new tree on the running
+# kernel's configuration, for the new options, and in the running kernel's
+# tree on the new configuration, for the removed ones. emergup adds
+# KCONFIG_CONFIG=<file> after the command.
+#help-command = ["make", "helpnewconfig"]
 # Show the differences from the running kernel's configuration, as the
 # invoking user: emergup adds the two files after the command. The visual
 # one, unset by default, is offered in a graphical session only, such as
