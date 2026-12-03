@@ -281,8 +281,12 @@ func (p HookPlace) MarshalText() ([]byte, error) {
 	return []byte(p), nil
 }
 
-// hookPlaceExpected says what a hook's place looks like in a configuration
-// file; custom names the custom steps, when they are known.
+// anyHookPlace says what a hook's place looks like in a configuration file,
+// whichever steps it can name.
+const anyHookPlace = `"before-" or "after-" followed by run or a step`
+
+// hookPlaceExpected says what the place of a hook of a run looks like in a
+// configuration file; custom names the custom steps, when they are known.
 func hookPlaceExpected(custom []string) string {
 	expected := `"before-" or "after-" followed by run, a built-in step (` + strings.Join(StepNames(), ", ") +
 		") or a custom step"
@@ -293,21 +297,29 @@ func hookPlaceExpected(custom []string) string {
 	return expected
 }
 
-// checkHookPlace rejects a place that is neither before nor after. The empty
-// place, no place, is left to incompleteHooks, and the step a place names to
-// misplacedHooks, as a later file may add the custom step it names.
-func checkHookPlace(place HookPlace) error {
+// kernelHookPlaceExpected says what the place of a hook of `emergup kernel`
+// looks like in a configuration file.
+func kernelHookPlaceExpected() string {
+	return `"before-" or "after-" followed by run or a step of emergup kernel (` +
+		strings.Join(KernelStepNames(), ", ") + ")"
+}
+
+// checkHookPlace rejects a place that is neither before nor after, saying
+// that a place looks as expected says. The empty place, no place, is left
+// to incompleteHooks, and the step a place names to misplacedHooks, as a
+// later file may add the custom step it names.
+func checkHookPlace(place HookPlace, expected string) error {
 	if place != "" && place.When() != hookBefore && place.When() != hookAfter {
-		return unknownHookPlace(place, nil)
+		return unknownHookPlace(place, expected)
 	}
 
 	return nil
 }
 
-// unknownHookPlace is the problem of a hook's place that names no step;
-// custom names the custom steps, when they are known.
-func unknownHookPlace(place HookPlace, custom []string) error {
-	return fmt.Errorf("%w hook place %q, expected %s", errUnknownName, string(place), hookPlaceExpected(custom))
+// unknownHookPlace is the problem of a hook's place that names no step it
+// can name, where a place looks as expected says.
+func unknownHookPlace(place HookPlace, expected string) error {
+	return fmt.Errorf("%w hook place %q, expected %s", errUnknownName, string(place), expected)
 }
 
 // checkAfter rejects a custom step's place that names no built-in step; the
@@ -327,6 +339,18 @@ func StepNames() []string {
 	var names []string
 
 	for field := range reflect.TypeFor[Steps]().Fields() {
+		names = append(names, tomlName(field))
+	}
+
+	return names
+}
+
+// KernelStepNames returns the names of the steps of `emergup kernel`, as
+// the configuration writes them, in the order it performs them.
+func KernelStepNames() []string {
+	var names []string
+
+	for field := range reflect.TypeFor[KernelSteps]().Fields() {
 		names = append(names, tomlName(field))
 	}
 

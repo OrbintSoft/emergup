@@ -95,7 +95,7 @@ func TestNewsCommandQuitsLeavingThemUnread(t *testing.T) {
 func TestNewsCommandStopsAtCtrlCOrTheEndOfTheInput(t *testing.T) {
 	t.Parallel()
 
-	for name, keys := range map[string][]rune{"Ctrl-C": {ui.KeyInterrupt}, "the end of the input": nil} {
+	for name, keys := range map[string][]rune{caseCtrlC: {ui.KeyInterrupt}, "the end of the input": nil} {
 		run := newNewsRun(t, keys...)
 
 		outcome := run.news(t, false)

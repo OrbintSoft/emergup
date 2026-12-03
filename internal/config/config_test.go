@@ -13,7 +13,7 @@ import (
 func TestDefault(t *testing.T) {
 	t.Parallel()
 
-	want := Config{
+	assert.Equal(t, Config{
 		Elevation: Elevation{Method: ElevationAuto, Validate: true, KeepEnv: Entries{}},
 		Steps: Steps{
 			Sync: Sync{
@@ -21,10 +21,10 @@ func TestDefault(t *testing.T) {
 				MinInterval: Duration(24 * time.Hour),
 				AlwaysSync:  Entries{},
 			},
-			News: Step{Enabled: true, Command: []string{"eselect", "news", "read", "new"}},
+			News: Step{Enabled: true, Command: []string{eselectProgram, "news", "read", "new"}},
 			Update: Update{
 				Step:    Step{Enabled: true, Command: []string{emerge}},
-				Options: []string{"--verbose", "--update", "--deep", "--newuse", "--verbose-conflicts"},
+				Options: []string{optionVerbose, optionUpdate, "--deep", "--newuse", "--verbose-conflicts"},
 				Target:  "@world",
 				Exclude: Entries{},
 			},
@@ -68,9 +68,23 @@ func TestDefault(t *testing.T) {
 			API:           APIBackend{Model: "claude-opus-5-5", Effort: EffortMedium},
 			Investigation: defaultInvestigation(),
 		},
-	}
+		Kernel: wantKernel(),
+	}, Default())
+}
 
-	assert.Equal(t, want, Default())
+// wantKernel is the default of `emergup kernel`.
+func wantKernel() Kernel {
+	return Kernel{
+		Steps: KernelSteps{
+			Sources: KernelSources{
+				Step:     Step{Enabled: true, Command: []string{emerge}},
+				Options:  []string{optionVerbose, optionUpdate, "--oneshot"},
+				Packages: Entries{linuxHeaders},
+			},
+			Select: Step{Enabled: true, Command: []string{eselectProgram, "kernel", "set"}},
+		},
+		Hooks: Hooks{},
+	}
 }
 
 func TestDefaultReturnsIndependentValues(t *testing.T) {

@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The Makefile of the kernel trees of the integration tests of emergup. It
+# sets the version of its tree as a kernel's Makefile does; the ebuild puts
+# the version of the package in place of @VERSION@, @PATCHLEVEL@ and
+# @SUBLEVEL@.
+VERSION = @VERSION@
+PATCHLEVEL = @PATCHLEVEL@
+SUBLEVEL = @SUBLEVEL@
+EXTRAVERSION = -emergup
+NAME = emergup test

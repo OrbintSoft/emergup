@@ -62,6 +62,10 @@ type Outcome struct {
 	Reason string
 	// Notes are what the step has to tell at the end of the run.
 	Notes []Note
+	// Last reports that the step, having succeeded or been skipped, leaves
+	// the run nothing to do: the steps after it do not run, nor their
+	// hooks, and the run finishes.
+	Last bool
 }
 
 // Note is something a step tells at the end of the run, after the
@@ -73,23 +77,29 @@ type Note struct {
 
 // Success is the Outcome of a step that did its work.
 func Success() Outcome {
-	return Outcome{Status: Succeeded, Reason: "", Notes: nil}
+	return Outcome{Status: Succeeded, Reason: "", Notes: nil, Last: false}
 }
 
 // Skip is the Outcome of a step that had nothing to do, and says why.
 func Skip(reason string) Outcome {
-	return Outcome{Status: Skipped, Reason: reason, Notes: nil}
+	return Outcome{Status: Skipped, Reason: reason, Notes: nil, Last: false}
+}
+
+// NothingLeft is the Outcome of a step that had nothing to do, nor left the
+// steps after it anything to do, and says why: the run finishes after it.
+func NothingLeft(reason string) Outcome {
+	return Outcome{Status: Skipped, Reason: reason, Notes: nil, Last: true}
 }
 
 // Abort is the Outcome of a step at whose question the user stopped the
 // run, and says why.
 func Abort(reason string) Outcome {
-	return Outcome{Status: Stopped, Reason: reason, Notes: nil}
+	return Outcome{Status: Stopped, Reason: reason, Notes: nil, Last: false}
 }
 
 // Fail is the Outcome of a step that failed, and says why.
 func Fail(reason string) Outcome {
-	return Outcome{Status: Failed, Reason: reason, Notes: nil}
+	return Outcome{Status: Failed, Reason: reason, Notes: nil, Last: false}
 }
 
 // Env is what the pipeline and its steps work with.
@@ -212,6 +222,8 @@ type StepReport struct {
 	Duration time.Duration
 	// Notes are what the step had to tell at the end of the run.
 	Notes []Note
+	// Last reports that the run had nothing left to do after the step.
+	Last bool
 }
 
 // Report is how a run went.
@@ -230,6 +242,10 @@ const runQuestion = "Run this step?"
 // skippedAtTheQuestion is the reason of a step skipped at its question.
 const skippedAtTheQuestion = "you chose to skip it"
 
+// nothingLeft is the reason of a step that does not run because a step
+// before it left the run nothing to do.
+const nothingLeft = "nothing left to do"
+
 // The question asked after a step fails.
 const againQuestion = "Run this step again?"
 
@@ -240,7 +256,9 @@ const againQuestion = "Run this step again?"
 // fails it asks whether to run it again, to go on with the next step or to
 // end the run, which a run that answers by itself does. A failure that ends
 // the run, an abort or the end of ctx ends it; the hooks after the run
-// still run after a failure, not after an abort or the end of ctx.
+// still run after a failure, not after an abort or the end of ctx. A step
+// that leaves the run nothing to do (Outcome.Last) finishes it: the steps
+// after it do not run, nor their hooks, and the summary says why.
 func Run(ctx context.Context, env Env, steps []Step) Report {
 	start := env.Now()
 	report := Report{
@@ -254,7 +272,7 @@ func Run(ctx context.Context, env Env, steps []Step) Report {
 		}
 
 		report.Steps = append(report.Steps, StepReport{
-			Name: step.Name(), Status: status, Reason: "", Ran: false, Duration: 0, Notes: nil,
+			Name: step.Name(), Status: status, Reason: "", Ran: false, Duration: 0, Notes: nil, Last: false,
 		})
 	}
 
@@ -296,6 +314,12 @@ func runSteps(ctx context.Context, env Env, steps []Step, report *Report) Result
 		}
 
 		passedOver = passedOver || report.Steps[index].Status == Failed
+
+		if report.Steps[index].Last {
+			leaveTheRest(report.Steps[index+1:])
+
+			break
+		}
 	}
 
 	if passedOver {
@@ -303,6 +327,16 @@ func runSteps(ctx context.Context, env Env, steps []Step, report *Report) Result
 	}
 
 	return RunFinished
+}
+
+// leaveTheRest records that the steps of reports that would have run do
+// not, a step before them having left the run nothing to do.
+func leaveTheRest(reports []StepReport) {
+	for index := range reports {
+		if reports[index].Status == NotRun {
+			reports[index].Reason = nothingLeft
+		}
+	}
 }
 
 // runStep writes heading, runs the before hooks of step, asks whether to
@@ -388,6 +422,8 @@ func runOnce(ctx context.Context, env Env, step Step, report *StepReport) Result
 	if ctx.Err() != nil && outcome.Status != Succeeded {
 		report.Status = Stopped
 	}
+
+	report.Last = outcome.Last && (report.Status == Succeeded || report.Status == Skipped)
 
 	end := *report
 	end.Duration = took

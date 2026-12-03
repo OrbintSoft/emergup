@@ -31,7 +31,7 @@ const (
 //
 //nolint:gochecknoglobals // The query every request makes.
 var owners = runner.Command{
-	Args: []string{portageq, "owners", "/", fooConf}, Mode: runner.Capture, Root: false,
+	Args: []string{portageq, ownersQuery, "/", fooConf}, Mode: runner.Query, Root: false,
 }
 
 // newAIRun returns a run of the emergup mode with the command backend of

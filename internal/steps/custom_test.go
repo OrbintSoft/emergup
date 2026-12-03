@@ -30,7 +30,7 @@ const (
 func haskellCommand() []string {
 	const quiet = "--quiet"
 
-	return []string{haskellUpdater, quiet, "--", "--verbose"}
+	return []string{haskellUpdater, quiet, "--", verboseFlag}
 }
 
 // haskell returns the custom step of the tests, changed by change.

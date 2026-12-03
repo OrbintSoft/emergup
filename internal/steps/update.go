@@ -220,15 +220,22 @@ func heldBackPackages(output string) []string {
 
 // work is what the update does: --pretend, then emergup's question.
 func (u updateStep) work() pretended {
+	return updating(u.command, u.assistant)
+}
+
+// updating is the work of a step that updates packages with the command
+// line that command returns: --pretend, then emergup's question, at which
+// assistant, nil for none, explains what emerge would do.
+func updating(command func(env pipeline.Env, pretend bool) []string, assistant *ai.Assistant) pretended {
 	return pretended{
-		command:     u.command,
+		command:     command,
 		nothing:     nothingToMerge,
 		nothingDone: nothingToUpdate,
 		question:    "Update these packages?",
 		goOn:        ui.Action{Key: 'y', Name: "update them"},
 		skip:        ui.Action{Key: 's', Name: "skip the update"},
 		skipped:     notUpdated,
-		assistant:   u.assistant,
+		assistant:   assistant,
 		explain:     ai.ExplainUpdate,
 	}
 }

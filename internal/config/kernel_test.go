@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package config
+
+import (
+	"testing"
+	"testing/fstest"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// Values that the tests of several files share.
+const (
+	linuxHeaders     = "sys-kernel/linux-headers"
+	optionUpdate     = "--update"
+	optionVerbose    = "--verbose"
+	eselectProgram   = "eselect"
+	nameWithCapitals = "name with capitals"
+)
+
+// kernelHook is a hook of `emergup kernel` that a file adds.
+const kernelHook = "[kernel.hooks.backup]\nat = \"before-select\"\ncommand = [\"fresh\", \"3d\"]\n"
+
+// keyKernelHookAt is the place of the kernel hook h of the validation cases.
+const keyKernelHookAt = "kernel.hooks.h.at"
+
+func TestKernelStepNamesAreItsStepsInOrder(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{"sources", "select"}, KernelStepNames())
+}
+
+func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load(t.Context(), fstest.MapFS{
+		MainFile: file("[kernel.steps.sources]\noptions = [\"--color=n\"]\npackages = [\"sys-kernel/linux-firmware\"]\n" +
+			"\n[kernel.steps.select]\nenabled = false\ncommand = [\"eselect\", \"--brief\", \"kernel\", \"set\"]\n"),
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, KernelSteps{
+		Sources: KernelSources{
+			Step:     Step{Enabled: true, Command: []string{emerge}},
+			Options:  []string{"--color=n"},
+			Packages: Entries{linuxHeaders, "sys-kernel/linux-firmware"},
+		},
+		Select: Step{Enabled: false, Command: []string{eselectProgram, "--brief", "kernel", "set"}},
+	}, cfg.Kernel.Steps)
+}
+
+func TestLoadAddsUpThePackagesOfTheKernelSources(t *testing.T) {
+	t.Parallel()
+
+	cfg, origins, err := Inspect(t.Context(), fstest.MapFS{
+		MainFile:          file("[kernel.steps.sources]\npackages = [\"-sys-kernel/linux-headers\"]\n"),
+		dropIn("10.toml"): file("[kernel.steps.sources]\npackages = [\"sys-kernel/linux-firmware\"]\n"),
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, Entries{"sys-kernel/linux-firmware"}, cfg.Kernel.Steps.Sources.Packages)
+	assert.Equal(t, shownDropIn, origins.OfEntry("kernel.steps.sources.packages", "sys-kernel/linux-firmware"))
+}
+
+func TestLoadKeepsTheHooksOfTheKernelApart(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load(t.Context(), fstest.MapFS{
+		MainFile:          file(snapshotHook),
+		dropIn("10.toml"): file(kernelHook + "elevated = true\non-failure = \"ask\"\nremedy = [\"backup\"]\n"),
+		dropIn("20.toml"): file("[kernel.hooks.backup]\nremedy-elevated = true\n"),
+	})
+	require.NoError(t, err)
+
+	assert.Len(t, cfg.Hooks, 1, "the hook of a run")
+	assert.NotContains(t, cfg.Hooks, "backup")
+	assert.Equal(t, Hooks{
+		"backup": hookWith("before-select", []string{"fresh", "3d"}, func(h *Hook) {
+			h.Elevated, h.OnFailure, h.Remedy, h.RemedyElevated = true, HookAsk, []string{"backup"}, true
+		}),
+	}, cfg.Kernel.Hooks)
+}
+
+func TestLoadAcceptsEveryPlaceOfAKernelHook(t *testing.T) {
+	t.Parallel()
+
+	for _, step := range append([]string{RunName}, KernelStepNames()...) {
+		for _, when := range []string{"before", "after"} {
+			place := when + "-" + step
+
+			cfg, err := Load(t.Context(), fstest.MapFS{
+				MainFile: file("[kernel.hooks.h]\nat = \"" + place + "\"\ncommand = [\"x\"]\n"),
+			})
+			require.NoError(t, err, place)
+			assert.Equal(t, HookPlace(place), cfg.Kernel.Hooks["h"].At)
+		}
+	}
+}
+
+//nolint:funlen // one row per kind of problem, easier to read as one table
+func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
+	t.Parallel()
+
+	const kernelSteps = `expected "before-" or "after-" followed by run or a step of emergup kernel (sources, select)`
+
+	tests := []struct {
+		name    string
+		content string
+		line    int
+		column  int
+		key     string
+		want    string
+	}{
+		{
+			"step of a run", "[kernel.hooks.h]\nat = \"before-update\"\ncommand = [\"x\"]\n",
+			2, 1, keyKernelHookAt, `unknown hook place "before-update", ` + kernelSteps,
+		},
+		{
+			"no before or after", "[kernel.hooks.h]\nat = \"select\"\ncommand = [\"x\"]\n",
+			2, 1, keyKernelHookAt, `unknown hook place "select", ` + kernelSteps,
+		},
+		{
+			"step of the kernel for a run", "[hooks.h]\nat = \"after-select\"\ncommand = [\"x\"]\n",
+			2, 1, keyHookAt, `unknown hook place "after-select", expected "before-" or "after-" followed by run, ` +
+				"a built-in step",
+		},
+		{
+			nameWithCapitals, "[kernel.hooks.Snap]\nat = \"after-run\"\ncommand = [\"x\"]\n",
+			2, 1, "kernel.hooks.Snap", `hook name "Snap": use lowercase letters, digits and dashes`,
+		},
+		{
+			emptyProgram, "[kernel.hooks.h]\nat = \"after-run\"\ncommand = [\"\"]\n",
+			3, 1, "kernel.hooks.h.command", emptyProgram,
+		},
+		{
+			"status 0", "[kernel.hooks.h]\nat = \"after-run\"\ncommand = [\"x\"]\non-failure = \"ask\"\n" +
+				"remedy = [\"fix\"]\nremedy-status = [0]\n",
+			6, 1, "kernel.hooks.h.remedy-status", "exit status 0 is a check that passes",
+		},
+		{
+			"empty sources command", "[kernel.steps.sources]\ncommand = []\n",
+			2, 1, "kernel.steps.sources.command", emptyCommand,
+		},
+		{
+			"empty package", "[kernel.steps.sources]\npackages = [\"\"]\n",
+			2, 1, "kernel.steps.sources.packages", emptyEntry,
+		},
+		{
+			"empty select program", "[kernel.steps.select]\ncommand = [\"\", \"kernel\"]\n",
+			2, 1, "kernel.steps.select.command", emptyProgram,
+		},
+		{
+			unknownKey, "[kernel.steps.select]\ntarget = \"linux\"\n",
+			2, 1, "kernel.steps.select.target", unknownKey,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := Load(t.Context(), fstest.MapFS{dropIn("10-broken.toml"): file(tt.content)})
+			assert.Equal(t, Config{}, cfg)
+
+			list := problems(t, err)
+			require.Len(t, list, 1)
+			assert.Equal(t, brokenFile, list[0].File)
+			assert.Equal(t, tt.line, list[0].Line, "line")
+			assert.Equal(t, tt.column, list[0].Column, "column")
+			assert.Equal(t, tt.key, list[0].Key)
+			assert.ErrorContains(t, list[0], tt.want)
+		})
+	}
+}
+
+func TestLoadReportsAKernelHookThatRunsWithoutAPlaceOrACommand(t *testing.T) {
+	t.Parallel()
+
+	_, err := Load(t.Context(), fstest.MapFS{
+		dropIn("10-hooks.toml"): file("[kernel.hooks.h]\nelevated = true\n\n[kernel.hooks.off]\nenabled = false\n"),
+	})
+
+	list := problems(t, err)
+	require.Len(t, list, 2)
+	assert.Equal(t, "/etc/emergup/config.d/10-hooks.toml: kernel.hooks.h.at: "+
+		`missing: say where the hook runs, such as at = "before-select"`, list[0].Error())
+	assert.Equal(t, "kernel.hooks.h.command", list[1].Key)
+}
+
+func TestWriteTOMLReadsBackTheKernel(t *testing.T) {
+	t.Parallel()
+
+	cfg, origins, err := Inspect(t.Context(), fstest.MapFS{
+		MainFile: file(kernelHook + "on-failure = \"ask\"\nremedy = [\"backup\"]\nremedy-status = [1]\n" +
+			"\n[kernel.steps.sources]\npackages = [\"sys-kernel/linux-firmware\"]\n"),
+		dropIn("10.toml"): file("[kernel.hooks.off]\nenabled = false\n"),
+	})
+	require.NoError(t, err)
+
+	out := shown(t, cfg, origins)
+	assert.Contains(t, out, "[kernel.hooks.backup]\nenabled = true  # default\nat = \"before-select\"  # "+shownMain+"\n")
+
+	back, err := Load(t.Context(), fstest.MapFS{MainFile: file(out)})
+	require.NoError(t, err)
+	assert.Equal(t, cfg, back)
+}

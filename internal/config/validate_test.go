@@ -427,6 +427,7 @@ func TestTextKeysAreTheNamedValuesDurationsAndStyles(t *testing.T) {
 		"colors.notice",
 		"hooks.*.on-failure",
 		"ai.backend",
+		"kernel.hooks.*.on-failure",
 		"ai.api.effort",
 	}, textKeys())
 }

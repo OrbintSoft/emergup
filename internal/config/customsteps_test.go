@@ -122,7 +122,7 @@ func TestLoadReportsWhereEachCustomStepProblemIs(t *testing.T) {
 			4, 1, "custom-steps.s.at", unknownKey,
 		},
 		{
-			"name with capitals", "[custom-steps.Haskell]\nafter = \"sync\"\ncommand = [\"x\"]\n",
+			nameWithCapitals, "[custom-steps.Haskell]\nafter = \"sync\"\ncommand = [\"x\"]\n",
 			2, 1, "custom-steps.Haskell", `custom step name "Haskell": use lowercase letters, digits and dashes`,
 		},
 		{

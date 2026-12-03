@@ -169,8 +169,7 @@ func TestLoadReportsWhereEachHookProblemIs(t *testing.T) {
 		},
 		{
 			"integer for a place", "[hooks.h]\nat = 1\ncommand = [\"x\"]\n",
-			2, 6, keyHookAt, `expected "before-" or "after-" followed by run, a built-in step (sync, news, ` +
-				"update, live-rebuild, preserved-rebuild, config-files, depclean) or a custom step, found an integer",
+			2, 6, keyHookAt, `expected "before-" or "after-" followed by run or a step, found an integer`,
 		},
 		{
 			"unknown failure", "[hooks.h]\nat = \"after-run\"\ncommand = [\"x\"]\non-failure = \"ignore\"\n",
@@ -210,7 +209,7 @@ func TestLoadReportsWhereEachHookProblemIs(t *testing.T) {
 			4, 1, "hooks.h.when", unknownKey,
 		},
 		{
-			"name with capitals", "[hooks.Snap]\nat = \"after-run\"\ncommand = [\"x\"]\n",
+			nameWithCapitals, "[hooks.Snap]\nat = \"after-run\"\ncommand = [\"x\"]\n",
 			2, 1, "hooks.Snap", `hook name "Snap": use lowercase letters, digits and dashes`,
 		},
 		{

@@ -280,7 +280,7 @@ func TestSyncFails(t *testing.T) {
 			"could not list the repositories: portageq exited with status 1", 1,
 		},
 		{
-			"when portageq does not start",
+			whenPortageqDoesNotStart,
 			[]runnertest.Answer{{Err: errCannotStart}},
 			"could not list the repositories: " + errCannotStart.Error(), 1,
 		},

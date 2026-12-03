@@ -29,7 +29,7 @@ func TestExampleConfigurationIsValid(t *testing.T) {
 	cfg, err := Load(t.Context(), examples())
 	require.NoError(t, err)
 	assert.Equal(t,
-		Entries{"x11-drivers/nvidia-drivers", "sys-kernel/gentoo-sources", "sys-kernel/linux-headers"},
+		Entries{"x11-drivers/nvidia-drivers", "sys-kernel/gentoo-sources", linuxHeaders},
 		cfg.Steps.Update.Exclude)
 	assert.Equal(t, Entries{"orbintsoft"}, cfg.Steps.Sync.AlwaysSync)
 	assert.Equal(t, Entries{"EDITOR", "VISUAL"}, cfg.Elevation.KeepEnv)
@@ -59,7 +59,7 @@ func TestExampleMainFileDocumentsEveryDefault(t *testing.T) {
 	// The custom steps and the hooks have no defaults: the file shows an
 	// example of each instead.
 	for key, typ := range schemaKeys(reflect.TypeFor[Config]()) {
-		isExample := slices.ContainsFunc([]string{customStepsTable, hooksTable}, func(table string) bool {
+		isExample := slices.ContainsFunc([]string{customStepsTable, hooksTable, kernelHooksTable}, func(table string) bool {
 			return key == table || strings.HasPrefix(key, table+".")
 		})
 		if !isExample && (typ.Kind() != reflect.Struct || isTextValue(typ)) {
@@ -133,7 +133,7 @@ func TestExampleMainFileShowsAValidCustomStep(t *testing.T) {
 	for _, each := range cfg.CustomSteps {
 		assert.True(t, each.Enabled)
 		assert.Equal(t, "preserved-rebuild", each.After)
-		assert.Equal(t, []string{"haskell-updater", "--quiet", "--", "--verbose"}, each.Command)
+		assert.Equal(t, []string{"haskell-updater", "--quiet", "--", optionVerbose}, each.Command)
 		assert.True(t, each.Elevated)
 		assert.True(t, each.Optional)
 	}

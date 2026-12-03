@@ -82,7 +82,7 @@ type valueRule struct {
 
 // valueRules are the checks on values that decoding alone does not reject.
 func valueRules() []valueRule {
-	return append(fileUpdatesRules(), []valueRule{
+	return slices.Concat(fileUpdatesRules(), kernelRules(), []valueRule{
 		commandRule("steps.sync.command", func(cfg *Config) []string { return cfg.Steps.Sync.Command }),
 		commandRule("steps.news.command", func(cfg *Config) []string { return cfg.Steps.News.Command }),
 		commandRule("steps.update.command", func(cfg *Config) []string { return cfg.Steps.Update.Command }),
@@ -117,7 +117,20 @@ func valueRules() []valueRule {
 		},
 		{key: "ai.investigation.budget", check: func(cfg *Config) error { return checkBudget(cfg.AI.Investigation.Budget) }},
 		{key: "ai.investigation.tokens", check: func(cfg *Config) error { return checkTokens(cfg.AI.Investigation.Tokens) }},
-	}...)
+	})
+}
+
+// kernelRules are the checks on the values of the steps of `emergup kernel`
+// that decoding alone does not reject.
+func kernelRules() []valueRule {
+	return []valueRule{
+		commandRule("kernel.steps.sources.command", func(cfg *Config) []string { return cfg.Kernel.Steps.Sources.Command }),
+		{
+			key:   "kernel.steps.sources.packages",
+			check: func(cfg *Config) error { return checkEntries(cfg.Kernel.Steps.Sources.Packages) },
+		},
+		commandRule("kernel.steps.select.command", func(cfg *Config) []string { return cfg.Kernel.Steps.Select.Command }),
+	}
 }
 
 // fileUpdatesRules are the checks on the values of the config-files step
@@ -165,6 +178,34 @@ func fileUpdatesRules() []valueRule {
 	}
 }
 
+// hookTable is a table of hooks, with the steps their places can name:
+// those of a run, or those of `emergup kernel`.
+type hookTable struct {
+	prefix string
+	hooks  Hooks
+	// steps are the steps a place can name, besides the whole run.
+	steps []string
+	// expected says what a place looks like.
+	expected string
+	// example is a place, for a hook that has none.
+	example HookPlace
+}
+
+// hookTables returns the tables of hooks of cfg, whose custom steps are
+// custom.
+func hookTables(cfg *Config, custom []string) []hookTable {
+	return []hookTable{
+		{
+			prefix: hooksTable, hooks: cfg.Hooks, steps: slices.Concat(StepNames(), custom),
+			expected: hookPlaceExpected(custom), example: "before-update",
+		},
+		{
+			prefix: kernelHooksTable, hooks: cfg.Kernel.Hooks, steps: KernelStepNames(),
+			expected: kernelHookPlaceExpected(), example: "before-select",
+		},
+	}
+}
+
 // hookProblems returns a problem for each hook of set, what file alone
 // decodes to, whose name a key cannot hold, and for each place and command
 // of a hook that keys, the keys the file sets, holds and that is wrong. A
@@ -172,10 +213,23 @@ func fileUpdatesRules() []valueRule {
 // needs neither: a hook that runs without them is found once every file is
 // read, see incompleteHooks.
 func hookProblems(file string, keys map[string]keyPlace, set *Config) []*Error {
+	tables := hookTables(set, nil)
+	problems := make([]*Error, 0, len(tables))
+
+	for _, table := range tables {
+		problems = append(problems, tableHookProblems(file, keys, table)...)
+	}
+
+	return problems
+}
+
+// tableHookProblems returns the problems of hookProblems of the hooks of
+// table.
+func tableHookProblems(file string, keys map[string]keyPlace, table hookTable) []*Error {
 	var problems []*Error
 
-	for _, name := range slices.Sorted(maps.Keys(set.Hooks)) {
-		prefix := hooksTable + "." + name
+	for _, name := range slices.Sorted(maps.Keys(table.hooks)) {
+		prefix := table.prefix + "." + name
 
 		if problem := nameProblem(file, keys, prefix, "hook", name); problem != nil {
 			problems = append(problems, problem)
@@ -183,9 +237,9 @@ func hookProblems(file string, keys map[string]keyPlace, set *Config) []*Error {
 			continue
 		}
 
-		hook := set.Hooks[name]
+		hook := table.hooks[name]
 		problems = append(problems, keyProblems(file, keys, []keyCheck{
-			{key: prefix + ".at", err: checkHookPlace(hook.At)},
+			{key: prefix + ".at", err: checkHookPlace(hook.At, table.expected)},
 			{key: prefix + ".command", err: checkTableCommand(hook.Command)},
 			{key: prefix + ".remedy", err: checkTableCommand(hook.Remedy)},
 			{key: prefix + ".remedy-status", err: checkRemedyStatus(hook.RemedyStatus)},
@@ -418,29 +472,30 @@ func incompleteCustomSteps(cfg Config, origins Origins) []error {
 }
 
 // misplacedHooks returns a problem for each hook of cfg whose place names a
-// step that, once every file is read, is neither a built-in step, nor a
-// custom step, nor the whole run, where the file that sets the place sets
-// it. A hook that is turned off is no exception: its place is wrong all the
-// same.
+// step that, once every file is read, is neither the whole run nor a step
+// of its table: a built-in or a custom step for a hook of a run, a step of
+// `emergup kernel` for one of its hooks. The problem is where the file that
+// sets the place sets it. A hook that is turned off is no exception: its
+// place is wrong all the same.
 func misplacedHooks(cfg Config, origins Origins) []error {
 	var problems []error
 
-	custom := slices.Sorted(maps.Keys(cfg.CustomSteps))
+	for _, table := range hookTables(&cfg, slices.Sorted(maps.Keys(cfg.CustomSteps))) {
+		for _, name := range slices.Sorted(maps.Keys(table.hooks)) {
+			place := table.hooks[name].At
 
-	for _, name := range slices.Sorted(maps.Keys(cfg.Hooks)) {
-		place := cfg.Hooks[name].At
+			step := place.Step()
+			if place == "" || step == RunName || slices.Contains(table.steps, step) {
+				continue
+			}
 
-		step := place.Step()
-		if place == "" || step == RunName || slices.Contains(StepNames(), step) || slices.Contains(custom, step) {
-			continue
+			key := table.prefix + "." + name + ".at"
+			where := origins.places[key]
+			problems = append(problems, &Error{
+				File: origins.keys[key], Line: where.line, Column: where.column, Key: key,
+				Err: unknownHookPlace(place, table.expected),
+			})
 		}
-
-		key := hooksTable + "." + name + ".at"
-		where := origins.places[key]
-		problems = append(problems, &Error{
-			File: origins.keys[key], Line: where.line, Column: where.column, Key: key,
-			Err: unknownHookPlace(place, custom),
-		})
 	}
 
 	return problems
@@ -452,32 +507,38 @@ func misplacedHooks(cfg Config, origins Origins) []error {
 func incompleteHooks(cfg Config, origins Origins) []error {
 	var problems []error
 
-	for _, name := range slices.Sorted(maps.Keys(cfg.Hooks)) {
-		hook := cfg.Hooks[name]
-		if !hook.Enabled {
-			continue
+	for _, table := range hookTables(&cfg, nil) {
+		for _, name := range slices.Sorted(maps.Keys(table.hooks)) {
+			hook := table.hooks[name]
+			if hook.Enabled {
+				problems = append(problems, tableProblems(origins, table.prefix+"."+name, missingOfHook(hook, table))...)
+			}
 		}
-
-		problems = append(problems, tableProblems(origins, hooksTable+"."+name, []missingValue{
-			{"at", hook.At == "", `missing: say where the hook runs, such as at = "before-update"`},
-			{commandKey, len(hook.Command) == 0, "missing: give the program the hook runs and its arguments"},
-			{
-				"remedy", len(hook.Remedy) > 0 && hook.OnFailure != HookAsk,
-				`only a hook that asks has a remedy: set on-failure = "ask"`,
-			},
-			{"remedy-elevated", hook.RemedyElevated && len(hook.Remedy) == 0, "there is no remedy to elevate"},
-			{
-				"remedy-interactive-only", hook.RemedyInteractiveOnly && len(hook.Remedy) == 0,
-				"there is no remedy to run only when someone answers",
-			},
-			{
-				"remedy-status", len(hook.RemedyStatus) > 0 && len(hook.Remedy) == 0,
-				"there is no remedy to offer for these statuses",
-			},
-		})...)
 	}
 
 	return problems
+}
+
+// missingOfHook returns the values that hook, of table, needs, and whether
+// each is missing or does not go with the others.
+func missingOfHook(hook Hook, table hookTable) []missingValue {
+	return []missingValue{
+		{"at", hook.At == "", fmt.Sprintf("missing: say where the hook runs, such as at = %q", table.example)},
+		{commandKey, len(hook.Command) == 0, "missing: give the program the hook runs and its arguments"},
+		{
+			"remedy", len(hook.Remedy) > 0 && hook.OnFailure != HookAsk,
+			`only a hook that asks has a remedy: set on-failure = "ask"`,
+		},
+		{"remedy-elevated", hook.RemedyElevated && len(hook.Remedy) == 0, "there is no remedy to elevate"},
+		{
+			"remedy-interactive-only", hook.RemedyInteractiveOnly && len(hook.Remedy) == 0,
+			"there is no remedy to run only when someone answers",
+		},
+		{
+			"remedy-status", len(hook.RemedyStatus) > 0 && len(hook.Remedy) == 0,
+			"there is no remedy to offer for these statuses",
+		},
+	}
 }
 
 // commandRule checks the command line that command returns.
@@ -717,9 +778,11 @@ func isVariableName(name string) bool {
 	})
 }
 
-// The tables of tables: those of the hooks and of the custom steps.
+// The tables of tables: those of the hooks of a run and of `emergup
+// kernel`, and of the custom steps.
 const (
 	hooksTable       = "hooks"
+	kernelHooksTable = "kernel.hooks"
 	customStepsTable = "custom-steps"
 )
 

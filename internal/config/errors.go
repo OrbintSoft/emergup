@@ -153,7 +153,7 @@ func describeGoType(name string) string {
 		"config.Effort":          (*Effort)(nil).expected(),
 		"config.LiveRebuildMode": (*LiveRebuildMode)(nil).expected(),
 		"config.FileUpdatesMode": (*FileUpdatesMode)(nil).expected(),
-		"config.HookPlace":       hookPlaceExpected(nil),
+		"config.HookPlace":       anyHookPlace,
 		"config.HookFailure":     (*HookFailure)(nil).expected(),
 	}
 

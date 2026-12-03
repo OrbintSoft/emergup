@@ -2,8 +2,15 @@
 #
 # Example drop-in: packages kept out of the @world update, here a proprietary
 # graphics driver and the kernel sources and headers, which some prefer to
-# update by hand. emergup lists at the end of a run the excluded packages that
+# update by hand, or with `emergup kernel`, which updates the sources and
+# the headers. emergup lists at the end of a run the excluded packages that
 # have an update, so nothing is held back silently.
+#
+# Headers newer than the running kernel are safe: glibc is built for a
+# minimum kernel and the kernel's interface to programs only grows. Holding
+# them back with the kernel keeps a program's build from turning on what the
+# running kernel lacks, but it blocks an update of glibc that needs newer
+# headers until the kernel's next upgrade.
 #
 # The list adds up with the exclusions of the other files; another drop-in can
 # take one back with "-sys-kernel/linux-headers", or all of them with "-*".

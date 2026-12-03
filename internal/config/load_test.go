@@ -80,7 +80,7 @@ func TestLoadReplacesCommandLines(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"emaint", "sync"}, cfg.Steps.Sync.Command)
-	assert.Equal(t, []string{"--update", "--deep"}, cfg.Steps.Update.Options)
+	assert.Equal(t, []string{optionUpdate, "--deep"}, cfg.Steps.Update.Options)
 }
 
 // Synthetic package atoms for the exclusion lists.

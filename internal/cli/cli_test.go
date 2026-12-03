@@ -85,6 +85,7 @@ func TestHelp(t *testing.T) {
 			assert.Contains(t, stdout, usageLine)
 			assert.Contains(t, stdout, "version")
 			assert.Contains(t, stdout, "run ")
+			assert.Contains(t, stdout, "kernel         upgrade a kernel built from sources")
 			assert.Contains(t, stdout, "--yes")
 			assert.Contains(t, stdout, "--pretend")
 			assert.Contains(t, stdout, "--force-sync")
