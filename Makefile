@@ -40,10 +40,10 @@ GOLANGCI_LINT ?= $(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lin
 CHECKMAKE     ?= $(GO) run github.com/checkmake/checkmake/cmd/checkmake@v0.3.2
 ACTIONLINT    ?= $(GO) run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 MARKDOWNLINT  ?= npx --yes markdownlint-cli2@0.24.2
-RENOVATE_VALIDATE ?= npx --yes --package renovate@44.257.9 -- renovate-config-validator --strict
+RENOVATE_VALIDATE ?= npx --yes --package renovate@44.264.1 -- renovate-config-validator --strict
 YAMLLINT      ?= yamllint
 HADOLINT      ?= $(DOCKER) run --rm --interactive docker.io/hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d hadolint
-SHELLCHECK    ?= $(DOCKER) run --rm --volume '$(CURDIR):/mnt:ro' --workdir /mnt docker.io/koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d
+SHELLCHECK    ?= $(DOCKER) run --rm --volume '$(CURDIR):/mnt:ro' --workdir /mnt docker.io/koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
 
 # The shell scripts shellcheck lints.
 SHELL_SCRIPTS := $(wildcard test/integration/testdata/*/*.sh)
