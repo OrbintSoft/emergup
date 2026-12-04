@@ -32,7 +32,7 @@ func (s installStep) Conclude(ctx context.Context, env pipeline.Env, report pipe
 	case report.Result == pipeline.RunStopped:
 		env.Printer.Notice("the run stopped once the bootloader's files were saved: the bootloader may boot the " +
 			"new kernel; its files from before the install are in " + dir)
-	case failedFrom(report, s.Name()):
+	case failedFrom(report, s.Name()) != "":
 		if err := s.putBack(ctx, env, dir); err != nil {
 			env.Printer.Failure(fmt.Sprintf("could not put the bootloader's files back: %v; they are in %s, "+
 				"and the bootloader may boot the new kernel", err, dir))
@@ -46,19 +46,19 @@ func (s installStep) Conclude(ctx context.Context, env pipeline.Env, report pipe
 	}
 }
 
-// failedFrom reports whether the step called name, or a step after it,
-// failed, as report says.
-func failedFrom(report pipeline.Report, name string) bool {
+// failedFrom returns the name of the first step that failed, as report
+// says, from the step called name on, "" for none.
+func failedFrom(report pipeline.Report, name string) string {
 	reached := false
 
 	for _, step := range report.Steps {
 		reached = reached || step.Name == name
 		if reached && step.Status == pipeline.Failed {
-			return true
+			return step.Name
 		}
 	}
 
-	return false
+	return ""
 }
 
 // putBack puts back, as root, each of the bootloader's files from its

@@ -27,6 +27,8 @@ import (
 // use.
 const (
 	pretendFlag    = "--pretend"
+	depcleanFlag   = "--depclean"
+	pretendFailed  = "emerge --pretend exited with status 1"
 	verboseFlag    = "--verbose"
 	updateFlag     = "--update"
 	oneshotFlag    = "--oneshot"
@@ -262,7 +264,7 @@ func TestUpdateFails(t *testing.T) {
 		{
 			"when the pretend fails, as with a conflict",
 			[]runnertest.Answer{{Result: runner.Result{ExitCode: 1}}},
-			"emerge --pretend exited with status 1", 1,
+			pretendFailed, 1,
 		},
 		{
 			"when emerge does not start",

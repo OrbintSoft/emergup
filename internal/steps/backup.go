@@ -254,16 +254,29 @@ func slotsOf(ctx context.Context, env pipeline.Env, packages ...string) (map[str
 			database = found
 		}
 
-		data, err := fs.ReadFile(env.Root, path.Join(strings.TrimPrefix(path.Clean(database), "/"), pkg, "SLOT"))
+		slot, err := slotOf(env.Root, database, pkg)
 		if err != nil {
-			return nil, fmt.Errorf("could not read the slot of %s: %w", pkg, err)
+			return nil, err
 		}
 
-		slot, _, _ := strings.Cut(strings.TrimSpace(string(data)), "/")
 		slots[pkg] = slot
 	}
 
 	return slots, nil
+}
+
+// slotOf returns the slot of pkg, an installed package of the package
+// database at database on root, as Portage recorded it, without its
+// subslot.
+func slotOf(root fs.FS, database, pkg string) (string, error) {
+	data, err := fs.ReadFile(root, path.Join(strings.TrimPrefix(path.Clean(database), "/"), pkg, "SLOT"))
+	if err != nil {
+		return "", fmt.Errorf("could not read the slot of %s: %w", pkg, err)
+	}
+
+	slot, _, _ := strings.Cut(strings.TrimSpace(string(data)), "/")
+
+	return slot, nil
 }
 
 // The modes of the files a step writes: for their owner alone, or for

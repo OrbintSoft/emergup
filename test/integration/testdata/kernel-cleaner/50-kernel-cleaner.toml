@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# `emergup kernel` cleans what Portage does not own of the kernels not
+# kept with a stand-in of eclean-kernel, told how many kernels to keep.
+
+[kernel.steps.clean]
+cleaner = ["/usr/local/sbin/emergup-test-cleaner", "--num", "{keep}"]

@@ -125,7 +125,7 @@ func valueRules() []valueRule {
 // kernelRules are the checks on the values of the steps of `emergup kernel`
 // that decoding alone does not reject.
 func kernelRules() []valueRule {
-	return []valueRule{
+	return append([]valueRule{
 		commandRule("kernel.steps.sources.command", func(cfg *Config) []string { return cfg.Kernel.Steps.Sources.Command }),
 		{
 			key:   "kernel.steps.sources.packages",
@@ -148,6 +148,19 @@ func kernelRules() []valueRule {
 			func(cfg *Config) []string { return cfg.Kernel.Steps.Modules.Command }),
 		commandRule("kernel.steps.modules.rebuild-command",
 			func(cfg *Config) []string { return cfg.Kernel.Steps.Modules.RebuildCommand }),
+		{
+			key: "kernel.steps.configure.visual-diff-command",
+			check: func(cfg *Config) error {
+				return checkTableCommand(cfg.Kernel.Steps.Configure.VisualDiffCommand)
+			},
+		},
+	}, kernelInstallRules()...)
+}
+
+// kernelInstallRules are the checks on the values of the steps of
+// `emergup kernel` from install on that decoding alone does not reject.
+func kernelInstallRules() []valueRule {
+	return []valueRule{
 		commandRule("kernel.steps.install.command",
 			func(cfg *Config) []string { return cfg.Kernel.Steps.Install.Command }),
 		{
@@ -174,11 +187,14 @@ func kernelRules() []valueRule {
 				return checkDirectories(cfg.Kernel.Steps.Install.ListedDirs, checkDirectory)
 			},
 		},
+		commandRule("kernel.steps.clean.command", func(cfg *Config) []string { return cfg.Kernel.Steps.Clean.Command }),
 		{
-			key: "kernel.steps.configure.visual-diff-command",
-			check: func(cfg *Config) error {
-				return checkTableCommand(cfg.Kernel.Steps.Configure.VisualDiffCommand)
-			},
+			key:   "kernel.steps.clean.keep",
+			check: func(cfg *Config) error { return checkKernelsKept(cfg.Kernel.Steps.Clean.Keep) },
+		},
+		{
+			key:   "kernel.steps.clean.cleaner",
+			check: func(cfg *Config) error { return checkTableCommand(cfg.Kernel.Steps.Clean.Cleaner) },
 		},
 	}
 }
@@ -621,6 +637,21 @@ func checkTarget(target string) error {
 func checkKeep(keep int) error {
 	if keep < 0 {
 		return message("must be 0 or more; 0 keeps every run")
+	}
+
+	return nil
+}
+
+// minKernelsKept is the fewest kernels clean keeps: the new one and the
+// running one.
+const minKernelsKept = 2
+
+// checkKernelsKept rejects a clean that keeps fewer kernels than the new
+// one and the running one.
+func checkKernelsKept(keep int) error {
+	if keep < minKernelsKept {
+		return message(fmt.Sprintf("must be %d or more: clean always keeps the new kernel and the running one",
+			minKernelsKept))
 	}
 
 	return nil

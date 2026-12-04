@@ -102,6 +102,7 @@ func wantKernel() Kernel {
 			Bootloader: KernelBootloader{
 				Enabled: true, Command: []string{"grub-mkconfig", "-o", grubConfigFile}, CheckFiles: Entries{grubConfigFile},
 			},
+			Clean: KernelClean{Step: Step{Enabled: true, Command: []string{emerge}}, Keep: 3, Cleaner: []string{}},
 		},
 		Hooks: Hooks{},
 	}

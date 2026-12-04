@@ -60,13 +60,24 @@ const (
 	// grubConfigFile GRUB's configuration, the default one.
 	keyCheckFiles  = "kernel.steps.bootloader.check-files"
 	grubConfigFile = "/boot/grub/grub.cfg"
+	// keyKernelsKept is how many kernels clean keeps, and keepsTooFew the
+	// problem of a clean that keeps fewer than two.
+	keyKernelsKept = "kernel.steps.clean.keep"
+	keepsTooFew    = "must be 2 or more: clean always keeps the new kernel and the running one"
 )
+
+// ecleanKernel is the cleaner of the example, which keeps as many kernels
+// as clean does.
+func ecleanKernel() []string {
+	return []string{"eclean-kernel", "--num", PlaceholderKeep}
+}
 
 func TestKernelStepNamesAreItsStepsInOrder(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, []string{
 		"sources", "select", backupName, "configure", "build", "modules", "install", "initramfs", "bootloader",
+		"clean",
 	}, KernelStepNames())
 }
 
@@ -82,7 +93,8 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 			"\n[kernel.steps.modules]\nrebuild-command = [\"emerge\", \"--oneshot\", \"@module-rebuild\"]\n" +
 			"\n[kernel.steps.install]\nlisted-dirs = [\"/efi\"]\n" +
 			"\n[kernel.steps.initramfs]\ncommand = [\"dracut\", \"--force\", \"--kver\", \"{release}\"]\n" +
-			"\n[kernel.steps.bootloader]\ncommand = []\n"),
+			"\n[kernel.steps.bootloader]\ncommand = []\n" +
+			"\n[kernel.steps.clean]\nkeep = 2\ncleaner = [\"eclean-kernel\", \"--num\", \"{keep}\"]\n"),
 		dropIn("20-build.toml"): file("[kernel.steps.build]\ncommand = [\"make\", \"-j4\"]\n"),
 		dropIn("10-llvm.toml"): file(
 			"[kernel.steps.configure]\nhelp-command = [\"make\", \"LLVM=1\", \"helpnewconfig\"]\n"),
@@ -91,6 +103,7 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 			"[kernel.steps.initramfs]\nenabled = false\nimage = \"/efi/initramfs-{release}.img\"\n"),
 		dropIn("50-bootloader.toml"): file(
 			"[kernel.steps.bootloader]\nenabled = false\ncheck-files = [\"/efi/loader/entries\"]\n"),
+		dropIn("60-clean.toml"): file("[kernel.steps.clean]\nenabled = false\ncommand = [\"emerge\", \"--verbose\"]\n"),
 	})
 	require.NoError(t, err)
 
@@ -124,6 +137,9 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 		},
 		Bootloader: KernelBootloader{
 			Enabled: false, Command: []string{}, CheckFiles: Entries{grubConfigFile, "/efi/loader/entries"},
+		},
+		Clean: KernelClean{
+			Step: Step{Enabled: false, Command: []string{emerge, optionVerbose}}, Keep: 2, Cleaner: ecleanKernel(),
 		},
 	}, cfg.Kernel.Steps)
 }
@@ -181,7 +197,7 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 	t.Parallel()
 
 	const kernelSteps = `expected "before-" or "after-" followed by run or a step of emergup kernel ` +
-		"(sources, select, backup, configure, build, modules, install, initramfs, bootloader)"
+		"(sources, select, backup, configure, build, modules, install, initramfs, bootloader, clean)"
 
 	tests := []struct {
 		name    string
@@ -300,6 +316,26 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 		{
 			"check file removal of nothing", "[kernel.steps.bootloader]\ncheck-files = [\"-\"]\n",
 			2, 1, keyCheckFiles, removesNothing,
+		},
+		{
+			"empty clean command", "[kernel.steps.clean]\ncommand = []\n",
+			2, 1, "kernel.steps.clean.command", emptyCommand,
+		},
+		{
+			"empty cleaner program", "[kernel.steps.clean]\ncleaner = [\"\", \"--num\", \"{keep}\"]\n",
+			2, 1, "kernel.steps.clean.cleaner", emptyProgram,
+		},
+		{
+			"one kernel kept", "[kernel.steps.clean]\nkeep = 1\n",
+			2, 1, keyKernelsKept, keepsTooFew,
+		},
+		{
+			"no kernel kept", "[kernel.steps.clean]\nkeep = 0\n",
+			2, 1, keyKernelsKept, keepsTooFew,
+		},
+		{
+			"fewer than no kernel kept", "[kernel.steps.clean]\nkeep = -2\n",
+			2, 1, keyKernelsKept, keepsTooFew,
 		},
 		{
 			"relative initramfs", "[kernel.steps.initramfs]\nimage = \"boot/initramfs-{release}.img\"\n",
