@@ -657,6 +657,7 @@ func TestSelectComparesTheVersionOfAKernelWithThatOfAPackage(t *testing.T) {
 			run := newKernelRun(t)
 			run.yes = true
 			run.runner = runnertest.Fake{}
+			run.cfg.Kernel.Steps.Bootloader.Enabled = false // a root without GRUB
 			run.root = fstest.MapFS{
 				"usr/src/linux-6.13-rc3/Makefile": makefile(6, 13, 0, "-rc3"),
 				"usr/src/linux-other/Makefile":    makefile(6, 13, 0, ""),

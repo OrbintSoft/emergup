@@ -117,6 +117,7 @@ func (s initramfsStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outco
 		return pipeline.Fail("the new kernel's initramfs, " + image + ", is empty")
 	}
 
+	s.upgrade.initramfs = image
 	env.Printer.Info("the new kernel's initramfs is " + image)
 
 	return pipeline.Success()

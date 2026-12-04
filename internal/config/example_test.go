@@ -171,3 +171,38 @@ func TestExampleMainFileShowsAValidCustomStep(t *testing.T) {
 		assert.True(t, each.Optional)
 	}
 }
+
+// exampleBootloader matches a bootloader other than GRUB that the example
+// main file shows: the lines of a commented "# [kernel.steps.bootloader]"
+// table, each starting with "# ".
+var exampleBootloader = regexp.MustCompile(`(?m)^# (\[kernel\.steps\.bootloader\]\n)((?:# .+\n)+)`)
+
+// TestExampleMainFileShowsValidBootloaders keeps the other bootloaders of
+// the example main file valid: uncommented, systemd-boot only checks its
+// entries, which installkernel writes, and rEFInd, which finds the kernels
+// itself, turns the step off.
+func TestExampleMainFileShowsValidBootloaders(t *testing.T) {
+	t.Parallel()
+
+	data, err := fs.ReadFile(examples(), MainFile)
+	require.NoError(t, err)
+
+	matches := exampleBootloader.FindAllSubmatch(data, -1)
+	require.Len(t, matches, 2, "systemd-boot and rEFInd")
+
+	loaded := make([]KernelBootloader, 0, len(matches))
+
+	for _, match := range matches {
+		table := string(match[1]) + strings.ReplaceAll(string(match[2]), "# ", "")
+
+		cfg, err := Load(t.Context(), fstest.MapFS{MainFile: &fstest.MapFile{Data: []byte(table)}})
+		require.NoError(t, err)
+
+		loaded = append(loaded, cfg.Kernel.Steps.Bootloader)
+	}
+
+	assert.Equal(t, KernelBootloader{
+		Enabled: true, Command: []string{}, CheckFiles: Entries{"/efi/loader/entries"},
+	}, loaded[0], "systemd-boot")
+	assert.False(t, loaded[1].Enabled, "rEFInd")
+}

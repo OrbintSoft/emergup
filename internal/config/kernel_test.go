@@ -56,13 +56,17 @@ const (
 	// keyImage is the initramfs of a kernel, and defaultImage its default.
 	keyImage     = "kernel.steps.initramfs.image"
 	defaultImage = "/boot/initramfs-{release}.img"
+	// keyCheckFiles are the files the bootloader's check searches, and
+	// grubConfigFile GRUB's configuration, the default one.
+	keyCheckFiles  = "kernel.steps.bootloader.check-files"
+	grubConfigFile = "/boot/grub/grub.cfg"
 )
 
 func TestKernelStepNamesAreItsStepsInOrder(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, []string{
-		"sources", "select", backupName, "configure", "build", "modules", "install", "initramfs",
+		"sources", "select", backupName, "configure", "build", "modules", "install", "initramfs", "bootloader",
 	}, KernelStepNames())
 }
 
@@ -77,13 +81,16 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 			"\n[kernel.steps.build]\nportage-makeopts = false\n" +
 			"\n[kernel.steps.modules]\nrebuild-command = [\"emerge\", \"--oneshot\", \"@module-rebuild\"]\n" +
 			"\n[kernel.steps.install]\nlisted-dirs = [\"/efi\"]\n" +
-			"\n[kernel.steps.initramfs]\ncommand = [\"dracut\", \"--force\", \"--kver\", \"{release}\"]\n"),
+			"\n[kernel.steps.initramfs]\ncommand = [\"dracut\", \"--force\", \"--kver\", \"{release}\"]\n" +
+			"\n[kernel.steps.bootloader]\ncommand = []\n"),
 		dropIn("20-build.toml"): file("[kernel.steps.build]\ncommand = [\"make\", \"-j4\"]\n"),
 		dropIn("10-llvm.toml"): file(
 			"[kernel.steps.configure]\nhelp-command = [\"make\", \"LLVM=1\", \"helpnewconfig\"]\n"),
 		dropIn("30-install.toml"): file("[kernel.steps.install]\ncommand = [\"make\", \"zinstall\"]\n"),
 		dropIn("40-initramfs.toml"): file(
 			"[kernel.steps.initramfs]\nenabled = false\nimage = \"/efi/initramfs-{release}.img\"\n"),
+		dropIn("50-bootloader.toml"): file(
+			"[kernel.steps.bootloader]\nenabled = false\ncheck-files = [\"/efi/loader/entries\"]\n"),
 	})
 	require.NoError(t, err)
 
@@ -114,6 +121,9 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 		Initramfs: KernelInitramfs{
 			Enabled: false, Command: []string{"dracut", "--force", "--kver", PlaceholderRelease},
 			Image: "/efi/initramfs-{release}.img",
+		},
+		Bootloader: KernelBootloader{
+			Enabled: false, Command: []string{}, CheckFiles: Entries{grubConfigFile, "/efi/loader/entries"},
 		},
 	}, cfg.Kernel.Steps)
 }
@@ -171,7 +181,7 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 	t.Parallel()
 
 	const kernelSteps = `expected "before-" or "after-" followed by run or a step of emergup kernel ` +
-		"(sources, select, backup, configure, build, modules, install, initramfs)"
+		"(sources, select, backup, configure, build, modules, install, initramfs, bootloader)"
 
 	tests := []struct {
 		name    string
@@ -229,7 +239,7 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 		},
 		{
 			"kernel backups in the root directory", "[kernel.steps.backup]\nbackup-dir = \"/\"\n",
-			2, 1, keyKernelBackupDir, "cannot be the root directory",
+			2, 1, keyKernelBackupDir, rootDirectory,
 		},
 		{
 			"empty configure command", "[kernel.steps.configure]\ncommand = []\n",
@@ -257,7 +267,7 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 		},
 		{
 			"root directory listed", "[kernel.steps.install]\nlisted-dirs = [\"/\"]\n",
-			2, 1, keyListedDirs, "cannot be the root directory",
+			2, 1, keyListedDirs, rootDirectory,
 		},
 		{
 			"empty listed directory", "[kernel.steps.install]\nlisted-dirs = [\"\"]\n",
@@ -265,11 +275,31 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 		},
 		{
 			"listed directory removal of nothing", "[kernel.steps.install]\nlisted-dirs = [\"-\"]\n",
-			2, 1, keyListedDirs, `"-" removes nothing`,
+			2, 1, keyListedDirs, removesNothing,
 		},
 		{
 			"empty initramfs program", "[kernel.steps.initramfs]\ncommand = [\"\", \"--kver\"]\n",
 			2, 1, "kernel.steps.initramfs.command", emptyProgram,
+		},
+		{
+			"empty bootloader program", "[kernel.steps.bootloader]\ncommand = [\"\", \"-o\"]\n",
+			2, 1, "kernel.steps.bootloader.command", emptyProgram,
+		},
+		{
+			"relative check file", "[kernel.steps.bootloader]\ncheck-files = [\"/efi/loader\", \"boot/grub/grub.cfg\"]\n",
+			2, 1, keyCheckFiles, `"boot/grub/grub.cfg" is not an absolute path`,
+		},
+		{
+			"check file the root directory", "[kernel.steps.bootloader]\ncheck-files = [\"/\"]\n",
+			2, 1, keyCheckFiles, rootDirectory,
+		},
+		{
+			"empty check file", "[kernel.steps.bootloader]\ncheck-files = [\"\"]\n",
+			2, 1, keyCheckFiles, emptyEntry,
+		},
+		{
+			"check file removal of nothing", "[kernel.steps.bootloader]\ncheck-files = [\"-\"]\n",
+			2, 1, keyCheckFiles, removesNothing,
 		},
 		{
 			"relative initramfs", "[kernel.steps.initramfs]\nimage = \"boot/initramfs-{release}.img\"\n",

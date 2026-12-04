@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# `emergup kernel` only checks the bootloader's configuration, without
+# making it again.
+
+[kernel.steps.bootloader]
+command = []

@@ -29,14 +29,15 @@ type Kernel struct {
 // KernelSteps holds the steps of `emergup kernel`, in the order it performs
 // them.
 type KernelSteps struct {
-	Sources   KernelSources   `toml:"sources"`
-	Select    KernelSelect    `toml:"select"`
-	Backup    KernelBackup    `toml:"backup"`
-	Configure KernelConfigure `toml:"configure"`
-	Build     KernelBuild     `toml:"build"`
-	Modules   KernelModules   `toml:"modules"`
-	Install   KernelInstall   `toml:"install"`
-	Initramfs KernelInitramfs `toml:"initramfs"`
+	Sources    KernelSources    `toml:"sources"`
+	Select     KernelSelect     `toml:"select"`
+	Backup     KernelBackup     `toml:"backup"`
+	Configure  KernelConfigure  `toml:"configure"`
+	Build      KernelBuild      `toml:"build"`
+	Modules    KernelModules    `toml:"modules"`
+	Install    KernelInstall    `toml:"install"`
+	Initramfs  KernelInitramfs  `toml:"initramfs"`
+	Bootloader KernelBootloader `toml:"bootloader"`
 }
 
 // KernelSources updates the package of the running kernel's sources and
@@ -122,6 +123,16 @@ type KernelInitramfs struct {
 	Enabled bool     `toml:"enabled"`
 	Command []string `toml:"command"`
 	Image   string   `toml:"image"`
+}
+
+// KernelBootloader updates the bootloader's configuration for the kernel
+// installed: Command, unset to only check, runs as root; then one of
+// CheckFiles, files or directories searched whole, must name the new
+// kernel's release and, when the kernel has one, its initramfs.
+type KernelBootloader struct {
+	Enabled    bool     `toml:"enabled"`
+	Command    []string `toml:"command"`
+	CheckFiles Entries  `toml:"check-files"`
 }
 
 // PlaceholderRelease stands for the release of a kernel, in the
@@ -499,6 +510,10 @@ const (
 	oneshot  = "--oneshot"
 )
 
+// grubConfig is GRUB's configuration, as the handbook makes it, which the
+// bootloader step makes and checks by default.
+const grubConfig = "/boot/grub/grub.cfg"
+
 // defaultInterval is how old a sync or a live package's build may be before
 // a run renews it.
 const defaultInterval = Duration(24 * time.Hour)
@@ -565,6 +580,9 @@ func defaultKernel() Kernel {
 			},
 			Initramfs: KernelInitramfs{
 				Enabled: true, Command: []string{}, Image: "/boot/initramfs-" + PlaceholderRelease + ".img",
+			},
+			Bootloader: KernelBootloader{
+				Enabled: true, Command: []string{"grub-mkconfig", "-o", grubConfig}, CheckFiles: Entries{grubConfig},
 			},
 		},
 		Hooks: Hooks{},

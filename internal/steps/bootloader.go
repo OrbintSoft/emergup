@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package steps
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"strings"
+
+	"github.com/OrbintSoft/emergup/internal/config"
+	"github.com/OrbintSoft/emergup/internal/pipeline"
+	"github.com/OrbintSoft/emergup/internal/runner"
+)
+
+// grepProgram searches the bootloader's files for the new kernel.
+const grepProgram = "grep"
+
+// ErrBootloaderNotSetUp is the error of `emergup kernel` when its
+// bootloader step, turned on, cannot run on the system: its command is not
+// installed, or none of its check files is there.
+var ErrBootloaderNotSetUp = errors.New("set up [kernel.steps.bootloader] for the system's bootloader, " +
+	"or turn the step off")
+
+// bootloaderStep updates the bootloader's configuration for the kernel
+// installed, its command run as root, when one is configured; then one of
+// the check files, or of the files under a check directory, must name the
+// new release and, when the new kernel has one, its initramfs. The files
+// are searched as root, since grub.cfg can hold GRUB's password hash and
+// an EFI system partition may be root's alone: only their names are
+// shown and logged.
+type bootloaderStep struct {
+	config  config.KernelBootloader
+	upgrade *kernelUpgrade
+}
+
+// Name implements pipeline.Step.
+func (bootloaderStep) Name() string { return "bootloader" }
+
+// Title implements pipeline.Step.
+func (s bootloaderStep) Title() string {
+	if len(s.config.Command) > 0 {
+		return "update the bootloader's configuration"
+	}
+
+	return "check the bootloader's configuration"
+}
+
+// Enabled implements pipeline.Step.
+func (s bootloaderStep) Enabled() bool { return s.config.Enabled }
+
+// Pretend implements pipeline.Step. It runs nothing.
+func (s bootloaderStep) Pretend(context.Context, pipeline.Env) ([]string, error) {
+	check := "would check, as root, that one of " + strings.Join(s.config.CheckFiles, ", ") +
+		" names the new kernel's release, and its initramfs when it has one"
+
+	if len(s.config.Command) == 0 {
+		return []string{check}, nil
+	}
+
+	return []string{"would run, as root: " + runner.CommandLine(s.config.Command), "then " + check}, nil
+}
+
+// Run implements pipeline.Step.
+func (s bootloaderStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome {
+	tree := s.upgrade.tree
+	if tree.name == "" {
+		return pipeline.Fail(errNoTree.Error())
+	}
+
+	release, err := builtRelease(env.Root, tree)
+	if err != nil {
+		return pipeline.Fail(err.Error())
+	}
+
+	if len(s.config.Command) > 0 {
+		outcome := runCommand(ctx, env, runner.Command{
+			Args: s.config.Command, Mode: runner.Stream, Root: true, Env: nil, Watch: nil, Into: nil, Stdin: nil,
+			Dir: "",
+		}, path.Base(s.config.Command[0]))
+		if outcome.Status != pipeline.Succeeded {
+			return outcome
+		}
+	}
+
+	return s.check(ctx, env, release)
+}
+
+// check checks that one of the check files that are there names the new
+// kernel, of release, and, when it has one, its initramfs, in the same
+// file.
+func (s bootloaderStep) check(ctx context.Context, env pipeline.Env, release string) pipeline.Outcome {
+	files, _ := presentFiles(env.Root, s.config.CheckFiles)
+	if len(files) == 0 {
+		return pipeline.Fail("none of the check files is there: " + strings.Join(s.config.CheckFiles, ", "))
+	}
+
+	naming, err := filesHolding(ctx, env.Runner, release, files)
+	if err != nil {
+		return pipeline.Fail(err.Error())
+	}
+
+	if len(naming) == 0 {
+		return pipeline.Fail(fmt.Sprintf("no check file names the new kernel, %s: %s",
+			release, strings.Join(files, ", ")))
+	}
+
+	kernel := "the new kernel, " + release
+
+	if s.upgrade.initramfs != "" {
+		image := path.Base(s.upgrade.initramfs)
+
+		both, err := filesHolding(ctx, env.Runner, image, naming)
+		if err != nil {
+			return pipeline.Fail(err.Error())
+		}
+
+		if len(both) == 0 {
+			return pipeline.Fail(fmt.Sprintf("the check files that name %s, do not name its initramfs, %s: %s",
+				kernel, image, strings.Join(naming, ", ")))
+		}
+
+		naming = both
+		kernel += ", and its initramfs, " + image
+	}
+
+	env.Printer.Info("the bootloader's configuration names " + kernel + ": " + strings.Join(naming, ", "))
+
+	return pipeline.Success()
+}
+
+// checkBootloader checks, as the invoking user, that the bootloader step
+// can run, when it is turned on: its program installed, and one of its
+// check files there. It fails with ErrBootloaderNotSetUp.
+func checkBootloader(env pipeline.Env, bootloader config.KernelBootloader) error {
+	switch {
+	case !bootloader.Enabled:
+		return nil
+	case len(bootloader.Command) > 0 && !rootProgramInstalled(env, bootloader.Command[0]):
+		return fmt.Errorf("the bootloader's command, %s, is not installed: %w", bootloader.Command[0],
+			ErrBootloaderNotSetUp)
+	case len(bootloader.CheckFiles) == 0:
+		return fmt.Errorf("the bootloader's check-files lists no file: %w", ErrBootloaderNotSetUp)
+	case !anyPresent(env.Root, bootloader.CheckFiles):
+		return fmt.Errorf("none of the bootloader's check files is there, %s: %w",
+			strings.Join(bootloader.CheckFiles, ", "), ErrBootloaderNotSetUp)
+	}
+
+	return nil
+}
+
+// rootProgramInstalled reports whether program, which runs as root, is
+// installed: on the invoking user's PATH or, by its name alone, in a
+// directory of the programs root runs, which their PATH may not have.
+func rootProgramInstalled(env pipeline.Env, program string) bool {
+	if _, err := env.LookPath(program); err == nil {
+		return true
+	}
+
+	if path.Base(program) != program {
+		return false
+	}
+
+	for _, dir := range []string{"/usr/sbin", "/sbin", "/usr/local/sbin"} {
+		info, err := fs.Stat(env.Root, relative(path.Join(dir, program)))
+		if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&executable != 0 {
+			return true
+		}
+	}
+
+	return false
+}
+
+// executable are the permission bits that let someone run a file.
+const executable = 0o111
+
+// presentFiles returns, of files, those that are there, as the invoking
+// user sees them, and those that are not. A file the user is refused
+// counts as there: root, who looks at the files, may see it.
+func presentFiles(root fs.FS, files []string) ([]string, []string) {
+	var present, missing []string
+
+	for _, file := range files {
+		if _, err := fs.Stat(root, relative(file)); errors.Is(err, fs.ErrNotExist) {
+			missing = append(missing, file)
+		} else {
+			present = append(present, file)
+		}
+	}
+
+	return present, missing
+}
+
+// anyPresent reports whether one of files is there, as presentFiles sees
+// them.
+func anyPresent(root fs.FS, files []string) bool {
+	present, _ := presentFiles(root, files)
+
+	return len(present) > 0
+}
+
+// filesHolding returns the files, of files and of the files under those
+// that are directories, that hold text, searched as root; only their
+// names reach the terminal and the log. What grep could not read, it says
+// on its standard error; what it found in the others still counts.
+func filesHolding(ctx context.Context, run runner.Runner, text string, files []string) ([]string, error) {
+	result, err := run.Run(ctx, runner.Command{
+		Args: append([]string{
+			grepProgram, "--recursive", "--files-with-matches", "--fixed-strings", "--regexp=" + text, "--",
+		}, files...),
+		Mode: runner.Capture, Root: true, Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",
+	})
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the runner's own error
+	}
+
+	found := strings.FieldsFunc(string(result.Output), func(char rune) bool { return char == '\n' })
+	if result.ExitCode != 0 && result.ExitCode != grepNoMatch && len(found) == 0 {
+		return nil, exitError{command: grepProgram, code: result.ExitCode}
+	}
+
+	return found, nil
+}
+
+// grepNoMatch is the status with which grep says that it found nothing.
+const grepNoMatch = 1

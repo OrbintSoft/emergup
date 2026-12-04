@@ -266,6 +266,7 @@ func (c *Config) entryLists() []entryList {
 		{key: "ai.investigation.denied-commands", entries: &c.AI.Investigation.DeniedCommands},
 		{key: "kernel.steps.sources.packages", entries: &c.Kernel.Steps.Sources.Packages},
 		{key: "kernel.steps.install.listed-dirs", entries: &c.Kernel.Steps.Install.ListedDirs},
+		{key: "kernel.steps.bootloader.check-files", entries: &c.Kernel.Steps.Bootloader.CheckFiles},
 	}
 }
 

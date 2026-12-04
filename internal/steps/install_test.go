@@ -26,6 +26,10 @@ const (
 	kernelInstall = "==> the new kernel, " + newRelease + ", is installed\n"
 	findFailed    = "find exited with status 1"
 	efiDir        = "/efi"
+	bootloaderDir = upgradeBackup + "/bootloader"
+	savedGrub     = "==> the bootloader's files are saved in " + bootloaderDir + ": " + grubConfig + "\n"
+	noRecord      = "==> backup did not run, so there is no record of the upgrade, which the revert needs: " +
+		"what install saves goes in " + upgradeBackup + "\n"
 )
 
 // The commands of the install step of installRun.
@@ -37,7 +41,15 @@ var (
 	installKernel = runner.Command{
 		Args: []string{makeProgram, installName}, Mode: runner.Stream, Root: true, Dir: newTree,
 	}
+	makeBootloaderDir = elevated("mkdir", "--parents", "--mode=0700", bootloaderDir)
+	saveGrub          = saveBootloader(grubConfig)
 )
+
+// saveBootloader is the copy, as root, of the bootloader's files into the
+// upgrade's backup, each under its full path.
+func saveBootloader(files ...string) runner.Command {
+	return elevated(append(append([]string{"cp", "--archive", "--parents", "--"}, files...), bootloaderDir)...)
+}
 
 // installRun returns a kernelBackupRun whose tree linux-6.12.8-gentoo is
 // built, for the release 6.12.8-gentoo.
@@ -99,17 +111,18 @@ func TestInstallTakesItsConfiguration(t *testing.T) {
 	assert.False(t, disabled.step(t, installName).Enabled())
 }
 
-func TestInstallListsTheFilesIntoTheBackupThenInstallsTheKernel(t *testing.T) {
+func TestInstallListsTheFilesAndSavesTheBootloadersIntoTheBackupThenInstallsTheKernel(t *testing.T) {
 	t.Parallel()
 
 	run := installRun(t)
 
 	outcome, commands, inputs := installed(t, run, true, []runnertest.Answer{printed(bootListing)})
 	assert.Equal(t, pipeline.Success(), outcome)
-	assert.Equal(t, []runner.Command{listBoot, saveListing, installKernel}, commands,
-		"listed and saved as root, the install in the tree as root")
+	assert.Equal(t, []runner.Command{listBoot, saveListing, makeBootloaderDir, saveGrub, installKernel}, commands,
+		"listed and saved as root, GRUB's configuration copied root to root, the install in the tree as root")
 	assert.Equal(t, bootListing, inputs[1], "the listing saved as find wrote it")
-	assert.Equal(t, listedInto+kernelInstall, run.out.String())
+	assert.Empty(t, inputs[3], "the bootloader's files never through emergup")
+	assert.Equal(t, listedInto+savedGrub+kernelInstall, run.out.String())
 }
 
 func TestInstallMakesTheBackupDirectoryWhenBackupDidNotRun(t *testing.T) {
@@ -119,11 +132,11 @@ func TestInstallMakesTheBackupDirectoryWhenBackupDidNotRun(t *testing.T) {
 
 	outcome, commands, inputs := installed(t, run, false, []runnertest.Answer{exited(0), printed(bootListing)})
 	assert.Equal(t, pipeline.Success(), outcome)
-	assert.Equal(t, []runner.Command{makeBackupDir, listBoot, saveListing, installKernel}, commands,
-		"the directory backup would have made, for root alone")
+	assert.Equal(t, []runner.Command{
+		makeBackupDir, listBoot, saveListing, makeBootloaderDir, saveGrub, installKernel,
+	}, commands, "the directory backup would have made, for root alone")
 	assert.Equal(t, bootListing, inputs[2])
-	assert.Equal(t, "==> the files under /boot are listed in "+listingFile+"; backup did not run, so there is "+
-		"no record of the upgrade, which the revert needs\n"+kernelInstall, run.out.String())
+	assert.Equal(t, noRecord+listedInto+savedGrub+kernelInstall, run.out.String())
 }
 
 func TestInstallListsEveryListedDirectory(t *testing.T) {
@@ -135,43 +148,115 @@ func TestInstallListsEveryListedDirectory(t *testing.T) {
 	outcome, commands, _ := installed(t, run, true, nil)
 	assert.Equal(t, pipeline.Success(), outcome)
 	assert.Equal(t, []runner.Command{
-		{Args: []string{findProgram, bootDir, efiDir}, Mode: runner.Save, Root: true}, saveListing, installKernel,
+		{Args: []string{findProgram, bootDir, efiDir}, Mode: runner.Save, Root: true},
+		saveListing,
+		makeBootloaderDir, saveGrub, installKernel,
 	}, commands)
-	assert.Equal(t, "==> the files under /boot, /efi are listed in "+listingFile+"\n"+kernelInstall,
+	assert.Equal(t, "==> the files under /boot, /efi are listed in "+listingFile+"\n"+savedGrub+kernelInstall,
 		run.out.String())
 }
 
-func TestInstallWithoutListedDirectoriesOnlyInstalls(t *testing.T) {
+// zinstall is the install of a kernel with make zinstall, in its tree.
+//
+//nolint:gochecknoglobals // The install of the tests that configure zinstall.
+var zinstall = runner.Command{Args: zinstallCommand(), Mode: runner.Stream, Root: true, Dir: newTree}
+
+// zinstallCommand is the command that installs a kernel with make
+// zinstall.
+func zinstallCommand() []string {
+	return []string{makeProgram, "zinstall"}
+}
+
+func TestInstallWithoutListedDirectoriesSavesTheBootloadersFiles(t *testing.T) {
 	t.Parallel()
 
 	run := installRun(t)
 	run.cfg.Kernel.Steps.Install = config.KernelInstall{
-		Step: config.Step{Enabled: true, Command: []string{makeProgram, "zinstall"}}, ListedDirs: nil,
+		Step: config.Step{Enabled: true, Command: zinstallCommand()}, ListedDirs: nil,
 	}
 
 	outcome, commands, _ := installed(t, run, false, nil)
 	assert.Equal(t, pipeline.Success(), outcome)
-	assert.Equal(t, []runner.Command{
-		{Args: []string{makeProgram, "zinstall"}, Mode: runner.Stream, Root: true, Dir: newTree},
-	}, commands, "no directory made, nothing listed")
+	assert.Equal(t, []runner.Command{makeBackupDir, makeBootloaderDir, saveGrub, zinstall}, commands,
+		"nothing listed")
+	assert.Equal(t, noRecord+savedGrub+kernelInstall, run.out.String())
+}
+
+func TestInstallWithNothingToSaveOnlyInstalls(t *testing.T) {
+	t.Parallel()
+
+	run := installRun(t)
+	run.cfg.Kernel.Steps.Install = config.KernelInstall{
+		Step: config.Step{Enabled: true, Command: zinstallCommand()}, ListedDirs: nil,
+	}
+	run.cfg.Kernel.Steps.Bootloader.Enabled = false
+
+	outcome, commands, _ := installed(t, run, false, nil)
+	assert.Equal(t, pipeline.Success(), outcome)
+	assert.Equal(t, []runner.Command{zinstall}, commands, "no directory made, nothing listed or saved")
 	assert.Equal(t, kernelInstall, run.out.String())
 }
 
-func TestInstallListsTheFilesOnceForTheUpgrade(t *testing.T) {
+func TestInstallSavesTheBootloadersFilesThatAreThere(t *testing.T) {
+	t.Parallel()
+
+	run := installRun(t)
+	run.cfg.Kernel.Steps.Bootloader.CheckFiles = config.Entries{grubConfig, entriesDir, "/boot/loader.conf"}
+
+	outcome, commands, _ := installed(t, run, true, []runnertest.Answer{printed(bootListing)})
+	assert.Equal(t, pipeline.Success(), outcome)
+	assert.Equal(t, []runner.Command{listBoot, saveListing, makeBootloaderDir, saveGrub, installKernel}, commands)
+	assert.Equal(t, listedInto+"==> the check files that are not there are not saved: "+entriesDir+
+		", /boot/loader.conf\n"+savedGrub+kernelInstall, run.out.String())
+}
+
+func TestInstallSavesTheBootloadersFilesOnlyRootCanLookAt(t *testing.T) {
+	t.Parallel()
+
+	run := installRun(t)
+	run.cfg.Kernel.Steps.Bootloader.CheckFiles = config.Entries{entriesDir, grubConfig}
+	all := run.steps(t)
+
+	env := run.env()
+	env.Root = efiRefused(run)
+	require.Equal(t, pipeline.Success(), stepNamed(t, all, selectName).Run(t.Context(), env))
+
+	before := len(run.runner.Commands())
+	run.runner.Script(exited(0), printed(bootListing))
+
+	assert.Equal(t, pipeline.Success(), stepNamed(t, all, installName).Run(t.Context(), env))
+	assert.Equal(t, saveBootloader(entriesDir, grubConfig), plain(run.runner.Commands()[before:])[4],
+		"root copies what the user cannot look at")
+}
+
+func TestInstallSavesNothingOfATurnedOffBootloader(t *testing.T) {
+	t.Parallel()
+
+	run := installRun(t)
+	run.cfg.Kernel.Steps.Bootloader.Enabled = false
+
+	outcome, commands, _ := installed(t, run, true, []runnertest.Answer{printed(bootListing)})
+	assert.Equal(t, pipeline.Success(), outcome)
+	assert.Equal(t, []runner.Command{listBoot, saveListing, installKernel}, commands)
+	assert.Equal(t, listedInto+kernelInstall, run.out.String())
+}
+
+func TestInstallSavesTheFilesOnceForTheUpgrade(t *testing.T) {
 	t.Parallel()
 
 	run := installRun(t)
 
 	outcome, commands, _ := installed(t, run, false,
 		[]runnertest.Answer{exited(0), exited(1)},
-		[]runnertest.Answer{printed(bootListing), exited(0), exited(2)},
+		[]runnertest.Answer{printed(bootListing), exited(0), exited(0), exited(0), exited(2)},
 		nil)
 	assert.Equal(t, pipeline.Success(), outcome)
 	assert.Equal(t, []runner.Command{
 		makeBackupDir, listBoot,
-		listBoot, saveListing, installKernel,
+		listBoot, saveListing, makeBootloaderDir, saveGrub, installKernel,
 		installKernel,
-	}, commands, "the directory made once; once listed, the files the install added are not listed again")
+	}, commands, "the directory made once; once saved, the files are not listed or saved again, "+
+		"whatever the failed install added or changed")
 }
 
 // installFailure is a failure of the install of installRun: with or
@@ -191,7 +276,7 @@ func installFailures() []installFailure {
 		{
 			"when the directory cannot be made", false,
 			[]runnertest.Answer{exited(1)},
-			"mkdir exited with status 1",
+			mkdirFailed,
 			[]runner.Command{makeBackupDir},
 		},
 		{
@@ -213,10 +298,22 @@ func installFailures() []installFailure {
 			[]runner.Command{listBoot, saveListing},
 		},
 		{
+			"when the directory of the bootloader's files cannot be made", true,
+			[]runnertest.Answer{printed(bootListing), exited(0), exited(1)},
+			mkdirFailed,
+			[]runner.Command{listBoot, saveListing, makeBootloaderDir},
+		},
+		{
+			"when the bootloader's files are not saved", true,
+			[]runnertest.Answer{printed(bootListing), exited(0), exited(0), exited(1)},
+			"cp exited with status 1",
+			[]runner.Command{listBoot, saveListing, makeBootloaderDir, saveGrub},
+		},
+		{
 			"when make fails", true,
-			[]runnertest.Answer{printed(bootListing), exited(0), exited(2)},
+			[]runnertest.Answer{printed(bootListing), exited(0), exited(0), exited(0), exited(2)},
 			makeFailed,
-			[]runner.Command{listBoot, saveListing, installKernel},
+			[]runner.Command{listBoot, saveListing, makeBootloaderDir, saveGrub, installKernel},
 		},
 	}
 }
@@ -263,29 +360,39 @@ func TestInstallFailsWithoutATreeToInstall(t *testing.T) {
 func TestInstallPretend(t *testing.T) {
 	t.Parallel()
 
-	const installLine = "would run in the chosen tree, as root: make install"
+	const (
+		installLine   = "would run in the chosen tree, as root: make install"
+		saveLine      = "would save, as root, the bootloader's files of " + grubConfig + " that are there into "
+		withoutRecord = upgradeBackup + ", without the record of the upgrade: backup is turned off"
+	)
 
 	tests := []struct {
-		name   string
-		backup bool
-		dirs   config.Entries
-		lines  []string
+		name       string
+		backup     bool
+		dirs       config.Entries
+		bootloader bool
+		lines      []string
 	}{
 		{
 			"with backup", true,
 			config.Entries{bootDir, efiDir},
-			[]string{"would list, as root, the files under /boot, /efi into the upgrade's backup", installLine},
+			true,
+			[]string{
+				"would list, as root, the files under /boot, /efi into the upgrade's backup",
+				saveLine + "the upgrade's backup", installLine,
+			},
 		},
 		{
 			"without backup", false,
 			config.Entries{bootDir},
+			true,
 			[]string{
-				"would list, as root, the files under /boot into " + upgradeBackup +
-					", without the record of the upgrade: backup is turned off",
+				"would list, as root, the files under /boot into " + withoutRecord, saveLine + withoutRecord,
 				installLine,
 			},
 		},
-		{"without listed directories", true, nil, []string{installLine}},
+		{"without listed directories", true, nil, true, []string{saveLine + "the upgrade's backup", installLine}},
+		{"with nothing to save", true, nil, false, []string{installLine}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -294,6 +401,7 @@ func TestInstallPretend(t *testing.T) {
 			run := installRun(t)
 			run.cfg.Kernel.Steps.Backup.Enabled = tt.backup
 			run.cfg.Kernel.Steps.Install.ListedDirs = tt.dirs
+			run.cfg.Kernel.Steps.Bootloader.Enabled = tt.bootloader
 			step := run.step(t, installName)
 			run.runner = runnertest.Fake{}
 

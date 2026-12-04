@@ -39,6 +39,16 @@ COPY emergup-test-input.sh /usr/local/bin/emergup-test-input
 # their Makefile runs.
 COPY emergup-test-helpnewconfig.sh /usr/local/bin/emergup-test-helpnewconfig
 
+# The system boots with GRUB: a stand-in of grub-mkconfig, and the
+# configuration it makes, as the bootloader step of emergup kernel expects
+# by default. The image merges /usr/sbin into /usr/bin, which every PATH
+# has; the stand-in goes in /usr/local/sbin instead, a directory of the
+# programs root runs that an ordinary user's PATH lacks, as /usr/sbin is
+# on a system that keeps it apart.
+COPY grub-mkconfig.sh /usr/local/sbin/grub-mkconfig
+RUN mkdir --parents /boot/grub \
+    && grub-mkconfig -o /boot/grub/grub.cfg
+
 COPY etc/ /etc/
 
 # The test repository: its upstream, then the synced copy Portage uses,

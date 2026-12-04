@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# `emergup kernel` leaves the bootloader alone, for a test whose initramfs
+# is where the stand-in of grub-mkconfig does not look.
+
+[kernel.steps.bootloader]
+enabled = false
