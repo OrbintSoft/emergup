@@ -1442,11 +1442,11 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
 - **The end:** emergup says to reboot, into which release, and how to go
   back (`emergup kernel revert` from the old kernel); it never reboots,
   not even when asked.
-- **A failure after `install`:** nothing is undone; the run stops before
-  `clean`, and the new kernel must not be the one the bootloader boots.
+- **A failure from `install` on:** nothing is undone; `clean` does not
+  run, and the new kernel must not be the one the bootloader boots.
   `make install` may already have run `grub-mkconfig` (`installkernel`
-  with USE=grub), so at such a failure the saved bootloader files are put
-  back, and the old kernel boots. Settled in 11.4.
+  with USE=grub), so at the end of such a run the saved bootloader files
+  are put back, and the old kernel boots. Settled in 11.4.
 - **`--yes`** goes all the way: the newest tree, `olddefconfig` (the
   kernel's defaults for the new options), never the configuration tool;
   the summary and the log list the new options taken with their defaults.
@@ -1620,7 +1620,7 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         (settled with the maintainer on 2026-12-03): before, its hook
         places (`before-bootloader`) would have been accepted with no step
         to run them.
-- [~] **11.4** `initramfs` and `bootloader`, with their checks, the
+- [x] **11.4** `initramfs` and `bootloader`, with their checks, the
       check at the start, and a failure after `install`. The
       `[kernel.steps.bootloader]` table (`command`, `check-files`) comes
       with its step, and `install` then saves the files of `check-files`
@@ -1655,8 +1655,20 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         files that are there into `<backup>/bootloader/`, `cp --archive
         --parents` root to root, once in a run with the listing. The
         integration image has a stand-in of `grub-mkconfig` in
-        `/usr/sbin`, and the configuration it makes.
-- [ ] **11.5** `clean`.
+        `/usr/local/sbin` (the stage3 merges `/usr/sbin` into `/usr/bin`,
+        which every `PATH` has), and the configuration it makes.
+      - The bootloader's files put back (KRN-12), settled with the
+        maintainer on 2026-12-04: at the end of the run, before the hooks
+        after it, when `install` or a step after it ended failed, passed
+        over or not; a step run again that succeeded puts nothing back.
+        A new optional interface of the pipeline, `Concluding`, which
+        `install` implements, is told how the run went once the steps
+        are done. A file is copied back over; a directory is removed and
+        its saved copy put back, so that an entry the install added is
+        gone; root tells which is which (`find -printf %y`). A stopped run
+        puts nothing back and says where the files are.
+- [ ] **11.5** `clean`. It must not run after a failure from `install`
+      on (KRN-12).
 - [ ] **11.6** `emergup kernel revert`.
 - [ ] **11.7** The AI (`select`'s `e`; `configure`'s `e`, `d`, `i`, `c`;
       the failed steps), and the hint of `emergup run`.

@@ -60,7 +60,8 @@ func (s installStep) Pretend(_ context.Context, env pipeline.Env) ([]string, err
 
 	if s.bootloader.Enabled {
 		lines = append(lines, "would save, as root, the bootloader's files of "+
-			strings.Join(s.bootloader.CheckFiles, ", ")+" that are there into "+into)
+			strings.Join(s.bootloader.CheckFiles, ", ")+" that are there into "+into+
+			"; if it or a later step fails, would put them back at the end of the run")
 	}
 
 	return append(lines, "would run in the chosen tree, as root: "+runner.CommandLine(s.config.Command)), nil
@@ -200,6 +201,7 @@ func (s installStep) saveBootloader(ctx context.Context, env pipeline.Env, files
 		return copied
 	}
 
+	s.upgrade.bootloaderSaved = files
 	env.Printer.Info("the bootloader's files are saved in " + dir + ": " + strings.Join(files, ", "))
 
 	return pipeline.Success()

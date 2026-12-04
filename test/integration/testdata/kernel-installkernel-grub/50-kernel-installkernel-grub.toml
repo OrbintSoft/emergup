@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# `emergup kernel` makes GRUB's configuration again right after the
+# install, as root, as installkernel does when its USE flag grub is set:
+# the configuration names the new kernel before the steps after the
+# install run.
+
+[kernel.hooks.installkernel]
+at = "after-install"
+command = ["grub-mkconfig", "-o", "/boot/grub/grub.cfg"]
+elevated = true

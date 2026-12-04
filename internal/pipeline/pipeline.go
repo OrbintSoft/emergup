@@ -184,6 +184,15 @@ type MayBeUnavailable interface {
 	Unavailable(env Env) string
 }
 
+// Concluding is a Step with something to do once the steps are done,
+// before the hooks after the run, such as putting back what a failed step
+// left behind. Conclude is told how the run has gone, each step and the
+// result so far, and writes what it does. It is told of a run that stopped
+// too, when ctx may have ended, and must then run nothing.
+type Concluding interface {
+	Conclude(ctx context.Context, env Env, report Report)
+}
+
 // Result is how a run ended.
 type Result int
 
@@ -254,7 +263,8 @@ const againQuestion = "Run this step again?"
 // heading, runs its before hooks and asks whether to run it, then writes how
 // it ended and how long it took, and runs its after hooks. After a step
 // fails it asks whether to run it again, to go on with the next step or to
-// end the run, which a run that answers by itself does. A failure that ends
+// end the run, which a run that answers by itself does. Once the steps are
+// done, those that conclude are told how the run went. A failure that ends
 // the run, an abort or the end of ctx ends it; the hooks after the run
 // still run after a failure, not after an abort or the end of ctx. A step
 // that leaves the run nothing to do (Outcome.Last) finishes it: the steps
@@ -279,6 +289,7 @@ func Run(ctx context.Context, env Env, steps []Step) Report {
 	report.Result = runHooks(ctx, env, Before, RunStep, nil, &report)
 	if report.Result == RunFinished {
 		report.Result = runSteps(ctx, env, steps, &report)
+		conclude(ctx, env, steps, report)
 	}
 
 	if report.Result != RunStopped {
@@ -327,6 +338,16 @@ func runSteps(ctx context.Context, env Env, steps []Step, report *Report) Result
 	}
 
 	return RunFinished
+}
+
+// conclude tells each enabled step of steps that concludes how the run has
+// gone, as report says, in order.
+func conclude(ctx context.Context, env Env, steps []Step, report Report) {
+	for _, step := range steps {
+		if concluding, isConcluding := step.(Concluding); isConcluding && step.Enabled() {
+			concluding.Conclude(ctx, env, report)
+		}
+	}
 }
 
 // leaveTheRest records that the steps of reports that would have run do

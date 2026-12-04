@@ -178,7 +178,7 @@ func TestKernelPretendShowsItsHooksAndRunsNothing(t *testing.T) {
 				"==> [7/9] install: install the new kernel\n"+
 				"    would list, as root, the files under /boot into the upgrade's backup\n"+
 				"    would save, as root, the bootloader's files of /boot/grub/grub.cfg that are there into "+
-				"the upgrade's backup\n"+
+				"the upgrade's backup; if it or a later step fails, would put them back at the end of the run\n"+
 				"    would run in the chosen tree, as root: make install\n"+
 				"==> [8/9] initramfs: check the new kernel's initramfs\n"+
 				"    the running kernel has no initramfs, /boot/initramfs-6.12.5-gentoo.img: "+
@@ -391,4 +391,38 @@ func upgradeElevated(backup string) [][]string {
 		grepAsRoot("6.12.8-gentoo"),
 		grepAsRoot("initramfs-6.12.8-gentoo.img"),
 	}
+}
+
+// TestKernelPutsTheBootloadersFilesBackAfterAFailure checks that, once a
+// step after the install failed, the bootloader's files saved before the
+// install are put back, root to root, before the hooks after the run.
+func TestKernelPutsTheBootloadersFilesBackAfterAFailure(t *testing.T) {
+	t.Parallel()
+
+	root := upgradeRoot()
+	delete(root, "boot/initramfs-6.12.8-gentoo.img")
+
+	sess := newKernelSession(t)
+	sess.root = root
+	sess.runner.outputs[kindOwners] = kernelPackage + "\n\t" + kernelTree + "\n" +
+		"sys-kernel/gentoo-sources-6.12.8\n\t/usr/src/linux-6.12.8-gentoo\n"
+
+	saved := "/var/lib/emergup/kernel-backups/2026-11-24T10-00-00/bootloader" + grubConfig
+	sess.runner.outputs["sudo find"] = "f " + saved + "\n"
+	sess.keys.silent = true
+
+	code, stdout, stderr := sess.run(t, commandKernel, optionYes)
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stderr)
+
+	putBack := "==> the bootloader's files saved before the install are put back, so that the old kernel, " +
+		"6.12.5-gentoo, boots: " + grubConfig + "; once the failure is fixed, run emergup kernel again\n"
+	assert.Contains(t, stdout, "==> initramfs failed after <1s: the new kernel has no initramfs, "+
+		"/boot/initramfs-6.12.8-gentoo.img\n"+putBack+"==> hook notify (after the run): /usr/local/bin/notify kernel\n")
+
+	elevated := elevatedArgs(sess.runner.Commands())
+	assert.Equal(t, [][]string{
+		{sudo, "find", saved, "-maxdepth", "0", "-printf", "%y %p\n"},
+		{sudo, "cp", "--archive", "--", saved, grubConfig},
+	}, elevated[len(elevated)-2:], "the kind of the saved copy asked, then the copy put back, as root")
 }
