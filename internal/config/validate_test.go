@@ -30,6 +30,7 @@ const (
 	unknownKey      = "unknown key"
 	emptyCommand    = "empty command"
 	emptyEntry      = "empty entry"
+	removesNothing  = `"-" removes nothing`
 	emptyProgram    = "empty program"
 	otherFile       = "/f.toml"
 	notAnInteger    = "expected an integer, found a string"
@@ -245,7 +246,7 @@ func TestLoadReportsWhereEachProblemIs(t *testing.T) {
 		},
 		{
 			"lone minus", "[steps.sync]\nalways-sync = [\"-\"]\n",
-			2, 1, "steps.sync.always-sync", `"-" removes nothing`,
+			2, 1, "steps.sync.always-sync", removesNothing,
 		},
 		{
 			"two variables as one", "[elevation]\nkeep-env = [\"EDITOR,VISUAL\"]\n",

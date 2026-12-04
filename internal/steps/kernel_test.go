@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"io/fs"
+	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -30,13 +32,16 @@ const (
 	runningPackage  = "sys-kernel/gentoo-sources-6.12.5"
 	runningBuild    = "lib/modules/6.12.5-gentoo/build"
 	runningInherits = "var/db/pkg/sys-kernel/gentoo-sources-6.12.5/INHERITED"
-	linuxHeaders    = "sys-kernel/linux-headers"
-	sourcesName     = "sources"
-	noPackageFound  = "no package owns " + runningTree
-	alonePrefix     = "==> the package of the running kernel's sources is not known ("
-	noDatabase      = "could not find the installed packages: portageq exited with status 1"
-	installFailed   = "install exited with status 1"
-	makeFailed      = "make exited with status 2"
+	// sbinGrubMkconfig is where Gentoo installs grub-mkconfig, which root
+	// runs.
+	sbinGrubMkconfig = "usr/sbin/grub-mkconfig"
+	linuxHeaders     = "sys-kernel/linux-headers"
+	sourcesName      = "sources"
+	noPackageFound   = "no package owns " + runningTree
+	alonePrefix      = "==> the package of the running kernel's sources is not known ("
+	noDatabase       = "could not find the installed packages: portageq exited with status 1"
+	installFailed    = "install exited with status 1"
+	makeFailed       = "make exited with status 2"
 )
 
 // The queries that find the running kernel.
@@ -72,6 +77,8 @@ type kernelRun struct {
 	// writes is what a command, by its command line, writes into a file
 	// of root once it has run: the file, and what it writes.
 	writes map[string][2]string
+	// onPath are the programs on the invoking user's PATH.
+	onPath []string
 }
 
 // kernelRunDir is the run directory of a kernelRun.
@@ -97,15 +104,18 @@ func (w writingRunner) Run(ctx context.Context, cmd runner.Command) (runner.Resu
 }
 
 // newKernelRun returns a run on a system whose running kernel was built
-// from the sources of gentoo-sources, with the default configuration and a
-// keyboard that answers with keys. Its runner answers the queries that
-// find the running kernel.
+// from the sources of gentoo-sources and that boots with GRUB, whose
+// grub-mkconfig is not on the invoking user's PATH, with the default
+// configuration and a keyboard that answers with keys. Its runner answers
+// the queries that find the running kernel.
 func newKernelRun(t *testing.T, keys ...rune) *kernelRun {
 	t.Helper()
 
 	run := &kernelRun{cfg: config.Default(), root: fstest.MapFS{
-		runningBuild:    {Data: []byte(runningTree), Mode: fs.ModeSymlink},
-		runningInherits: {Data: []byte("kernel-2 toolchain-funcs\n")},
+		runningBuild:         {Data: []byte(runningTree), Mode: fs.ModeSymlink},
+		runningInherits:      {Data: []byte("kernel-2 toolchain-funcs\n")},
+		sbinGrubMkconfig:     {Data: []byte("#!/bin/sh\n"), Mode: 0o755},
+		"boot/grub/grub.cfg": {Data: []byte("menuentry\n")},
 	}}
 	run.keys.t = t
 	run.keys.keys = keys
@@ -130,6 +140,13 @@ func (r *kernelRun) env() pipeline.Env {
 		Menu:    ui.Menu{Printer: printer, Keyboard: &r.keys, Yes: r.yes},
 		Now:     func() time.Time { return now },
 		Root:    r.root,
+		LookPath: func(file string) (string, error) {
+			if slices.Contains(r.onPath, file) {
+				return "/usr/bin/" + file, nil
+			}
+
+			return "", exec.ErrNotFound
+		},
 		LookupEnv: func(name string) (string, bool) {
 			value, isSet := r.environ[name]
 

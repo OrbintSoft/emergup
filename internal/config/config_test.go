@@ -99,6 +99,9 @@ func wantKernel() Kernel {
 				Step: Step{Enabled: true, Command: []string{makeProgram, "install"}}, ListedDirs: Entries{bootDir},
 			},
 			Initramfs: KernelInitramfs{Enabled: true, Command: []string{}, Image: defaultImage},
+			Bootloader: KernelBootloader{
+				Enabled: true, Command: []string{"grub-mkconfig", "-o", grubConfigFile}, CheckFiles: Entries{grubConfigFile},
+			},
 		},
 		Hooks: Hooks{},
 	}

@@ -1639,6 +1639,23 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         images are looked at as the user (`fs.Stat`), and as root with
         a read-only `find` when the user is refused, as on an EFI system
         partition mounted for root alone.
+      - `bootloader` (KRN-9), settled with the maintainer on 2026-12-04:
+        `[kernel.steps.bootloader]` with `command`, GRUB's `grub-mkconfig
+        -o /boot/grub/grub.cfg` by default and empty to only check, and
+        `check-files`, `/boot/grub/grub.cfg`, a list that adds up. One of
+        the check files, or of the files under a directory listed, must
+        name the new release and the initramfs' file name in the same
+        file: two `grep --recursive --files-with-matches
+        --fixed-strings` as root, the second on what the first found,
+        only the names shown and logged. The example shows systemd-boot
+        (an empty command, its entries) and rEFInd (the step off). At the
+        start, before any hook, the program must be installed (on `PATH`
+        or in `/usr/sbin`, `/sbin`, `/usr/local/sbin`) and one check file
+        there, or the run ends with status 1. `install` saves the check
+        files that are there into `<backup>/bootloader/`, `cp --archive
+        --parents` root to root, once in a run with the listing. The
+        integration image has a stand-in of `grub-mkconfig` in
+        `/usr/sbin`, and the configuration it makes.
 - [ ] **11.5** `clean`.
 - [ ] **11.6** `emergup kernel revert`.
 - [ ] **11.7** The AI (`select`'s `e`; `configure`'s `e`, `d`, `i`, `c`;

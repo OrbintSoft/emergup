@@ -159,6 +159,16 @@ func kernelRules() []valueRule {
 			check: func(cfg *Config) error { return checkImage(cfg.Kernel.Steps.Initramfs.Image) },
 		},
 		{
+			key:   "kernel.steps.bootloader.command",
+			check: func(cfg *Config) error { return checkTableCommand(cfg.Kernel.Steps.Bootloader.Command) },
+		},
+		{
+			key: "kernel.steps.bootloader.check-files",
+			check: func(cfg *Config) error {
+				return checkDirectories(cfg.Kernel.Steps.Bootloader.CheckFiles, checkCheckFile)
+			},
+		},
+		{
 			key: "kernel.steps.install.listed-dirs",
 			check: func(cfg *Config) error {
 				return checkDirectories(cfg.Kernel.Steps.Install.ListedDirs, checkDirectory)
@@ -674,6 +684,20 @@ func checkDirectory(dir string) error {
 	}
 
 	if path.Clean(dir) == "/" {
+		return message("cannot be the root directory")
+	}
+
+	return nil
+}
+
+// checkCheckFile rejects a file of the bootloader's check that is not an
+// absolute path, or that is the root directory, which the check would
+// search whole.
+func checkCheckFile(file string) error {
+	switch {
+	case !path.IsAbs(file):
+		return message(fmt.Sprintf("%q is not an absolute path", file))
+	case path.Clean(file) == "/":
 		return message("cannot be the root directory")
 	}
 

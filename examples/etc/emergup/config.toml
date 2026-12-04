@@ -449,13 +449,40 @@
 #command = []
 #image = "/boot/initramfs-{release}.img"
 
+[kernel.steps.bootloader]
+# Updates the bootloader's configuration for the new kernel, the command
+# run as root, then checks that one of the check files, or of the files
+# under a directory listed there, names the new kernel's release and its
+# initramfs, when it has one. The default is GRUB's, as the handbook sets
+# it up; the files are searched as root, and only their names are shown
+# and logged. An empty command only checks. When the run starts, before
+# anything is built, the command must be installed and one of the check
+# files there; otherwise set this step up, or turn it off.
+#enabled = true
+#command = ["grub-mkconfig", "-o", "/boot/grub/grub.cfg"]
+#check-files = ["/boot/grub/grub.cfg"]
+#
+# systemd-boot: installkernel (with its USE flag systemd-boot) or
+# kernel-install writes the new kernel's entry, which the step checks:
+#
+# [kernel.steps.bootloader]
+# command = []
+# check-files = ["-*", "/efi/loader/entries"]
+#
+# rEFInd finds the kernels in /boot itself, when the system boots: no file
+# of its own names the release, so there is nothing to run or check:
+#
+# [kernel.steps.bootloader]
+# enabled = false
+
 # The hooks of `emergup kernel` are tables of their own,
 # [kernel.hooks.<name>], with the keys of the hooks of a run; they run
 # before or after it ("before-run", "after-run") or one of its steps
 # (sources, select, backup, configure, build, modules, install,
-# initramfs), and the hooks of a run do not run there. For example, the check of the backup shown for a run, before a
-# kernel is built with a backup no older than 3 days; it runs only when
-# there is a newer kernel to build:
+# initramfs, bootloader), and the hooks of a run do not run there. For
+# example, the check of the backup shown for a run, before a kernel is
+# built with a backup no older than 3 days; it runs only when there is a
+# newer kernel to build:
 #
 # [kernel.hooks.backup]
 # at = "before-backup"

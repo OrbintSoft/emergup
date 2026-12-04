@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# `emergup kernel` makes the new kernel's initramfs in /boot, with the
+# stand-in of an initramfs tool, where the stand-in of grub-mkconfig finds
+# it.
+
+[kernel.steps.initramfs]
+command = ["/usr/local/bin/emergup-test-initramfs", "{release}", "/boot/initramfs-{release}.img"]

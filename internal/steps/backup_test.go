@@ -26,6 +26,7 @@ import (
 const (
 	backupName    = "backup"
 	upgradeBackup = "/var/lib/emergup/kernel-backups/2026-11-24T10-12-00"
+	mkdirFailed   = "mkdir exited with status 1"
 	procConfig    = "/proc/config.gz"
 	bootConfig    = "/boot/config-6.12.5-gentoo"
 	runningConfig = "CONFIG_64BIT=y\n# CONFIG_EXPERT is not set\n"
@@ -262,7 +263,7 @@ func backupFailures() []backupFailure {
 		{
 			"when the directory is not made", nil,
 			[]runnertest.Answer{printed(vdbPath), exited(1)},
-			"mkdir exited with status 1",
+			mkdirFailed,
 			[]runner.Command{databaseQuery, makeBackupDir},
 		},
 		{

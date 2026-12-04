@@ -38,19 +38,24 @@ var versionEnd = regexp.MustCompile(`-[0-9]+(\.[0-9]+)*[a-z]?(_(alpha|beta|pre|r
 
 // Kernel finds the running kernel and returns the steps of `emergup
 // kernel` that cfg sets up for it, in the order of its [kernel.steps]
-// section. It fails on a distribution kernel (ErrDistributionKernel), and
-// when it cannot find the running kernel's release or ask Portage about
-// its tree.
+// section. It fails on a distribution kernel (ErrDistributionKernel), on
+// a bootloader step that cannot run (ErrBootloaderNotSetUp), and when it
+// cannot find the running kernel's release or ask Portage about its tree.
 func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Options) ([]pipeline.Step, error) {
 	running, err := findRunningKernel(ctx, env)
 	if err != nil {
 		return nil, err
 	}
 
+	if err := checkBootloader(env, cfg.Kernel.Steps.Bootloader); err != nil {
+		return nil, err
+	}
+
 	var chosen kernelTree
 
 	upgrade := &kernelUpgrade{
-		running: running, tree: chosen, backup: "", record: nil, modules: nil, modulesFound: false, listed: false,
+		running: running, tree: chosen, backup: "", record: nil, modules: nil, modulesFound: false, saved: false,
+		initramfs: "",
 	}
 
 	return []pipeline.Step{
@@ -60,16 +65,21 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 		configureStep{config: cfg.Kernel.Steps.Configure, upgrade: upgrade, runDir: options.RunDir},
 		buildStep{config: cfg.Kernel.Steps.Build, upgrade: upgrade},
 		modulesStep{config: cfg.Kernel.Steps.Modules, upgrade: upgrade},
-		installStep{config: cfg.Kernel.Steps.Install, backup: cfg.Kernel.Steps.Backup, upgrade: upgrade},
+		installStep{
+			config: cfg.Kernel.Steps.Install, backup: cfg.Kernel.Steps.Backup, bootloader: cfg.Kernel.Steps.Bootloader,
+			upgrade: upgrade,
+		},
 		initramfsStep{config: cfg.Kernel.Steps.Initramfs, upgrade: upgrade},
+		bootloaderStep{config: cfg.Kernel.Steps.Bootloader, upgrade: upgrade},
 	}, nil
 }
 
 // kernelUpgrade is the upgrade that the steps of `emergup kernel` share:
 // the running kernel, the tree to build, once select has chosen it, the
 // upgrade's backup, once backup or install has made it, the packages with
-// external modules, once modules has found them, and whether install has
-// listed the files where the kernel goes.
+// external modules, once modules has found them, whether install has
+// saved what the revert needs, and the new kernel's initramfs, once
+// initramfs has found it.
 type kernelUpgrade struct {
 	running runningKernel
 	// tree is the tree to build; its name is "" until it is chosen.
@@ -83,9 +93,13 @@ type kernelUpgrade struct {
 	// category and name, once modulesFound.
 	modules      []string
 	modulesFound bool
-	// listed says that the files under the directories where the kernel
-	// is installed were listed into the backup, before the install.
-	listed bool
+	// saved says that install has saved into the backup, before the
+	// install, the listing of the files under the directories where the
+	// kernel is installed and the bootloader's files.
+	saved bool
+	// initramfs is the new kernel's initramfs, "" until the initramfs
+	// step has found it there.
+	initramfs string
 }
 
 // runningKernel is the kernel emergup runs on.

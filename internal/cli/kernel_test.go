@@ -35,7 +35,7 @@ func newKernelSession(t *testing.T) *session {
 	t.Helper()
 
 	sess := newSession(t)
-	sess.root = kernelRoot(kernelHooksConfig, "kernel-2\n")
+	sess.root = kernelRoot("kernel-2\n")
 	sess.runner.outputs[kindUname] = kernelRelease + "\n"
 	sess.runner.outputs[kindOwners] = kernelPackage + "\n\t" + kernelTree + "\n"
 	sess.runner.outputs["portageq envvar"] = "-j6\n"
@@ -44,16 +44,40 @@ func newKernelSession(t *testing.T) *session {
 }
 
 // kernelRoot returns a root file system with the configuration file
-// config, whose running kernel was built from the tree of a package that
-// inherits eclasses, with its configuration in /boot.
-func kernelRoot(config, eclasses string) fstest.MapFS {
+// kernelHooksConfig, whose running kernel was built from the tree of a package that
+// inherits eclasses, with its configuration in /boot, and that boots with
+// GRUB, whose grub-mkconfig is where root's programs are.
+func kernelRoot(eclasses string) fstest.MapFS {
 	return fstest.MapFS{
-		configFile:                              {Data: []byte(config)},
+		configFile:                              {Data: []byte(kernelHooksConfig)},
 		"lib/modules/6.12.5-gentoo/build":       {Data: []byte(kernelTree), Mode: fs.ModeSymlink},
 		kernelEclasses:                          {Data: []byte(eclasses)},
 		"var/db/pkg/" + kernelPackage + "/SLOT": {Data: []byte("6.12.5\n")},
 		"boot/config-6.12.5-gentoo":             {Data: []byte("CONFIG_64BIT=y\n")},
+		sbinGrubMkconfig:                        {Data: []byte("#!/bin/sh\n"), Mode: 0o755},
+		strings.TrimPrefix(grubConfig, "/"):     {Data: []byte("menuentry\n")},
 	}
+}
+
+// sbinGrubMkconfig is where Gentoo installs grub-mkconfig.
+const sbinGrubMkconfig = "usr/sbin/grub-mkconfig"
+
+// grubConfig is GRUB's configuration, which the bootloader step makes and
+// searches by default.
+const grubConfig = "/boot/grub/grub.cfg"
+
+// grepAsRoot returns the command line that lists, as root, the files of
+// GRUB's configuration that hold text.
+func grepAsRoot(text string) []string {
+	return []string{
+		sudo, "grep", "--recursive", "--files-with-matches", "--fixed-strings", "--regexp=" + text, "--", grubConfig,
+	}
+}
+
+// madeAsRoot returns the command line that makes the directory dir, as
+// root, for root alone.
+func madeAsRoot(dir string) []string {
+	return []string{sudo, "mkdir", "--parents", "--mode=0700", dir}
 }
 
 // savedAsRoot returns the command line that writes what it reads into
@@ -132,31 +156,37 @@ func TestKernelPretendShowsItsHooksAndRunsNothing(t *testing.T) {
 			assert.Equal(t, 0, code, "a pretend takes no lock")
 			assert.Empty(t, stderr)
 			assert.Equal(t, "    hook backup (before the run): /usr/local/bin/backup\n"+
-				"==> [1/8] sources: update the kernel sources\n"+
+				"==> [1/9] sources: update the kernel sources\n"+
 				"    emerge --verbose --update --oneshot --pretend --color=n "+
 				"sys-kernel/gentoo-sources sys-kernel/linux-headers\n"+
 				"    then, once confirmed: emerge --verbose --update --oneshot --color=n "+
 				"sys-kernel/gentoo-sources sys-kernel/linux-headers\n"+
-				"==> [2/8] select: choose the tree to build\n"+
+				"==> [2/9] select: choose the tree to build\n"+
 				"    no installed tree is newer than the running kernel, 6.12.5-gentoo: the run would end here\n"+
-				"==> [3/8] backup: save what the revert needs\n"+
+				"==> [3/9] backup: save what the revert needs\n"+
 				"    would save, as root, in /var/lib/emergup/kernel-backups/2026-11-24T10-00-00: "+
 				"the running kernel's configuration, from /boot/config-6.12.5-gentoo, and the record of the upgrade\n"+
-				"==> [4/8] configure: configure the new kernel\n"+
+				"==> [4/9] configure: configure the new kernel\n"+
 				"    would copy the running kernel's configuration, from /boot/config-6.12.5-gentoo, into the chosen "+
 				"tree, unless the tree has one, then run in the tree, as root: make olddefconfig\n"+
 				"    then would ask whether to build with it\n"+
-				"==> [5/8] build: build the new kernel\n"+
+				"==> [5/9] build: build the new kernel\n"+
 				"    would run in the chosen tree, as root: make -j6\n"+
-				"==> [6/8] modules: install the new kernel's modules\n"+
+				"==> [6/9] modules: install the new kernel's modules\n"+
 				"    would run in the chosen tree, as root: make modules_install\n"+
 				"    no package has modules for the running kernel, 6.12.5-gentoo: nothing to rebuild\n"+
-				"==> [7/8] install: install the new kernel\n"+
+				"==> [7/9] install: install the new kernel\n"+
 				"    would list, as root, the files under /boot into the upgrade's backup\n"+
+				"    would save, as root, the bootloader's files of /boot/grub/grub.cfg that are there into "+
+				"the upgrade's backup\n"+
 				"    would run in the chosen tree, as root: make install\n"+
-				"==> [8/8] initramfs: check the new kernel's initramfs\n"+
+				"==> [8/9] initramfs: check the new kernel's initramfs\n"+
 				"    the running kernel has no initramfs, /boot/initramfs-6.12.5-gentoo.img: "+
 				"the new kernel would need none\n"+
+				"==> [9/9] bootloader: update the bootloader's configuration\n"+
+				"    would run, as root: grub-mkconfig -o /boot/grub/grub.cfg\n"+
+				"    then would check, as root, that one of /boot/grub/grub.cfg names the new kernel's release, "+
+				"and its initramfs when it has one\n"+
 				"    hook notify (after the run): /usr/local/bin/notify kernel\n", stdout)
 			assert.Len(t, sess.runner.Commands(), 5,
 				"the queries that find the running kernel, MAKEOPTS and the packages with modules")
@@ -200,7 +230,7 @@ func TestKernelRefusesADistributionKernel(t *testing.T) {
 			t.Parallel()
 
 			sess := newKernelSession(t)
-			sess.root = kernelRoot(kernelHooksConfig, "kernel-build kernel-install\n")
+			sess.root = kernelRoot("kernel-build kernel-install\n")
 			sess.keys.silent = true
 
 			code, stdout, stderr := sess.run(t, commandKernel, option)
@@ -209,6 +239,32 @@ func TestKernelRefusesADistributionKernel(t *testing.T) {
 			assert.True(t, strings.HasPrefix(stdout, "==> the running kernel, 6.12.5-gentoo, comes from "+
 				kernelPackage+", a distribution kernel, which emergup run updates with the other packages: "+
 				"emergup kernel upgrades a kernel built from sources\n"), stdout)
+			assert.Empty(t, hookCommands(sess.runner.Commands()), "no hook runs")
+			assert.Empty(t, asRoot(sess.runner.Commands()), "nothing as root")
+			assert.NotContains(t, stdout, "sources:", "no step runs")
+		})
+	}
+}
+
+func TestKernelRefusesABootloaderThatIsNotSetUp(t *testing.T) {
+	t.Parallel()
+
+	for _, option := range []string{optionYes, optionPretend} {
+		t.Run(option, func(t *testing.T) {
+			t.Parallel()
+
+			root := kernelRoot("kernel-2\n")
+			delete(root, sbinGrubMkconfig)
+
+			sess := newKernelSession(t)
+			sess.root = root
+			sess.keys.silent = true
+
+			code, stdout, stderr := sess.run(t, commandKernel, option)
+			assert.Equal(t, 1, code)
+			assert.Empty(t, stderr)
+			assert.True(t, strings.HasPrefix(stdout, "==> the bootloader's command, grub-mkconfig, is not installed: "+
+				"set up [kernel.steps.bootloader] for the system's bootloader, or turn the step off\n"), stdout)
 			assert.Empty(t, hookCommands(sess.runner.Commands()), "no hook runs")
 			assert.Empty(t, asRoot(sess.runner.Commands()), "nothing as root")
 			assert.NotContains(t, stdout, "sources:", "no step runs")
@@ -233,7 +289,7 @@ func TestKernelEndsWhenItCannotFindTheRunningKernel(t *testing.T) {
 // configured by an earlier attempt and built, and an initramfs for each
 // kernel, as installkernel would have made the new one.
 func upgradeRoot() fstest.MapFS {
-	root := kernelRoot(kernelHooksConfig, "kernel-2\n")
+	root := kernelRoot("kernel-2\n")
 	root["usr/src/linux-6.12.5-gentoo/Makefile"] = &fstest.MapFile{Data: []byte("all:\n")}
 	root["usr/src/linux-6.12.8-gentoo/Makefile"] = &fstest.MapFile{Data: []byte("all:\n")}
 	root["usr/src/linux-6.12.8-gentoo/.config"] = &fstest.MapFile{Data: []byte("CONFIG_64BIT=y\nCONFIG_NEW=m\n")}
@@ -247,8 +303,9 @@ func upgradeRoot() fstest.MapFS {
 
 // TestKernelUpgradesUnderYes checks that --yes selects the newest tree,
 // backs the running kernel up, configures the new one, a configuration of
-// an earlier attempt kept, builds and installs it and checks its
-// initramfs, listing the new options at the end.
+// an earlier attempt kept, builds and installs it, checks its initramfs
+// and updates the bootloader's configuration, listing the new options at
+// the end.
 func TestKernelUpgradesUnderYes(t *testing.T) {
 	t.Parallel()
 
@@ -256,49 +313,69 @@ func TestKernelUpgradesUnderYes(t *testing.T) {
 	sess.root = upgradeRoot()
 	sess.runner.outputs[kindOwners] = kernelPackage + "\n\t" + kernelTree + "\n" +
 		"sys-kernel/gentoo-sources-6.12.8\n\t/usr/src/linux-6.12.8-gentoo\n"
+	sess.runner.outputs["sudo grep"] = grubConfig + "\n"
 	sess.keys.silent = true
 
 	code, stdout, stderr := sess.run(t, commandKernel, optionYes)
 	assert.Equal(t, 0, code)
 	assert.Empty(t, stderr)
-	assert.Contains(t, stdout, "==> [2/8] select: choose the tree to build\n"+
+	assert.Contains(t, stdout, "==> [2/9] select: choose the tree to build\n"+
 		"==> 1 installed tree is newer than the running kernel, 6.12.5-gentoo\n"+
 		"==> Select the newest, linux-6.12.8-gentoo? [Y/l/a/?] select it (--yes)\n")
 
 	backup := "/var/lib/emergup/kernel-backups/2026-11-24T10-00-00"
-	assert.Contains(t, stdout, "==> [3/8] backup: save what the revert needs\n"+
+	assert.Contains(t, stdout, "==> [3/9] backup: save what the revert needs\n"+
 		"==> Run this step? [Y/s/a/?] run the step (--yes)\n"+
 		"==> the running kernel's configuration and the record of the upgrade are in "+backup+"\n")
-	assert.Contains(t, stdout, "==> [4/8] configure: configure the new kernel\n"+
+	assert.Contains(t, stdout, "==> [4/9] configure: configure the new kernel\n"+
 		"==> linux-6.12.8-gentoo already has a configuration, from an earlier attempt: keep it? [Y/r/a/?] "+
 		"keep it (--yes)\n")
-	assert.Contains(t, stdout, "    configure  succeeded")
-	assert.Contains(t, stdout, "==> [5/8] build: build the new kernel\n"+
+	assert.Contains(t, stdout, "    configure   succeeded")
+	assert.Contains(t, stdout, "==> [5/9] build: build the new kernel\n"+
 		"==> Run this step? [Y/s/a/?] run the step (--yes)\n==> the release built is 6.12.8-gentoo\n")
-	assert.Contains(t, stdout, "==> [6/8] modules: install the new kernel's modules\n"+
+	assert.Contains(t, stdout, "==> [6/9] modules: install the new kernel's modules\n"+
 		"==> Run this step? [Y/s/a/?] run the step (--yes)\n"+
 		"==> no package has modules for the running kernel, 6.12.5-gentoo: nothing to rebuild\n")
-	assert.Contains(t, stdout, "==> [7/8] install: install the new kernel\n"+
+	assert.Contains(t, stdout, "==> [7/9] install: install the new kernel\n"+
 		"==> Run this step? [Y/s/a/?] run the step (--yes)\n"+
 		"==> the files under /boot are listed in "+backup+"/files-before-install\n"+
+		"==> the bootloader's files are saved in "+backup+"/bootloader: "+grubConfig+"\n"+
 		"==> the new kernel, 6.12.8-gentoo, is installed\n")
-	assert.Contains(t, stdout, "==> [8/8] initramfs: check the new kernel's initramfs\n"+
+	assert.Contains(t, stdout, "==> [8/9] initramfs: check the new kernel's initramfs\n"+
 		"==> Run this step? [Y/s/a/?] run the step (--yes)\n"+
 		"==> the new kernel's initramfs is /boot/initramfs-6.12.8-gentoo.img\n")
+	assert.Contains(t, stdout, "==> [9/9] bootloader: update the bootloader's configuration\n"+
+		"==> Run this step? [Y/s/a/?] run the step (--yes)\n"+
+		"==> the bootloader's configuration names the new kernel, 6.12.8-gentoo, and its initramfs, "+
+		"initramfs-6.12.8-gentoo.img: "+grubConfig+"\n")
 	assert.Contains(t, stdout, "==> 1 new option of linux-6.12.8-gentoo took the kernel's default:\n"+
 		"    CONFIG_NEW=m\n", "the new options listed at the end")
 
+	assert.Equal(t, upgradeElevated(backup), elevatedArgs(sess.runner.Commands()),
+		"the backup after the tree is selected, the configuration, the build, the release recorded, "+
+			"the modules, the files listed and the bootloader's saved before the install, its configuration and search")
+}
+
+// elevatedArgs returns the command lines of the commands run as root, but
+// for sudo's authentication.
+func elevatedArgs(commands []runner.Command) [][]string {
 	var elevated [][]string
 
-	for _, command := range asRoot(sess.runner.Commands()) {
+	for _, command := range asRoot(commands) {
 		if command.Args[1] != "-v" {
 			elevated = append(elevated, command.Args)
 		}
 	}
 
-	assert.Equal(t, [][]string{
+	return elevated
+}
+
+// upgradeElevated returns the command lines that an upgrade under --yes
+// runs as root, its backup in backup.
+func upgradeElevated(backup string) [][]string {
+	return [][]string{
 		{sudo, "eselect", "kernel", "set", "linux-6.12.8-gentoo"},
-		{sudo, "mkdir", "--parents", "--mode=0700", backup},
+		madeAsRoot(backup),
 		savedAsRoot(backup + "/config"),
 		savedAsRoot(backup + "/upgrade.toml"),
 		{sudo, makeProgram, "olddefconfig"},
@@ -307,7 +384,11 @@ func TestKernelUpgradesUnderYes(t *testing.T) {
 		{sudo, makeProgram, "modules_install"},
 		{sudo, "find", "/boot"},
 		savedAsRoot(backup + "/files-before-install"),
+		madeAsRoot(backup + "/bootloader"),
+		{sudo, "cp", "--archive", "--parents", "--", grubConfig, backup + "/bootloader"},
 		{sudo, makeProgram, "install"},
-	}, elevated, "the backup after the tree is selected, the configuration, the build, the release recorded, "+
-		"the modules, the files listed before the install")
+		{sudo, "grub-mkconfig", "-o", grubConfig},
+		grepAsRoot("6.12.8-gentoo"),
+		grepAsRoot("initramfs-6.12.8-gentoo.img"),
+	}
 }
