@@ -53,13 +53,17 @@ const (
 	// installed, by default bootDir.
 	keyListedDirs = "kernel.steps.install.listed-dirs"
 	bootDir       = "/boot"
+	// keyImage is the initramfs of a kernel, and defaultImage its default.
+	keyImage     = "kernel.steps.initramfs.image"
+	defaultImage = "/boot/initramfs-{release}.img"
 )
 
 func TestKernelStepNamesAreItsStepsInOrder(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"sources", "select", backupName, "configure", "build", "modules", "install"},
-		KernelStepNames())
+	assert.Equal(t, []string{
+		"sources", "select", backupName, "configure", "build", "modules", "install", "initramfs",
+	}, KernelStepNames())
 }
 
 func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
@@ -72,11 +76,14 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 			"\n[kernel.steps.configure]\ntool = [\"make\", \"nconfig\"]\nvisual-diff-command = [\"meld\"]\n" +
 			"\n[kernel.steps.build]\nportage-makeopts = false\n" +
 			"\n[kernel.steps.modules]\nrebuild-command = [\"emerge\", \"--oneshot\", \"@module-rebuild\"]\n" +
-			"\n[kernel.steps.install]\nlisted-dirs = [\"/efi\"]\n"),
+			"\n[kernel.steps.install]\nlisted-dirs = [\"/efi\"]\n" +
+			"\n[kernel.steps.initramfs]\ncommand = [\"dracut\", \"--force\", \"--kver\", \"{release}\"]\n"),
 		dropIn("20-build.toml"): file("[kernel.steps.build]\ncommand = [\"make\", \"-j4\"]\n"),
 		dropIn("10-llvm.toml"): file(
 			"[kernel.steps.configure]\nhelp-command = [\"make\", \"LLVM=1\", \"helpnewconfig\"]\n"),
 		dropIn("30-install.toml"): file("[kernel.steps.install]\ncommand = [\"make\", \"zinstall\"]\n"),
+		dropIn("40-initramfs.toml"): file(
+			"[kernel.steps.initramfs]\nenabled = false\nimage = \"/efi/initramfs-{release}.img\"\n"),
 	})
 	require.NoError(t, err)
 
@@ -103,6 +110,10 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 		Install: KernelInstall{
 			Step:       Step{Enabled: true, Command: []string{makeProgram, "zinstall"}},
 			ListedDirs: Entries{bootDir, "/efi"},
+		},
+		Initramfs: KernelInitramfs{
+			Enabled: false, Command: []string{"dracut", "--force", "--kver", PlaceholderRelease},
+			Image: "/efi/initramfs-{release}.img",
 		},
 	}, cfg.Kernel.Steps)
 }
@@ -160,7 +171,7 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 	t.Parallel()
 
 	const kernelSteps = `expected "before-" or "after-" followed by run or a step of emergup kernel ` +
-		"(sources, select, backup, configure, build, modules, install)"
+		"(sources, select, backup, configure, build, modules, install, initramfs)"
 
 	tests := []struct {
 		name    string
@@ -255,6 +266,18 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 		{
 			"listed directory removal of nothing", "[kernel.steps.install]\nlisted-dirs = [\"-\"]\n",
 			2, 1, keyListedDirs, `"-" removes nothing`,
+		},
+		{
+			"empty initramfs program", "[kernel.steps.initramfs]\ncommand = [\"\", \"--kver\"]\n",
+			2, 1, "kernel.steps.initramfs.command", emptyProgram,
+		},
+		{
+			"relative initramfs", "[kernel.steps.initramfs]\nimage = \"boot/initramfs-{release}.img\"\n",
+			2, 1, keyImage, `image "boot/initramfs-{release}.img" is not an absolute path`,
+		},
+		{
+			"initramfs without the release", "[kernel.steps.initramfs]\nimage = \"/boot/initramfs.img\"\n",
+			2, 1, keyImage, "the image must name {release}, the release of its kernel",
 		},
 		{
 			"empty build command", "[kernel.steps.build]\ncommand = []\n",

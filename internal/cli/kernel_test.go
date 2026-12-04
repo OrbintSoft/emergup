@@ -132,28 +132,31 @@ func TestKernelPretendShowsItsHooksAndRunsNothing(t *testing.T) {
 			assert.Equal(t, 0, code, "a pretend takes no lock")
 			assert.Empty(t, stderr)
 			assert.Equal(t, "    hook backup (before the run): /usr/local/bin/backup\n"+
-				"==> [1/7] sources: update the kernel sources\n"+
+				"==> [1/8] sources: update the kernel sources\n"+
 				"    emerge --verbose --update --oneshot --pretend --color=n "+
 				"sys-kernel/gentoo-sources sys-kernel/linux-headers\n"+
 				"    then, once confirmed: emerge --verbose --update --oneshot --color=n "+
 				"sys-kernel/gentoo-sources sys-kernel/linux-headers\n"+
-				"==> [2/7] select: choose the tree to build\n"+
+				"==> [2/8] select: choose the tree to build\n"+
 				"    no installed tree is newer than the running kernel, 6.12.5-gentoo: the run would end here\n"+
-				"==> [3/7] backup: save what the revert needs\n"+
+				"==> [3/8] backup: save what the revert needs\n"+
 				"    would save, as root, in /var/lib/emergup/kernel-backups/2026-11-24T10-00-00: "+
 				"the running kernel's configuration, from /boot/config-6.12.5-gentoo, and the record of the upgrade\n"+
-				"==> [4/7] configure: configure the new kernel\n"+
+				"==> [4/8] configure: configure the new kernel\n"+
 				"    would copy the running kernel's configuration, from /boot/config-6.12.5-gentoo, into the chosen "+
 				"tree, unless the tree has one, then run in the tree, as root: make olddefconfig\n"+
 				"    then would ask whether to build with it\n"+
-				"==> [5/7] build: build the new kernel\n"+
+				"==> [5/8] build: build the new kernel\n"+
 				"    would run in the chosen tree, as root: make -j6\n"+
-				"==> [6/7] modules: install the new kernel's modules\n"+
+				"==> [6/8] modules: install the new kernel's modules\n"+
 				"    would run in the chosen tree, as root: make modules_install\n"+
 				"    no package has modules for the running kernel, 6.12.5-gentoo: nothing to rebuild\n"+
-				"==> [7/7] install: install the new kernel\n"+
+				"==> [7/8] install: install the new kernel\n"+
 				"    would list, as root, the files under /boot into the upgrade's backup\n"+
 				"    would run in the chosen tree, as root: make install\n"+
+				"==> [8/8] initramfs: check the new kernel's initramfs\n"+
+				"    the running kernel has no initramfs, /boot/initramfs-6.12.5-gentoo.img: "+
+				"the new kernel would need none\n"+
 				"    hook notify (after the run): /usr/local/bin/notify kernel\n", stdout)
 			assert.Len(t, sess.runner.Commands(), 5,
 				"the queries that find the running kernel, MAKEOPTS and the packages with modules")
@@ -227,7 +230,8 @@ func TestKernelEndsWhenItCannotFindTheRunningKernel(t *testing.T) {
 }
 
 // upgradeRoot returns a kernelRoot with a newer tree, 6.12.8-gentoo,
-// configured by an earlier attempt and built.
+// configured by an earlier attempt and built, and an initramfs for each
+// kernel, as installkernel would have made the new one.
 func upgradeRoot() fstest.MapFS {
 	root := kernelRoot(kernelHooksConfig, "kernel-2\n")
 	root["usr/src/linux-6.12.5-gentoo/Makefile"] = &fstest.MapFile{Data: []byte("all:\n")}
@@ -235,14 +239,16 @@ func upgradeRoot() fstest.MapFS {
 	root["usr/src/linux-6.12.8-gentoo/.config"] = &fstest.MapFile{Data: []byte("CONFIG_64BIT=y\nCONFIG_NEW=m\n")}
 	root["usr/src/linux-6.12.8-gentoo/include/config/kernel.release"] = &fstest.MapFile{Data: []byte("6.12.8-gentoo\n")}
 	root["var/db/pkg/sys-kernel/gentoo-sources-6.12.8/SLOT"] = &fstest.MapFile{Data: []byte("6.12.8\n")}
+	root["boot/initramfs-6.12.5-gentoo.img"] = &fstest.MapFile{Data: []byte("running image")}
+	root["boot/initramfs-6.12.8-gentoo.img"] = &fstest.MapFile{Data: []byte("new image")}
 
 	return root
 }
 
 // TestKernelUpgradesUnderYes checks that --yes selects the newest tree,
 // backs the running kernel up, configures the new one, a configuration of
-// an earlier attempt kept, builds and installs it, listing the new options
-// at the end.
+// an earlier attempt kept, builds and installs it and checks its
+// initramfs, listing the new options at the end.
 func TestKernelUpgradesUnderYes(t *testing.T) {
 	t.Parallel()
 
@@ -255,27 +261,30 @@ func TestKernelUpgradesUnderYes(t *testing.T) {
 	code, stdout, stderr := sess.run(t, commandKernel, optionYes)
 	assert.Equal(t, 0, code)
 	assert.Empty(t, stderr)
-	assert.Contains(t, stdout, "==> [2/7] select: choose the tree to build\n"+
+	assert.Contains(t, stdout, "==> [2/8] select: choose the tree to build\n"+
 		"==> 1 installed tree is newer than the running kernel, 6.12.5-gentoo\n"+
 		"==> Select the newest, linux-6.12.8-gentoo? [Y/l/a/?] select it (--yes)\n")
 
 	backup := "/var/lib/emergup/kernel-backups/2026-11-24T10-00-00"
-	assert.Contains(t, stdout, "==> [3/7] backup: save what the revert needs\n"+
+	assert.Contains(t, stdout, "==> [3/8] backup: save what the revert needs\n"+
 		"==> Run this step? [Y/s/a/?] run the step (--yes)\n"+
 		"==> the running kernel's configuration and the record of the upgrade are in "+backup+"\n")
-	assert.Contains(t, stdout, "==> [4/7] configure: configure the new kernel\n"+
+	assert.Contains(t, stdout, "==> [4/8] configure: configure the new kernel\n"+
 		"==> linux-6.12.8-gentoo already has a configuration, from an earlier attempt: keep it? [Y/r/a/?] "+
 		"keep it (--yes)\n")
 	assert.Contains(t, stdout, "    configure  succeeded")
-	assert.Contains(t, stdout, "==> [5/7] build: build the new kernel\n"+
+	assert.Contains(t, stdout, "==> [5/8] build: build the new kernel\n"+
 		"==> Run this step? [Y/s/a/?] run the step (--yes)\n==> the release built is 6.12.8-gentoo\n")
-	assert.Contains(t, stdout, "==> [6/7] modules: install the new kernel's modules\n"+
+	assert.Contains(t, stdout, "==> [6/8] modules: install the new kernel's modules\n"+
 		"==> Run this step? [Y/s/a/?] run the step (--yes)\n"+
 		"==> no package has modules for the running kernel, 6.12.5-gentoo: nothing to rebuild\n")
-	assert.Contains(t, stdout, "==> [7/7] install: install the new kernel\n"+
+	assert.Contains(t, stdout, "==> [7/8] install: install the new kernel\n"+
 		"==> Run this step? [Y/s/a/?] run the step (--yes)\n"+
 		"==> the files under /boot are listed in "+backup+"/files-before-install\n"+
 		"==> the new kernel, 6.12.8-gentoo, is installed\n")
+	assert.Contains(t, stdout, "==> [8/8] initramfs: check the new kernel's initramfs\n"+
+		"==> Run this step? [Y/s/a/?] run the step (--yes)\n"+
+		"==> the new kernel's initramfs is /boot/initramfs-6.12.8-gentoo.img\n")
 	assert.Contains(t, stdout, "==> 1 new option of linux-6.12.8-gentoo took the kernel's default:\n"+
 		"    CONFIG_NEW=m\n", "the new options listed at the end")
 

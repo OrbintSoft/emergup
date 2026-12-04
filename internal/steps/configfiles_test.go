@@ -29,6 +29,8 @@ const (
 	pendingRows         = "    /etc/conf.d/bar\n    /etc/foo.conf\n    /usr/share/gnupg/qualified.txt\n"
 	findPattern         = "._cfg????_*"
 	findProgram         = "find"
+	maxdepthFlag        = "-maxdepth"
+	nameFlag            = "-name"
 )
 
 // The commands of the config-files step.
@@ -39,11 +41,11 @@ var (
 	}
 	//nolint:gochecknoglobals // The search in the protected directories.
 	findInDirs = runner.Command{
-		Args: []string{findProgram, "/etc", "-name", findPattern, "-print"}, Mode: runner.Capture, Root: true,
+		Args: []string{findProgram, "/etc", nameFlag, findPattern, "-print"}, Mode: runner.Capture, Root: true,
 	}
 	//nolint:gochecknoglobals // The search next to the protected files.
 	findNextToFiles = runner.Command{
-		Args: []string{findProgram, "/usr/share/gnupg", "-maxdepth", "1", "-name", findPattern, "-print"},
+		Args: []string{findProgram, "/usr/share/gnupg", maxdepthFlag, "1", nameFlag, findPattern, "-print"},
 		Mode: runner.Capture, Root: true,
 	}
 	//nolint:gochecknoglobals // The tool, attached to the terminal.

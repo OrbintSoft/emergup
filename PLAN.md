@@ -1620,12 +1620,25 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         (settled with the maintainer on 2026-12-03): before, its hook
         places (`before-bootloader`) would have been accepted with no step
         to run them.
-- [ ] **11.4** `initramfs` and `bootloader`, with their checks, the
+- [~] **11.4** `initramfs` and `bootloader`, with their checks, the
       check at the start, and a failure after `install`. The
       `[kernel.steps.bootloader]` table (`command`, `check-files`) comes
       with its step, and `install` then saves the files of `check-files`
       into the backup first, copied root to root (`cp`), never through
       emergup or its log: `grub.cfg` can hold GRUB's password hash.
+      Three PRs, decided with the maintainer on 2026-12-03: `initramfs`;
+      `bootloader`, with the check at the start and the files `install`
+      saves; the bootloader's files put back after a failure after
+      `install` (KRN-12).
+      - `initramfs` (KRN-8): `[kernel.steps.initramfs]` with `command`,
+        empty by default, and `image`, `/boot/initramfs-{release}.img`;
+        `{release}` stands for a kernel's release in both. The command
+        runs as root; then the new kernel's image must be there and not
+        be empty when the command ran or the running kernel has an
+        image, and otherwise the step says that none is needed. The
+        images are looked at as the user (`fs.Stat`), and as root with
+        a read-only `find` when the user is refused, as on an EFI system
+        partition mounted for root alone.
 - [ ] **11.5** `clean`.
 - [ ] **11.6** `emergup kernel revert`.
 - [ ] **11.7** The AI (`select`'s `e`; `configure`'s `e`, `d`, `i`, `c`;
