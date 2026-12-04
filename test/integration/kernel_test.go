@@ -782,3 +782,89 @@ func TestKRN9_ABootloaderThatIsNotSetUpEndsTheRunAtTheStart(t *testing.T) {
 		assert.NotContains(t, got.stdout, "sources:", "no step runs")
 	}
 }
+
+// putBack is what the end of a run says once it has put the bootloader's
+// files back.
+const putBack = "==> the bootloader's files saved before the install are put back, so that the old kernel, " +
+	kernelRelease + ", boots: "
+
+// KRN-12: when a step after the install fails, here initramfs under
+// --yes, GRUB's configuration, which the install made again for the new
+// kernel, is put back as install saved it, at the end of the run, so that
+// the old kernel boots.
+func TestKRN12_AFailureAfterTheInstallPutsGrubsConfigurationBack(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("kernel-alone")
+	ctr.dropIns("kernel-installkernel-grub")
+	ctr.withNewerSources()
+	ctr.withRunningConfig()
+	ctr.installText("the initramfs of "+kernelRelease+"\n", initramfsOf("/boot", kernelRelease))
+
+	got := ctr.emergup(commandKernel, "--yes")
+	require.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+
+	saved := ctr.upgradeBackup() + "/bootloader" + grubConfig
+	assertInOrder(t, got.stdout, "==> hook installkernel (after install), as root: grub-mkconfig -o "+grubConfig+"\n",
+		"==> initramfs failed after ", ": the new kernel has no initramfs, "+initramfsOf("/boot", newRelease)+"\n",
+		putBack+grubConfig+"; once the failure is fixed, run emergup kernel again\n", "==> The run failed after ")
+	assert.Contains(t, ctr.runLog(tester, got.stdout), "sudo cp --archive -- "+saved+" "+grubConfig+"\n")
+
+	restored := ctr.exec(root, "", "cat", grubConfig).stdout
+	assert.Equal(t, ctr.exec(root, "", "cat", saved).stdout, restored, "as install saved it")
+	assert.NotContains(t, restored, newRelease, "the new kernel is not the one GRUB boots")
+	assert.Equal(t, "600 root\n", ctr.exec(root, "", "stat", "--format=%a %U", grubConfig).stdout)
+}
+
+// KRN-12: a directory of the bootloader's files is put back as it was:
+// the entry the install added is gone, the old kernel's is there.
+func TestKRN12_ADirectoryIsPutBackWithoutWhatTheInstallAdded(t *testing.T) {
+	t.Parallel()
+
+	const entries = "/boot/loader/entries"
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("kernel-alone")
+	ctr.dropIns("kernel-entries")
+	ctr.withNewerSources()
+	ctr.withRunningConfig()
+	ctr.root("mkdir", "--parents", entries)
+	ctr.installText("title Gentoo "+kernelRelease+"\n", entries+"/gentoo-"+kernelRelease+".conf")
+	ctr.installText("the initramfs of "+kernelRelease+"\n", initramfsOf("/boot", kernelRelease))
+
+	got := ctr.emergup(commandKernel, "--yes")
+	require.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assert.Contains(t, got.stdout, putBack+entries+"; once the failure is fixed, run emergup kernel again\n")
+	assert.Contains(t, ctr.runLog(tester, got.stdout), "sudo rm --recursive --force -- "+entries+"\n")
+
+	assert.Equal(t, "gentoo-"+kernelRelease+".conf\n", ctr.exec(root, "", "ls", entries).stdout,
+		"the new kernel's entry gone")
+}
+
+// KRN-12: a run stopped once the bootloader's files were saved, here at
+// the end of its input at the question of initramfs, puts nothing back,
+// and says where the files are.
+func TestKRN12_AStoppedRunSaysWhereTheBootloadersFilesAre(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("kernel-alone")
+	ctr.withNewerSources()
+	ctr.root("emerge", "--quiet", "--oneshot", "=emergup-test/kernel-sources-6.12.8")
+	ctr.withRunningConfig()
+
+	// Enter at select, backup, configure, build, modules and install; the
+	// input ends at the question of initramfs.
+	got := ctr.emergupInput(strings.Repeat("\n", 6), commandKernel)
+	require.Equal(t, 130, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+
+	dir := ctr.upgradeBackup() + "/bootloader"
+	assertInOrder(t, got.stdout, "==> [8/9] initramfs: check the new kernel's initramfs\n",
+		"==> the run stopped once the bootloader's files were saved: the bootloader may boot the new kernel; "+
+			"its files from before the install are in "+dir+"\n", "==> The run was stopped after ")
+	assert.NotContains(t, ctr.runLog(tester, got.stdout), "sudo cp --archive -- ", "nothing put back")
+}

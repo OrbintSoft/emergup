@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# `emergup kernel` checks the entries of a bootloader such as systemd-boot,
+# in /boot/loader/entries, without a command, and the install adds the new
+# kernel's entry there, as root, as kernel-install does.
+
+[kernel.steps.bootloader]
+command = []
+check-files = ["-*", "/boot/loader/entries"]
+
+[kernel.hooks.entry]
+at = "after-install"
+command = ["touch", "/boot/loader/entries/gentoo-6.12.8-emergup.conf"]
+elevated = true

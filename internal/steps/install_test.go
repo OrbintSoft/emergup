@@ -364,6 +364,7 @@ func TestInstallPretend(t *testing.T) {
 		installLine   = "would run in the chosen tree, as root: make install"
 		saveLine      = "would save, as root, the bootloader's files of " + grubConfig + " that are there into "
 		withoutRecord = upgradeBackup + ", without the record of the upgrade: backup is turned off"
+		putBackLater  = "; if it or a later step fails, would put them back at the end of the run"
 	)
 
 	tests := []struct {
@@ -379,7 +380,7 @@ func TestInstallPretend(t *testing.T) {
 			true,
 			[]string{
 				"would list, as root, the files under /boot, /efi into the upgrade's backup",
-				saveLine + "the upgrade's backup", installLine,
+				saveLine + "the upgrade's backup" + putBackLater, installLine,
 			},
 		},
 		{
@@ -387,11 +388,14 @@ func TestInstallPretend(t *testing.T) {
 			config.Entries{bootDir},
 			true,
 			[]string{
-				"would list, as root, the files under /boot into " + withoutRecord, saveLine + withoutRecord,
-				installLine,
+				"would list, as root, the files under /boot into " + withoutRecord,
+				saveLine + withoutRecord + putBackLater, installLine,
 			},
 		},
-		{"without listed directories", true, nil, true, []string{saveLine + "the upgrade's backup", installLine}},
+		{
+			"without listed directories", true, nil, true,
+			[]string{saveLine + "the upgrade's backup" + putBackLater, installLine},
+		},
 		{"with nothing to save", true, nil, false, []string{installLine}},
 	}
 	for _, tt := range tests {
