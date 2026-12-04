@@ -38,6 +38,7 @@ type KernelSteps struct {
 	Install    KernelInstall    `toml:"install"`
 	Initramfs  KernelInitramfs  `toml:"initramfs"`
 	Bootloader KernelBootloader `toml:"bootloader"`
+	Clean      KernelClean      `toml:"clean"`
 }
 
 // KernelSources updates the package of the running kernel's sources and
@@ -135,9 +136,28 @@ type KernelBootloader struct {
 	CheckFiles Entries  `toml:"check-files"`
 }
 
+// KernelClean cleans up after the upgrade, keeping Keep kernels: the new
+// one, the running one, then the newest older ones. Command, such as
+// emerge, runs as root with emergup's options after it: to keep in the
+// world set the slots of the kept kernels' sources, to take out of it
+// those of the other trees older than the new kernel, then to remove them
+// with a depclean. Cleaner, unset by default, removes as root what Portage
+// does not own of the kernels not kept, such as their files in /boot;
+// emergup replaces PlaceholderKeep with Keep in each of its arguments.
+type KernelClean struct {
+	Step
+
+	Keep    int      `toml:"keep"`
+	Cleaner []string `toml:"cleaner"`
+}
+
 // PlaceholderRelease stands for the release of a kernel, in the
 // initramfs's command and image.
 const PlaceholderRelease = "{release}"
+
+// PlaceholderKeep stands for the number of kernels that clean keeps, in
+// its cleaner.
+const PlaceholderKeep = "{keep}"
 
 // SelectTree chooses how the select step of `emergup kernel` chooses the
 // tree to build; the configuration writes it by name, see String.
@@ -550,6 +570,10 @@ func defaultFileUpdates() FileUpdates {
 	}
 }
 
+// kernelsKept is how many kernels clean keeps by default: the new one, the
+// running one, and the newest older one, to boot when both fail.
+const kernelsKept = 3
+
 // defaultKernel returns the default of `emergup kernel`: its steps
 // enabled, the headers updated with the sources, and no hooks.
 func defaultKernel() Kernel {
@@ -584,6 +608,7 @@ func defaultKernel() Kernel {
 			Bootloader: KernelBootloader{
 				Enabled: true, Command: []string{"grub-mkconfig", "-o", grubConfig}, CheckFiles: Entries{grubConfig},
 			},
+			Clean: KernelClean{Step: Step{Enabled: true, Command: []string{emerge}}, Keep: kernelsKept, Cleaner: []string{}},
 		},
 		Hooks: Hooks{},
 	}

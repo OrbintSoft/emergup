@@ -1429,16 +1429,26 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
      (the example shows systemd-boot and rEFInd, commented). Checked when
      the run starts, before anything is built: a system without the
      command or the files is told to configure the step or turn it off.
-  10. `clean`: the world set by the slots Portage recorded for the sources
-      package (`/var/db/pkg/<cat>/<pf>/SLOT`, never computed from the
-      version): `emerge --noreplace <pkg>:<slot>` for the running and the
-      new tree, `--deselect` for the older ones, the bare atom left as it
-      is, then a depclean of that package alone. A package with a single
-      slot has a single tree: nothing to keep, said. What Portage does not
-      own (built files in the old trees, old kernels in `/boot` and
-      `/lib/modules`) is for a configured cleaner (such as
-      `eclean-kernel`, with how many to keep); without one, emergup lists
-      what stays, and removes nothing itself.
+  10. `clean`: keeps `keep` kernels, 3 by default (the maintainer's
+      script ran `eclean-kernel -n 3`), at least 2: the new one, the
+      running one, then the newest older ones. The world set by the slots
+      Portage recorded for the sources packages
+      (`/var/db/pkg/<cat>/<pf>/SLOT`, never computed from the version):
+      `emerge --noreplace <pkg>:<slot>` for the kept trees, `--deselect`
+      for the other trees older than the new kernel, the bare atom and
+      the slots not older than the new kernel left as they are, then a
+      depclean of the slots taken out alone, with `--deselect=n`: with
+      atoms, `emerge --depclean` otherwise ignores the world set for the
+      packages they match, and would remove the kept trees too. A package
+      with a single tree installed: nothing to keep, said. What Portage
+      does not own (built files in the old trees, old kernels in `/boot`
+      and `/lib/modules`) is for a configured cleaner (`cleaner`, such as
+      `eclean-kernel --num {keep}`; eclean-kernel never removes the
+      running kernel), run as root after the depclean, with its own
+      question; without one, emergup lists what is left of each release
+      not kept (its modules, its files in the listed directories, its
+      tree), and removes nothing itself. Settled with the maintainer on
+      2026-12-04.
 - **The end:** emergup says to reboot, into which release, and how to go
   back (`emergup kernel revert` from the old kernel); it never reboots,
   not even when asked.
@@ -1667,8 +1677,28 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         its saved copy put back, so that an entry the install added is
         gone; root tells which is which (`find -printf %y`). A stopped run
         puts nothing back and says where the files are.
-- [ ] **11.5** `clean`. It must not run after a failure from `install`
-      on (KRN-12).
+- [x] **11.5** `clean` (KRN-10), settled with the maintainer on
+      2026-12-04: `keep`, 3 by default, as the maintainer's script's
+      `eclean-kernel -n 3`, at least 2, counts the new kernel, the running
+      one and the newest older ones, and applies to the slots kept in the
+      world set, the listing and the cleaner (`{keep}`). The slots of the
+      other trees older than the new kernel are taken out of the world
+      set and removed by the depclean of those slots alone, with
+      `--deselect=n`; a tree not older than the new kernel, such as
+      another package's of its version, is left as it is. The cleaner,
+      none by default (the example shows `eclean-kernel --num {keep}`),
+      runs as root after the depclean, with its own question; without
+      one, emergup lists what is left of each release not kept, and
+      removes nothing. A new optional interface of the pipeline,
+      `MayBeRuledOut`, asked with the run so far before a step's question,
+      skips `clean`, saying why, once `install` or a later step failed.
+      - Found in Portage: `emerge --depclean <atoms>` with the default
+        `--deselect=y` ignores the world set for the packages the atoms
+        match; the integration test that removes `--deselect=n` sees the
+        kept trees removed.
+      - The listing reads the listed directories as the user: one only
+        root can read, such as an EFI system partition, is said, not
+        listed.
 - [ ] **11.6** `emergup kernel revert`.
 - [ ] **11.7** The AI (`select`'s `e`; `configure`'s `e`, `d`, `i`, `c`;
       the failed steps), and the hint of `emergup run`.

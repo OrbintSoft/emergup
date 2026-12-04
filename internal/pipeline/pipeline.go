@@ -184,6 +184,15 @@ type MayBeUnavailable interface {
 	Unavailable(env Env) string
 }
 
+// MayBeRuledOut is a Step that the steps before it can rule out, such as
+// a cleanup that must not run once an earlier step failed: the pipeline
+// then skips it without asking whether to run it, and says why.
+type MayBeRuledOut interface {
+	// RuledOut returns why the run so far, as report says, rules the step
+	// out, or "" when it does not. The step's own report is not run yet.
+	RuledOut(report Report) string
+}
+
 // Concluding is a Step with something to do once the steps are done,
 // before the hooks after the run, such as putting back what a failed step
 // left behind. Conclude is told how the run has gone, each step and the
@@ -261,9 +270,11 @@ const againQuestion = "Run this step again?"
 // Run runs the enabled steps in order, with their hooks and those of the
 // run, and writes the summary. Before each step it writes the step's
 // heading, runs its before hooks and asks whether to run it, then writes how
-// it ended and how long it took, and runs its after hooks. After a step
-// fails it asks whether to run it again, to go on with the next step or to
-// end the run, which a run that answers by itself does. Once the steps are
+// it ended and how long it took, and runs its after hooks; a step that
+// cannot run, or that the steps before it rule out, is skipped without the
+// question. After a step fails it asks whether to run it again, to go on
+// with the next step or to end the run, which a run that answers by itself
+// does. Once the steps are
 // done, those that conclude are told how the run went. A failure that ends
 // the run, an abort or the end of ctx ends it; the hooks after the run
 // still run after a failure, not after an abort or the end of ctx. A step
@@ -373,7 +384,7 @@ func runStep(ctx context.Context, env Env, step Step, heading string, stepReport
 		return result
 	}
 
-	result = askAndRun(ctx, env, step, stepReport)
+	result = askAndRun(ctx, env, step, stepReport, *report)
 	if result == RunStopped || stepReport.Status == NotRun {
 		return result
 	}
@@ -385,9 +396,10 @@ func runStep(ctx context.Context, env Env, step Step, heading string, stepReport
 
 // askAndRun asks whether to run step and runs it, recording in report how
 // it went, and returns whether the run goes on: RunFinished when it does. A
-// step that cannot run is skipped without a question.
-func askAndRun(ctx context.Context, env Env, step Step, report *StepReport) Result {
-	if reason := unavailable(env, step); reason != "" {
+// step that cannot run, or that the run so far, run, rules out, is skipped
+// without a question.
+func askAndRun(ctx context.Context, env Env, step Step, report *StepReport, run Report) Result {
+	if reason := cannotRun(env, step, run); reason != "" {
 		report.Status, report.Reason = Skipped, reason
 		writeEnd(env.Printer, *report)
 
@@ -470,6 +482,18 @@ func confirmsItself(step Step) bool {
 	confirming, isConfirming := step.(SelfConfirming)
 
 	return isConfirming && confirming.ConfirmsItself()
+}
+
+// cannotRun returns why step cannot run, the run so far, run, ruling it
+// out first, or "" when it can.
+func cannotRun(env Env, step Step, run Report) string {
+	if ruling, mayBeRuledOut := step.(MayBeRuledOut); mayBeRuledOut {
+		if reason := ruling.RuledOut(run); reason != "" {
+			return reason
+		}
+	}
+
+	return unavailable(env, step)
 }
 
 // unavailable returns why step cannot run, or "" when it can.

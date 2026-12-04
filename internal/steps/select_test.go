@@ -69,6 +69,14 @@ var treesQuery = runner.Command{Args: []string{
 func selectRun(t *testing.T, keys ...rune) *kernelRun {
 	t.Helper()
 
+	return selectRunOwning(t, treesOwned, keys...)
+}
+
+// selectRunOwning returns a selectRun whose runner answers the query of the
+// trees with owned.
+func selectRunOwning(t *testing.T, owned string, keys ...rune) *kernelRun {
+	t.Helper()
+
 	run := newKernelRun(t, keys...)
 	run.root["usr/src/linux"] = &fstest.MapFile{Data: []byte("linux-6.12.5-gentoo"), Mode: fs.ModeSymlink}
 	run.root["usr/src/linux-5.15-broken/README"] = &fstest.MapFile{Data: []byte("Linux kernel\n")}
@@ -78,7 +86,7 @@ func selectRun(t *testing.T, keys ...rune) *kernelRun {
 	run.root["usr/src/linux-6.12.8-gentoo/Makefile"] = makefile(6, 12, 8, "-gentoo")
 	run.root["usr/src/drivers-1.0/Makefile"] = &fstest.MapFile{Data: []byte("all:\n")}
 	run.root["usr/src/linux-6.13.tar.xz"] = &fstest.MapFile{Data: []byte("an archive")}
-	run.runner.Script(printed(treesOwned))
+	run.runner.Script(printed(owned))
 
 	return run
 }

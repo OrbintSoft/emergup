@@ -92,11 +92,11 @@ func (r *depcleanRun) env() pipeline.Env {
 func depclean(pretend bool, color string) runner.Command {
 	if pretend {
 		return runner.Command{
-			Args: []string{emerge, "--depclean", pretendFlag, "--color=" + color}, Mode: runner.StreamCapture, Root: false,
+			Args: []string{emerge, depcleanFlag, pretendFlag, "--color=" + color}, Mode: runner.StreamCapture, Root: false,
 		}
 	}
 
-	return runner.Command{Args: []string{emerge, "--depclean", "--color=" + color}, Mode: runner.Stream, Root: true}
+	return runner.Command{Args: []string{emerge, depcleanFlag, "--color=" + color}, Mode: runner.Stream, Root: true}
 }
 
 func TestDepcleanShowsWhatItWouldRemoveAsksAndRemoves(t *testing.T) {
@@ -181,7 +181,7 @@ func TestDepcleanFails(t *testing.T) {
 		{
 			"when the pretend fails, as with unresolved dependencies",
 			[]runnertest.Answer{{Result: runner.Result{ExitCode: 1}}},
-			"emerge --pretend exited with status 1",
+			pretendFailed,
 		},
 		{
 			"when the depclean fails",

@@ -71,6 +71,7 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 		},
 		initramfsStep{config: cfg.Kernel.Steps.Initramfs, upgrade: upgrade},
 		bootloaderStep{config: cfg.Kernel.Steps.Bootloader, upgrade: upgrade},
+		cleanStep{config: cfg.Kernel.Steps.Clean, listed: cfg.Kernel.Steps.Install.ListedDirs, upgrade: upgrade},
 	}, nil
 }
 

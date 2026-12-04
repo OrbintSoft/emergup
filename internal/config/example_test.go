@@ -206,3 +206,27 @@ func TestExampleMainFileShowsValidBootloaders(t *testing.T) {
 	}, loaded[0], "systemd-boot")
 	assert.False(t, loaded[1].Enabled, "rEFInd")
 }
+
+// exampleCleaner matches the cleaner that the example main file shows: the
+// lines of a commented "# [kernel.steps.clean]" table, each starting with
+// "# ".
+var exampleCleaner = regexp.MustCompile(`(?m)^# (\[kernel\.steps\.clean\]\n)((?:# .+\n)+)`)
+
+// TestExampleMainFileShowsAValidCleaner keeps the cleaner of the example
+// main file valid: uncommented, eclean-kernel keeps as many kernels as the
+// step does.
+func TestExampleMainFileShowsAValidCleaner(t *testing.T) {
+	t.Parallel()
+
+	data, err := fs.ReadFile(examples(), MainFile)
+	require.NoError(t, err)
+
+	match := exampleCleaner.FindSubmatch(data)
+	require.NotNil(t, match)
+
+	table := string(match[1]) + strings.ReplaceAll(string(match[2]), "# ", "")
+
+	cfg, err := Load(t.Context(), fstest.MapFS{MainFile: &fstest.MapFile{Data: []byte(table)}})
+	require.NoError(t, err)
+	assert.Equal(t, ecleanKernel(), cfg.Kernel.Steps.Clean.Cleaner)
+}

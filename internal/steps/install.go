@@ -13,6 +13,10 @@ import (
 	"github.com/OrbintSoft/emergup/internal/runner"
 )
 
+// installName is the name of the install step, from which on a failure
+// rules clean out and puts the bootloader's files back.
+const installName = "install"
+
 // filesBeforeInstall is the listing, in the upgrade's backup, of the files
 // under the listed directories before the install, and bootloaderFiles the
 // directory where the bootloader's files are kept, each under its full
@@ -36,7 +40,7 @@ type installStep struct {
 }
 
 // Name implements pipeline.Step.
-func (installStep) Name() string { return "install" }
+func (installStep) Name() string { return installName }
 
 // Title implements pipeline.Step.
 func (installStep) Title() string { return "install the new kernel" }
