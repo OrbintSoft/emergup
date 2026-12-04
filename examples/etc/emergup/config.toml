@@ -436,11 +436,24 @@
 #command = ["make", "install"]
 #listed-dirs = ["/boot"]
 
+[kernel.steps.initramfs]
+# Checks the new kernel's initramfs, which installkernel makes when it is
+# set up to, with dracut or ugrd as its USE flags say: when the running
+# kernel has one, the image with its release, or when the command made
+# one, the new kernel's image must be there and not be empty; otherwise
+# the step says that none is needed. The command, unset by default, makes
+# the image as root after the install, such as ["dracut", "--force",
+# "--kver", "{release}"]. emergup puts the new kernel's release in place
+# of {release}, in the command and in the image.
+#enabled = true
+#command = []
+#image = "/boot/initramfs-{release}.img"
+
 # The hooks of `emergup kernel` are tables of their own,
 # [kernel.hooks.<name>], with the keys of the hooks of a run; they run
 # before or after it ("before-run", "after-run") or one of its steps
-# (sources, select, backup, configure, build, modules, install), and the
-# hooks of a run do not run there. For example, the check of the backup shown for a run, before a
+# (sources, select, backup, configure, build, modules, install,
+# initramfs), and the hooks of a run do not run there. For example, the check of the backup shown for a run, before a
 # kernel is built with a backup no older than 3 days; it runs only when
 # there is a newer kernel to build:
 #

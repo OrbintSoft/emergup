@@ -151,6 +151,14 @@ func kernelRules() []valueRule {
 		commandRule("kernel.steps.install.command",
 			func(cfg *Config) []string { return cfg.Kernel.Steps.Install.Command }),
 		{
+			key:   "kernel.steps.initramfs.command",
+			check: func(cfg *Config) error { return checkTableCommand(cfg.Kernel.Steps.Initramfs.Command) },
+		},
+		{
+			key:   "kernel.steps.initramfs.image",
+			check: func(cfg *Config) error { return checkImage(cfg.Kernel.Steps.Initramfs.Image) },
+		},
+		{
 			key: "kernel.steps.install.listed-dirs",
 			check: func(cfg *Config) error {
 				return checkDirectories(cfg.Kernel.Steps.Install.ListedDirs, checkDirectory)
@@ -667,6 +675,19 @@ func checkDirectory(dir string) error {
 
 	if path.Clean(dir) == "/" {
 		return message("cannot be the root directory")
+	}
+
+	return nil
+}
+
+// checkImage rejects the initramfs of a kernel that is not an absolute
+// path, or that does not name the kernel's release.
+func checkImage(image string) error {
+	switch {
+	case !path.IsAbs(image):
+		return message(fmt.Sprintf("image %q is not an absolute path", image))
+	case !strings.Contains(image, PlaceholderRelease):
+		return message("the image must name " + PlaceholderRelease + ", the release of its kernel")
 	}
 
 	return nil

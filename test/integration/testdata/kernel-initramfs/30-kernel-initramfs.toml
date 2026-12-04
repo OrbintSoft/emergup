@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# `emergup kernel` makes the new kernel's initramfs with the stand-in of an
+# initramfs tool, in /efi, a directory that only root can read, as an EFI
+# system partition mounted for root alone.
+
+[kernel.steps.initramfs]
+command = ["/usr/local/bin/emergup-test-initramfs", "{release}", "/efi/initramfs-{release}.img"]
+image = "/efi/initramfs-{release}.img"

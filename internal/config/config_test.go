@@ -98,6 +98,7 @@ func wantKernel() Kernel {
 			Install: KernelInstall{
 				Step: Step{Enabled: true, Command: []string{makeProgram, "install"}}, ListedDirs: Entries{bootDir},
 			},
+			Initramfs: KernelInitramfs{Enabled: true, Command: []string{}, Image: defaultImage},
 		},
 		Hooks: Hooks{},
 	}

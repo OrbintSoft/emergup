@@ -36,6 +36,7 @@ type KernelSteps struct {
 	Build     KernelBuild     `toml:"build"`
 	Modules   KernelModules   `toml:"modules"`
 	Install   KernelInstall   `toml:"install"`
+	Initramfs KernelInitramfs `toml:"initramfs"`
 }
 
 // KernelSources updates the package of the running kernel's sources and
@@ -111,6 +112,21 @@ type KernelInstall struct {
 
 	ListedDirs Entries `toml:"listed-dirs"`
 }
+
+// KernelInitramfs checks the initramfs of the kernel installed: when the
+// running kernel has its own, Image with its release, or when Command,
+// unset by default, made it as root, the new kernel's Image must be there
+// and not be empty. emergup replaces PlaceholderRelease with the kernel's
+// release in each argument of Command and in Image.
+type KernelInitramfs struct {
+	Enabled bool     `toml:"enabled"`
+	Command []string `toml:"command"`
+	Image   string   `toml:"image"`
+}
+
+// PlaceholderRelease stands for the release of a kernel, in the
+// initramfs's command and image.
+const PlaceholderRelease = "{release}"
 
 // SelectTree chooses how the select step of `emergup kernel` chooses the
 // tree to build; the configuration writes it by name, see String.
@@ -546,6 +562,9 @@ func defaultKernel() Kernel {
 			Install: KernelInstall{
 				Step:       Step{Enabled: true, Command: []string{makeTool, "install"}},
 				ListedDirs: Entries{"/boot"},
+			},
+			Initramfs: KernelInitramfs{
+				Enabled: true, Command: []string{}, Image: "/boot/initramfs-" + PlaceholderRelease + ".img",
 			},
 		},
 		Hooks: Hooks{},

@@ -61,6 +61,7 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 		buildStep{config: cfg.Kernel.Steps.Build, upgrade: upgrade},
 		modulesStep{config: cfg.Kernel.Steps.Modules, upgrade: upgrade},
 		installStep{config: cfg.Kernel.Steps.Install, backup: cfg.Kernel.Steps.Backup, upgrade: upgrade},
+		initramfsStep{config: cfg.Kernel.Steps.Initramfs, upgrade: upgrade},
 	}, nil
 }
 

@@ -148,7 +148,7 @@ func TestFileUpdatesLooksForNoBaseOfDispatchConfWithoutItsArchive(t *testing.T) 
 	run.cfg.DispatchConfArchive = ""
 
 	run.step(t).Run(t.Context(), run.env())
-	assert.Equal(t, []string{findProgram, fooConf, fooArchived, "-maxdepth", "0", "-printf", "%y %p\n"},
+	assert.Equal(t, []string{findProgram, fooConf, fooArchived, maxdepthFlag, "0", "-printf", "%y %p\n"},
 		run.runner.Commands()[3].Args)
 }
 
