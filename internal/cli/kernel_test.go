@@ -443,6 +443,49 @@ func upgradeElevated(backup string) [][]string {
 // TestKernelPutsTheBootloadersFilesBackAfterAFailure checks that, once a
 // step after the install failed, the bootloader's files saved before the
 // install are put back, root to root, before the hooks after the run.
+// TestKernelExplainsWhatIsNewInTheNewestTree checks that, with the AI on,
+// select's question offers to explain what is new in the newest tree, and
+// that the AI, run as the invoking user, is sent the two kernels, the
+// ebuilds of their packages and the options set in the running
+// configuration.
+func TestKernelExplainsWhatIsNewInTheNewestTree(t *testing.T) {
+	t.Parallel()
+
+	sess := newKernelSession(t)
+	sess.keys.keys = []rune{'e', 'y', 'a'}
+	root := upgradeRoot()
+	root[configFile] = &fstest.MapFile{Data: []byte(kernelHooksConfig + withAI)}
+	root["var/db/pkg/"+kernelPackage+"/gentoo-sources-6.12.5.ebuild"] = &fstest.MapFile{
+		Data: []byte("K_GENPATCHES_VER=\"6\"\n"),
+	}
+	root["var/db/pkg/sys-kernel/gentoo-sources-6.12.8/gentoo-sources-6.12.8.ebuild"] = &fstest.MapFile{
+		Data: []byte("K_GENPATCHES_VER=\"9\"\n"),
+	}
+	sess.root = root
+	sess.runner.outputs[kindOwners] = kernelPackage + "\n\t" + kernelTree + "\n" +
+		"sys-kernel/gentoo-sources-6.12.8\n\t/usr/src/linux-6.12.8-gentoo\n"
+	sess.runner.outputs["emerge --version"] = emergeVersion + "\n"
+
+	_, stdout, stderr := sess.run(t, commandKernel)
+	assert.Empty(t, stderr)
+	assert.Contains(t, stdout, "==> 1 installed tree is newer than the running kernel, 6.12.5-gentoo\n"+
+		"==> Select the newest, linux-6.12.8-gentoo? [Y/l/a/e/?] explain what is new in "+
+		"linux-6.12.8-gentoo\n==> To send to ask-ai:\n")
+	assert.Contains(t, stdout, "==> Send them to ask-ai? [Y/v/p/i/n/?] send them\n==> The answer of ask-ai:\n"+
+		"==> Select the newest, linux-6.12.8-gentoo? [Y/l/a/e/?] abort the run\n")
+
+	command, input := askedAI(t, sess)
+	assert.False(t, command.Root, "the AI runs as the invoking user")
+	assert.Contains(t, input, "what is\nnew from the running release to the newest one")
+	assert.Contains(t, input, "\n## The running kernel\n\nRelease:  "+kernelRelease+"\nTree:     "+kernelTree+
+		"\nPackage:  "+kernelPackage+"\n\n## The newest tree\n\nTree:     /usr/src/linux-6.12.8-gentoo\n"+
+		"Version:  6.12.8\nPackage:  sys-kernel/gentoo-sources-6.12.8\n\n"+
+		"## The ebuild of "+kernelPackage+"\n\nK_GENPATCHES_VER=\"6\"\n\n"+
+		"## The ebuild of sys-kernel/gentoo-sources-6.12.8\n\nK_GENPATCHES_VER=\"9\"\n\n"+
+		"## The options set in the running configuration, /boot/config-"+kernelRelease+"\n\nCONFIG_64BIT=y\n\n"+
+		"## The system (emerge --version)\n\n"+emergeVersion+"\n")
+}
+
 func TestKernelPutsTheBootloadersFilesBackAfterAFailure(t *testing.T) {
 	t.Parallel()
 

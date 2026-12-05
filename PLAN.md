@@ -1490,22 +1490,32 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
      files are not put back:
      the `clean` of the upgrade, which ran before the reboot, may have
      removed kernels they still name.
-- **The AI**, one conversation for the whole upgrade:
+- **The AI**, one conversation for the whole upgrade, its failed steps
+  among its questions (settled with the maintainer on 2026-12-05, as the
+  rest of this list):
   - `select`: `e` explains what is new from the running release to the
     chosen one, weighed by what the running configuration uses, the
-    breaking changes first. The material: the two releases, the package
-    (its patch set, such as genpatches), the running configuration; the
-    instructions make it tell what comes from the material from what it
-    knows, and say when a release is newer than what it knows.
+    breaking changes first; with Claude Code `c` chats, as at the news.
+    The material: the two releases, the package of each tree with its
+    installed ebuild (which names its patch set, such as genpatches), the
+    running configuration; the instructions make it tell what comes from
+    the material from what it knows, and say when a release is newer than
+    what it knows.
+  - The configurations are sent as their set options alone (the lines
+    `CONFIG_…=`), less than half of the file.
   - `configure`: `e` explains each new, removed and changed option and
     suggests a value; `d` proposes values, shown as `.config`
-    differences and applied as root once confirmed (`scripts/config`),
-    then `olddefconfig` again, saying which did not hold; `i` (Claude
-    Code, the API) reads both trees (Kconfig, Documentation); `c` chats.
-    The hardware (`lspci -k`, `lsmod`) is sent only when the user adds
-    it.
+    differences with `diff-command` and applied as root, all of them,
+    once confirmed with one answer (`scripts/config`), then `olddefconfig`
+    again, saying which did not hold; `i` (Claude Code, the API) reads
+    both trees (Kconfig, Documentation); `c` chats. The hardware (`lspci
+    -k`, `lsmod`) is sent only when the user adds it, with `h` at the
+    question before sending.
   - A failed step, of the upgrade or of the revert: `e`, `i`, which may
     read both trees besides `[ai.investigation]`'s directories, and `c`.
+    The upgrade's go on in its conversation, so that the explanation of
+    a failed build knows the values proposed at `configure`; the
+    revert's, which has no other AI action, start one at each question.
   - Not under `--yes`, nor in the hint of `emergup run`.
 - **linux-headers** are updated by `emergup kernel` by default (its
   `packages`, decided with the maintainer on 2026-12-02), and the two
@@ -1755,8 +1765,48 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
       - The install step's conclusion no longer depends on the
         bootloader's files saved: with `bootloader` off, as for rEFInd,
         the end still says to reboot.
-- [ ] **11.7** The AI (`select`'s `e`; `configure`'s `e`, `d`, `i`, `c`;
-      the failed steps), and the hint of `emergup run`.
+- [x] **11.7** The conversation of the upgrade, and the AI of `select`
+      (AI-15). Split with the maintainer on 2026-12-05 into five items, a
+      PR each: this one, then `configure`'s `e`, `i` and `c` (11.7b), its
+      `d` (11.7c), the failed steps (11.7d) and the hint of `emergup run`
+      (11.7e); 11.7a, added later, comes between this one and 11.7b.
+      - The upgrade holds one conversation, which the AI actions of its
+        questions share: an assistant's helps can be made in a
+        conversation given to them, rather than in a new one.
+      - At `select`'s question: `e`, and `c` with Claude Code. The
+        material: the running release, its tree and its package; the
+        newest tree, its release and its package; each package's
+        installed ebuild, from the vdb; the running configuration's set
+        options; the profile of the system. Instructions of their own, in
+        a file of their own.
+      - No question, and so no AI action, with `tree = "eselect"`; none
+        under `--yes`.
+- [ ] **11.7a** The slow queries of `emergup kernel` said, and asked
+      once. Reported by the maintainer on 2026-12-05: nothing is shown
+      for about 10 s before the first step. `portageq owners` reads the
+      files of every installed package, several seconds on a system with
+      many packages; the start asks it of the running kernel's tree,
+      `select` of every tree in `/usr/src`, `modules` and `clean` of their
+      own paths, each in silence. Settled with the maintainer the same day,
+      a PR of its own after 11.7's:
+      - a line before each slow query says what it looks for;
+      - the start asks once of the running tree and of every tree in
+        `/usr/src`, and `select` takes that answer: one wait, said,
+        rather than two in silence.
+- [ ] **11.7b** `configure`'s `e`, `i` and `c` (AI-16), in the upgrade's
+      conversation: the new, removed and changed options with their help,
+      the two configurations' set options; `i` reads both trees besides
+      `[ai.investigation]`'s directories; `h`, at the question before
+      sending, adds the hardware (`lspci -k`, `lsmod`).
+- [ ] **11.7c** `configure`'s `d` (AI-16): the values the AI proposes,
+      shown as the differences they make to `.config` with
+      `diff-command`, applied as root with one answer (`scripts/config`),
+      then `command` again, saying which did not hold; then the row and
+      the question again.
+- [ ] **11.7d** The failed steps of the upgrade, in its conversation, and
+      of the revert, one at each question (AI-16): an investigation reads
+      both trees besides `[ai.investigation]`'s directories.
+- [ ] **11.7e** The hint of `emergup run` (KRN-15).
 
 ## Phase 12 — Documentation, packaging, release  `[~]`
 

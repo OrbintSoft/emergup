@@ -60,6 +60,12 @@ var (
 	mergeConfig string
 )
 
+// explainKernel is what emergup asks of the AI about the kernel an upgrade
+// would build.
+//
+//go:embed explain-kernel.txt
+var explainKernel string
+
 // Part is one part of a request: what it is, and its text.
 type Part struct {
 	Title string
@@ -144,6 +150,14 @@ func InvestigateConfig(parts ...Part) Request {
 // update from parts, as ExplainConfig's.
 func MergeConfig(parts ...Part) Request {
 	return Request{Instructions: mergeConfig, Parts: parts}
+}
+
+// ExplainKernel returns the request to explain what is new in the kernel
+// an upgrade would build from parts, such as the running kernel, the newer
+// tree, their packages and the running configuration, and the profile of
+// the system.
+func ExplainKernel(parts ...Part) Request {
+	return Request{Instructions: explainKernel, Parts: parts}
 }
 
 // Backend answers requests.
