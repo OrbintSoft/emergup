@@ -437,14 +437,19 @@
 #listed-dirs = ["/boot"]
 
 [kernel.steps.initramfs]
-# Checks the new kernel's initramfs, which installkernel makes when it is
-# set up to, with dracut or ugrd as its USE flags say: when the running
-# kernel has one, the image with its release, or when the command made
-# one, the new kernel's image must be there and not be empty; otherwise
-# the step says that none is needed. The command, unset by default, makes
-# the image as root after the install, such as ["dracut", "--force",
-# "--kver", "{release}"]. emergup puts the new kernel's release in place
-# of {release}, in the command and in the image.
+# Makes and checks the new kernel's initramfs, which it needs when the
+# running kernel has one, the image with its release; otherwise the step
+# says that none is needed. installkernel makes it when it is set up to,
+# with dracut or ugrd as its USE flags say; when the image is not there
+# after the install, emergup makes it as root with dracut, which writes it
+# where the step looks: dracut --force --kver <release> <image>. dracut's
+# own configuration, such as /etc/dracut.conf.d, says how. The command,
+# unset by default, runs instead, every time, as root, such as another
+# tool's: ["ugrd", "--kver", "{release}"]. Then the new kernel's image
+# must be there and not be empty. emergup puts the new kernel's release in
+# place of {release}, in the command and in the image. When the run
+# starts, a system that needs an image, without the command, dracut, or
+# installkernel set up to make one, is told how to set one up.
 #enabled = true
 #command = []
 #image = "/boot/initramfs-{release}.img"

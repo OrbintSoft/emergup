@@ -40,7 +40,8 @@ var versionEnd = regexp.MustCompile(`-[0-9]+(\.[0-9]+)*[a-z]?(_(alpha|beta|pre|r
 // Kernel finds the running kernel and returns the steps of `emergup
 // kernel` that cfg sets up for it, in the order of its [kernel.steps]
 // section. It fails on a distribution kernel (ErrDistributionKernel), on
-// a bootloader step that cannot run (ErrBootloaderNotSetUp), and when it
+// a bootloader step that cannot run (ErrBootloaderNotSetUp), on an
+// initramfs that nothing would make (ErrInitramfsNotSetUp), and when it
 // cannot find the running kernel's release or ask Portage about its tree.
 func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Options) ([]pipeline.Step, error) {
 	running, err := findRunningKernel(ctx, env)
@@ -49,6 +50,10 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 	}
 
 	if err := checkBootloader(env, cfg.Kernel.Steps.Bootloader); err != nil {
+		return nil, err
+	}
+
+	if err := checkInitramfs(ctx, env, cfg.Kernel.Steps.Initramfs, running.release); err != nil {
 		return nil, err
 	}
 

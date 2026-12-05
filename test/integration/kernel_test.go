@@ -563,7 +563,7 @@ func TestKRN8_InstallListsTheFilesUnderBootThenInstallsTheKernel(t *testing.T) {
 		"GRUB's configuration as it was before the install")
 	assert.Equal(t, "the kernel "+newRelease+"\n", ctr.exec(root, "", "cat", "/boot/vmlinuz-"+newRelease).stdout,
 		"installed by the tree's make install")
-	assertInOrder(t, got.stdout, "==> [8/10] initramfs: check the new kernel's initramfs\n",
+	assertInOrder(t, got.stdout, "==> [8/10] initramfs: check the new kernel's initramfs, or make it with dracut\n",
 		"==> the running kernel, "+kernelRelease+", has no initramfs, "+initramfsOf("/boot", kernelRelease)+
 			": the new kernel needs none\n", "==> initramfs succeeded")
 }
@@ -573,9 +573,13 @@ func initramfsOf(dir, release string) string {
 	return dir + "/initramfs-" + release + ".img"
 }
 
-// KRN-8: when the running kernel has an initramfs, the new kernel must
-// have one too: an install that made none fails the initramfs step.
-func TestKRN8_TheNewKernelNeedsAnInitramfsWhenTheRunningKernelHasOne(t *testing.T) {
+// dracut is the image's stand-in of dracut.
+const dracut = "/usr/local/sbin/dracut"
+
+// KRN-8: when the running kernel has an initramfs, the new kernel needs
+// one too: when the install made none, initramfs makes it with dracut, as
+// root, where the step looks, then checks it.
+func TestKRN8_DracutMakesTheInitramfsThatTheInstallDidNotMake(t *testing.T) {
 	t.Parallel()
 
 	ctr := start(t)
@@ -585,12 +589,54 @@ func TestKRN8_TheNewKernelNeedsAnInitramfsWhenTheRunningKernelHasOne(t *testing.
 	ctr.withRunningConfig()
 	ctr.installText("the initramfs of "+kernelRelease+"\n", initramfsOf("/boot", kernelRelease))
 
+	image := initramfsOf("/boot", newRelease)
+
 	got := ctr.emergup(commandKernel, "--yes")
-	require.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
-	assertInOrder(t, got.stdout, "==> install succeeded", "==> [8/10] initramfs: check the new kernel's initramfs\n",
-		"==> initramfs failed after ", ": the new kernel has no initramfs, "+initramfsOf("/boot", newRelease)+"\n",
-		"==> The run failed after ")
-	assert.Contains(t, ctr.runLog(tester, got.stdout), "the new kernel has no initramfs")
+	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assertInOrder(t, got.stdout, "==> install succeeded",
+		"==> [8/10] initramfs: check the new kernel's initramfs, or make it with dracut\n",
+		"==> the install has not made the new kernel's initramfs, "+image+": dracut makes it\n",
+		"==> the new kernel's initramfs is "+image+"\n", "==> initramfs succeeded")
+	assert.Contains(t, ctr.runLog(tester, got.stdout), "sudo dracut --force --kver "+newRelease+" "+image+"\n")
+
+	assert.Equal(t, "root\n", ctr.exec(root, "", "stat", "--format=%U", image).stdout, "made as root")
+	assert.Equal(t, "the initramfs of "+newRelease+"\n", ctr.exec(root, "", "cat", image).stdout)
+}
+
+// KRN-8: when the run starts, an initramfs that the new kernel needs, as
+// the running kernel has one, and that nothing would make, neither dracut
+// nor installkernel, ends the run with status 1, before any hook or step,
+// and says how to have it made.
+func TestKRN8_AnInitramfsThatNothingWouldMakeEndsTheRunAtTheStart(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("kernel-alone")
+	ctr.dropIns("kernel-hooks")
+	ctr.installText("the initramfs of "+kernelRelease+"\n", initramfsOf("/boot", kernelRelease))
+	ctr.root("rm", dracut)
+
+	for _, option := range askingNothing() {
+		got := ctr.emergup(commandKernel, option)
+		assert.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+		assert.True(t, strings.HasPrefix(got.stdout, "==> nothing would make the new kernel's initramfs, which it "+
+			"needs, as the running kernel has one, "+initramfsOf("/boot", kernelRelease)+": neither dracut nor "+
+			"sys-kernel/installkernel with USE dracut or ugrd is installed: install dracut, turn on the USE flag "+
+			"dracut or ugrd of sys-kernel/installkernel, or set the command of [kernel.steps.initramfs]\n"),
+			got.stdout)
+		assert.NotContains(t, got.stdout, "hook ", "no hook runs")
+		assert.NotContains(t, got.stdout, "sources:", "no step runs")
+	}
+}
+
+// withFailingDracut puts in place of the image's dracut a stand-in that
+// fails, as a dracut set up wrongly does.
+func (c *container) withFailingDracut() {
+	c.t.Helper()
+
+	c.install("testdata/dracut-failing/dracut.sh", dracut)
+	c.root("chmod", "0755", dracut)
 }
 
 // KRN-8: initramfs makes the new kernel's initramfs with its command, as
@@ -792,10 +838,10 @@ func TestKRN9_ABootloaderThatIsNotSetUpEndsTheRunAtTheStart(t *testing.T) {
 const putBack = "==> the bootloader's files saved before the install are put back, so that the old kernel, " +
 	kernelRelease + ", boots: "
 
-// KRN-12: when a step after the install fails, here initramfs under
-// --yes, GRUB's configuration, which the install made again for the new
-// kernel, is put back as install saved it, at the end of the run, so that
-// the old kernel boots.
+// KRN-8, KRN-12: when a step after the install fails, here initramfs
+// under --yes, whose dracut fails, GRUB's configuration, which the install
+// made again for the new kernel, is put back as install saved it, at the
+// end of the run, so that the old kernel boots.
 func TestKRN12_AFailureAfterTheInstallPutsGrubsConfigurationBack(t *testing.T) {
 	t.Parallel()
 
@@ -806,15 +852,19 @@ func TestKRN12_AFailureAfterTheInstallPutsGrubsConfigurationBack(t *testing.T) {
 	ctr.withNewerSources()
 	ctr.withRunningConfig()
 	ctr.installText("the initramfs of "+kernelRelease+"\n", initramfsOf("/boot", kernelRelease))
+	ctr.withFailingDracut()
 
 	got := ctr.emergup(commandKernel, "--yes")
 	require.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
 
 	saved := ctr.upgradeBackup() + "/bootloader" + grubConfig
 	assertInOrder(t, got.stdout, "==> hook installkernel (after install), as root: grub-mkconfig -o "+grubConfig+"\n",
-		"==> initramfs failed after ", ": the new kernel has no initramfs, "+initramfsOf("/boot", newRelease)+"\n",
+		"==> the install has not made the new kernel's initramfs, "+initramfsOf("/boot", newRelease)+
+			": dracut makes it\n", "==> initramfs failed after ", ": dracut exited with status 1\n",
 		putBack+grubConfig+"; once the failure is fixed, run emergup kernel again\n", "==> The run failed after ")
-	assert.Contains(t, ctr.runLog(tester, got.stdout), "sudo cp --archive -- "+saved+" "+grubConfig+"\n")
+	assertInOrder(t, ctr.runLog(tester, got.stdout), "sudo dracut --force --kver "+newRelease+" ",
+		"dracut: the stand-in of a dracut that fails makes no initramfs\n",
+		"sudo cp --archive -- "+saved+" "+grubConfig+"\n")
 
 	assert.NotContains(t, got.stdout, "reboot", "the old kernel boots (KRN-11)")
 
@@ -840,6 +890,7 @@ func TestKRN12_ADirectoryIsPutBackWithoutWhatTheInstallAdded(t *testing.T) {
 	ctr.root("mkdir", "--parents", entries)
 	ctr.installText("title Gentoo "+kernelRelease+"\n", entries+"/gentoo-"+kernelRelease+".conf")
 	ctr.installText("the initramfs of "+kernelRelease+"\n", initramfsOf("/boot", kernelRelease))
+	ctr.withFailingDracut()
 
 	got := ctr.emergup(commandKernel, "--yes")
 	require.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
@@ -870,7 +921,7 @@ func TestKRN12_AStoppedRunSaysWhereTheBootloadersFilesAre(t *testing.T) {
 	require.Equal(t, 130, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
 
 	dir := ctr.upgradeBackup() + "/bootloader"
-	assertInOrder(t, got.stdout, "==> [8/10] initramfs: check the new kernel's initramfs\n",
+	assertInOrder(t, got.stdout, "==> [8/10] initramfs: check the new kernel's initramfs, or make it with dracut\n",
 		"==> the run stopped once the bootloader's files were saved: the bootloader may boot the new kernel; "+
 			"its files from before the install are in "+dir+"\n", "==> Summary\n",
 		"==> if the new kernel, "+newRelease+", does not boot, boot the old one, "+kernelRelease+", and run emergup "+
@@ -1035,6 +1086,7 @@ func TestKRN10_CleanDoesNotRunAfterAFailureFromInstallOn(t *testing.T) {
 	ctr.root("emerge", "--quiet", "--oneshot", "=emergup-test/kernel-sources-6.12.8")
 	ctr.withRunningConfig()
 	ctr.installText("the initramfs of "+kernelRelease+"\n", initramfsOf("/boot", kernelRelease))
+	ctr.withFailingDracut()
 
 	// Enter at select, backup, configure, build, modules, install and
 	// initramfs, which fails; s passes it over; Enter at bootloader.

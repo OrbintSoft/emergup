@@ -49,6 +49,11 @@ COPY grub-mkconfig.sh /usr/local/sbin/grub-mkconfig
 RUN mkdir --parents /boot/grub \
     && grub-mkconfig -o /boot/grub/grub.cfg
 
+# dracut is installed: the initramfs step of emergup kernel makes with it
+# the new kernel's initramfs when the install has made none. A stand-in,
+# in /usr/local/sbin as grub-mkconfig's is.
+COPY dracut.sh /usr/local/sbin/dracut
+
 COPY etc/ /etc/
 
 # The test repository: its upstream, then the synced copy Portage uses,

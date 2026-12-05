@@ -1418,9 +1418,11 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
      as `/efi`, is added) and a copy of the bootloader's files
      (`check-files`) go into the backup, whose directory `install` makes
      when `backup` did not run; then `make install` (`installkernel`).
-  8. `initramfs`: a configured command (none by default: `installkernel`
-     may make the image), and a check that the image exists and is not
-     empty.
+  8. `initramfs`: a configured command or, with none, dracut when the new
+     kernel needs an image that `installkernel` has not made; then a check
+     that the image exists and is not empty. Checked when the run starts:
+     a system that needs an image and has nothing to make it is told how
+     to set one up.
   9. `bootloader`: `command`, by default `grub-mkconfig -o
      /boot/grub/grub.cfg` (the handbook's), and `check-files`, by default
      `/boot/grub/grub.cfg`, at least one of which must name the new
@@ -1769,7 +1771,8 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
       (AI-15). Split with the maintainer on 2026-12-05 into five items, a
       PR each: this one, then `configure`'s `e`, `i` and `c` (11.7b), its
       `d` (11.7c), the failed steps (11.7d) and the hint of `emergup run`
-      (11.7e); 11.7a, added later, comes between this one and 11.7b.
+      (11.7e); 11.7a and 11.7a2, added later, come between this one and
+      11.7b.
       - The upgrade holds one conversation, which the AI actions of its
         questions share: an assistant's helps can be made in a
         conversation given to them, rather than in a new one.
@@ -1800,6 +1803,34 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
       - Gentoo's stage3 has portage-utils already, and so has the
         integration image, whose suite runs with `qfile`; a test takes it
         away and sees the line.
+- [x] **11.7a2** The initramfs made with dracut by default (KRN-8).
+      Reported by the maintainer on 2026-12-05: a run failed at
+      `initramfs`, since `installkernel` without USE `dracut` makes no
+      image and the step has no command by default. emergup should work
+      with a minimal configuration, finding what the system has and needs.
+      Settled with the maintainer the same day, a PR of its own after
+      11.7a's:
+      - the new kernel needs an initramfs when the running kernel has one,
+        as before;
+      - with `command` empty, the default, emergup makes the image with
+        dracut, as root, only when the image is not there after the
+        install (`installkernel` with USE `dracut` or `ugrd` makes it). It
+        runs `dracut --force --kver <release> <image>`, with the image that
+        the step checks, since dracut otherwise picks where to write it.
+        Only dracut is run by default: other tools go in `command`, which,
+        when set, runs every time, as before;
+      - when the run starts, before any hook and with `--pretend` too, as
+        the bootloader's check does, the run ends with status 1 when all of
+        these hold: an image is needed, `command` is empty, dracut is not
+        installed, and `installkernel` has neither USE `dracut` nor
+        `ugrd`. It says to install dracut, to turn on one of those USE
+        flags, or to set `command`;
+      - emergup does not configure dracut. A dracut that fails, its
+        configuration incomplete, fails the step, which the AI explains
+        (AI-4).
+      - the integration image has a stand-in of dracut, as it has of
+        `grub-mkconfig`; a test takes it away and sees the run end at the
+        start, others put one that fails in its place.
 - [ ] **11.7b** `configure`'s `e`, `i` and `c` (AI-16), in the upgrade's
       conversation: the new, removed and changed options with their help,
       the two configurations' set options; `i` reads both trees besides
