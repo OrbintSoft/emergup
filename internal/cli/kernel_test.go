@@ -192,7 +192,7 @@ const kernelPretended = "    hook backup (before the run): /usr/local/bin/backup
 	"    would save, as root, the bootloader's files of /boot/grub/grub.cfg that are there into " +
 	"the upgrade's backup; if it or a later step fails, would put them back at the end of the run\n" +
 	"    would run in the chosen tree, as root: make install\n" +
-	"==> [8/10] initramfs: check the new kernel's initramfs\n" +
+	"==> [8/10] initramfs: check the new kernel's initramfs, or make it with dracut\n" +
 	"    the running kernel has no initramfs, /boot/initramfs-6.12.5-gentoo.img: " +
 	"the new kernel would need none\n" +
 	"==> [9/10] bootloader: update the bootloader's configuration\n" +
@@ -311,6 +311,35 @@ func TestKernelRefusesABootloaderThatIsNotSetUp(t *testing.T) {
 	}
 }
 
+func TestKernelRefusesAnInitramfsThatNothingWouldMake(t *testing.T) {
+	t.Parallel()
+
+	for _, option := range []string{optionYes, optionPretend} {
+		t.Run(option, func(t *testing.T) {
+			t.Parallel()
+
+			root := upgradeRoot()
+			delete(root, sbinDracut)
+			root["var/db/pkg/sys-kernel/installkernel-70/USE"] = &fstest.MapFile{Data: []byte("amd64 grub\n")}
+
+			sess := newKernelSession(t)
+			sess.root = root
+			sess.keys.silent = true
+
+			code, stdout, stderr := sess.run(t, commandKernel, option)
+			assert.Equal(t, 1, code)
+			assert.Empty(t, stderr)
+			assert.True(t, strings.HasPrefix(stdout, "==> nothing would make the new kernel's initramfs, which it "+
+				"needs, as the running kernel has one, /boot/initramfs-6.12.5-gentoo.img: neither dracut nor "+
+				"sys-kernel/installkernel with USE dracut or ugrd is installed: install dracut, turn on the USE flag "+
+				"dracut or ugrd of sys-kernel/installkernel, or set the command of [kernel.steps.initramfs]\n"), stdout)
+			assert.Empty(t, hookCommands(sess.runner.Commands()), "no hook runs")
+			assert.Empty(t, asRoot(sess.runner.Commands()), "nothing as root")
+			assert.NotContains(t, stdout, "sources:", "no step runs")
+		})
+	}
+}
+
 func TestKernelEndsWhenItCannotFindTheRunningKernel(t *testing.T) {
 	t.Parallel()
 
@@ -325,8 +354,9 @@ func TestKernelEndsWhenItCannotFindTheRunningKernel(t *testing.T) {
 }
 
 // upgradeRoot returns a kernelRoot with a newer tree, 6.12.8-gentoo,
-// configured by an earlier attempt and built, and an initramfs for each
-// kernel, as installkernel would have made the new one.
+// configured by an earlier attempt and built, an initramfs for each
+// kernel, as installkernel would have made the new one, and dracut where
+// root's programs are.
 func upgradeRoot() fstest.MapFS {
 	root := kernelRoot("kernel-2\n")
 	root["usr/src/linux-6.12.5-gentoo/Makefile"] = &fstest.MapFile{Data: []byte("all:\n")}
@@ -336,9 +366,13 @@ func upgradeRoot() fstest.MapFS {
 	root["var/db/pkg/sys-kernel/gentoo-sources-6.12.8/SLOT"] = &fstest.MapFile{Data: []byte("6.12.8\n")}
 	root["boot/initramfs-6.12.5-gentoo.img"] = &fstest.MapFile{Data: []byte("running image")}
 	root["boot/initramfs-6.12.8-gentoo.img"] = &fstest.MapFile{Data: []byte("new image")}
+	root[sbinDracut] = &fstest.MapFile{Data: []byte("#!/bin/sh\n"), Mode: 0o755}
 
 	return root
 }
+
+// sbinDracut is where Gentoo installs dracut.
+const sbinDracut = "usr/sbin/dracut"
 
 // TestKernelUpgradesUnderYes checks that --yes selects the newest tree,
 // backs the running kernel up, configures the new one, a configuration of
@@ -381,7 +415,7 @@ func TestKernelUpgradesUnderYes(t *testing.T) {
 		"==> the files under /boot are listed in "+backup+"/files-before-install\n"+
 		"==> the bootloader's files are saved in "+backup+"/bootloader: "+grubConfig+"\n"+
 		"==> the new kernel, 6.12.8-gentoo, is installed\n")
-	assert.Contains(t, stdout, "==> [8/10] initramfs: check the new kernel's initramfs\n"+
+	assert.Contains(t, stdout, "==> [8/10] initramfs: check the new kernel's initramfs, or make it with dracut\n"+
 		"==> Run this step? [Y/s/a/?] run the step (--yes)\n"+
 		"==> the new kernel's initramfs is /boot/initramfs-6.12.8-gentoo.img\n")
 	assert.Contains(t, stdout, "==> [9/10] bootloader: update the bootloader's configuration\n"+
@@ -509,6 +543,9 @@ func TestKernelPutsTheBootloadersFilesBackAfterAFailure(t *testing.T) {
 
 	putBack := "==> the bootloader's files saved before the install are put back, so that the old kernel, " +
 		"6.12.5-gentoo, boots: " + grubConfig + "; once the failure is fixed, run emergup kernel again\n"
+
+	assert.Contains(t, stdout, "==> the install has not made the new kernel's initramfs, "+
+		"/boot/initramfs-6.12.8-gentoo.img: dracut makes it\n", "dracut makes none")
 	assert.Contains(t, stdout, "==> initramfs failed after <1s: the new kernel has no initramfs, "+
 		"/boot/initramfs-6.12.8-gentoo.img\n"+putBack+"==> hook notify (after the run): /usr/local/bin/notify kernel\n")
 	assert.NotContains(t, stdout, "reboot", "the old kernel boots")

@@ -124,11 +124,13 @@ type KernelInstall struct {
 	ListedDirs Entries `toml:"listed-dirs"`
 }
 
-// KernelInitramfs checks the initramfs of the kernel installed: when the
-// running kernel has its own, Image with its release, or when Command,
-// unset by default, made it as root, the new kernel's Image must be there
-// and not be empty. emergup replaces PlaceholderRelease with the kernel's
-// release in each argument of Command and in Image.
+// KernelInitramfs makes and checks the initramfs of the kernel installed.
+// Command, unset by default, makes it as root every time; without it,
+// dracut makes it as root when the running kernel has its own, Image with
+// its release, and the install made none. Then, when Command ran or the
+// running kernel has its own, the new kernel's Image must be there and not
+// be empty. emergup replaces PlaceholderRelease with the kernel's release
+// in each argument of Command and in Image.
 type KernelInitramfs struct {
 	Enabled bool     `toml:"enabled"`
 	Command []string `toml:"command"`

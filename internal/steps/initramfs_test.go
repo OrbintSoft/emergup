@@ -33,6 +33,12 @@ const (
 	runningUnknownAt  = "could not tell whether the running kernel has an initramfs, " + runningImage + ": "
 	newUnknownAt      = "could not tell whether the new kernel has its initramfs, " + newImage + ": "
 	findDidNotSucceed = "find exited with status 1"
+	// sbinDracut is where Gentoo installs dracut, which root runs.
+	sbinDracut   = "usr/sbin/dracut"
+	dracutMakes  = "==> the install has not made the new kernel's initramfs, " + newImage + ": dracut makes it\n"
+	dracutAbsent = newImageMissing + ", and dracut, which would make it, is not installed"
+	// runningHasNone names the cases whose running kernel has no initramfs.
+	runningHasNone = "when the running kernel has none"
 )
 
 // errIO is a file system's failure that is not a refusal.
@@ -43,11 +49,20 @@ var errIO = errors.New("input/output error")
 //nolint:gochecknoglobals // The commands every initramfs of initramfsRun runs.
 var (
 	makeImage = runner.Command{
-		Args: []string{dracutProgram, "--force", "--kver", newRelease}, Mode: runner.Stream, Root: true,
+		Args: dracutArgs(newRelease), Mode: runner.Stream, Root: true,
+	}
+	dracutImage = runner.Command{
+		Args: dracutArgs(newRelease, newImage), Mode: runner.Stream, Root: true,
 	}
 	findRunningImage = findImage("initramfs-6.12.5-gentoo.img")
 	findNewImage     = findImage("initramfs-6.12.8-gentoo.img")
 )
+
+// dracutArgs returns the command line with which dracut makes the
+// initramfs of the kernel of release, then image, when there is one.
+func dracutArgs(release string, image ...string) []string {
+	return append([]string{dracutProgram, "--force", "--kver", release}, image...)
+}
 
 // findImage is the query, as root, of the size of the image called pattern
 // in /boot.
@@ -61,15 +76,27 @@ func findImage(pattern string) runner.Command {
 }
 
 // initramfsRun returns an installRun whose running kernel has an
-// initramfs, and so does the new one once installed.
+// initramfs, and so does the new one once installed, with dracut in
+// /usr/sbin.
 func initramfsRun(t *testing.T) *kernelRun {
 	t.Helper()
 
 	run := installRun(t)
 	run.root[relativeTo(runningImage)] = &fstest.MapFile{Data: []byte("running image")}
 	run.root[relativeTo(newImage)] = &fstest.MapFile{Data: []byte("new image")}
+	run.root[sbinDracut] = &fstest.MapFile{Data: []byte("#!/bin/sh\n"), Mode: 0o755}
 
 	return run
+}
+
+// withoutNewImage takes away the new kernel's image of run, as an install
+// that makes none, which dracut, as emergup runs it, then makes, content,
+// when it succeeds.
+func withoutNewImage(run *kernelRun, content string) {
+	delete(run.root, relativeTo(newImage))
+	run.writes = map[string][2]string{
+		"dracut --force --kver " + newRelease + " " + newImage: {relativeTo(newImage), content},
+	}
 }
 
 // relativeTo returns name, an absolute path, as the root file system of a
@@ -81,7 +108,7 @@ func relativeTo(name string) string {
 // withDracut sets the initramfs's command of run to dracut, which makes
 // the new kernel's image, content, when it succeeds.
 func withDracut(run *kernelRun, content string) {
-	run.cfg.Kernel.Steps.Initramfs.Command = []string{dracutProgram, "--force", "--kver", config.PlaceholderRelease}
+	run.cfg.Kernel.Steps.Initramfs.Command = dracutArgs(config.PlaceholderRelease)
 	run.writes = map[string][2]string{
 		"dracut --force --kver " + newRelease: {relativeTo(newImage), content},
 	}
@@ -145,7 +172,7 @@ func TestInitramfsTakesItsConfiguration(t *testing.T) {
 	step := run.step(t, initramfsName)
 
 	assert.True(t, step.Enabled())
-	assert.Equal(t, "check the new kernel's initramfs", step.Title())
+	assert.Equal(t, "check the new kernel's initramfs, or make it with dracut", step.Title())
 
 	_, isSelfConfirming := step.(pipeline.SelfConfirming)
 	assert.False(t, isSelfConfirming, "the run asks whether to run it")
@@ -168,6 +195,49 @@ func TestInitramfsChecksTheNewImageAsTheRunningKernelHasOne(t *testing.T) {
 	assert.Equal(t, pipeline.Success(), outcome)
 	assert.Empty(t, commands, "both images looked at as the user")
 	assert.Equal(t, newImageNamed, run.out.String())
+}
+
+func TestInitramfsMakesTheImageWithDracutWhenTheInstallMadeNone(t *testing.T) {
+	t.Parallel()
+
+	run := initramfsRun(t)
+	withoutNewImage(run, "new image")
+
+	outcome, commands := initramfsChecked(t, run, nil)
+	assert.Equal(t, pipeline.Success(), outcome)
+	assert.Equal(t, []runner.Command{dracutImage}, commands,
+		"as root, for the new release, into the image the step looks at")
+	assert.Equal(t, dracutMakes+newImageNamed, run.out.String())
+}
+
+func TestInitramfsMakesNoImageWithDracutWhenTheNewKernelNeedsNone(t *testing.T) {
+	t.Parallel()
+
+	run := initramfsRun(t)
+	delete(run.root, relativeTo(runningImage))
+	withoutNewImage(run, "new image")
+
+	outcome, commands := initramfsChecked(t, run, nil)
+	assert.Equal(t, pipeline.Success(), outcome)
+	assert.Empty(t, commands)
+	assert.Equal(t, noneNeeded, run.out.String())
+}
+
+func TestInitramfsFailsWithoutDracutWhenTheInstallMadeNone(t *testing.T) {
+	t.Parallel()
+
+	run := initramfsRun(t)
+	withoutNewImage(run, "new image")
+	all := run.steps(t)
+	// dracut is gone once the run has started, as when installkernel's
+	// ugrd was to make the image.
+	delete(run.root, sbinDracut)
+	require.Equal(t, pipeline.Success(), stepNamed(t, all, selectName).Run(t.Context(), run.env()))
+
+	before := len(run.runner.Commands())
+
+	assert.Equal(t, pipeline.Fail(dracutAbsent), stepNamed(t, all, initramfsName).Run(t.Context(), run.env()))
+	assert.Empty(t, run.runner.Commands()[before:], "nothing run")
 }
 
 func TestInitramfsNeedsNoneWhenTheRunningKernelHasNone(t *testing.T) {
@@ -198,9 +268,13 @@ func TestInitramfsTakesTheImageItsConfigurationNames(t *testing.T) {
 		return run
 	}
 
-	outcome, _ := initramfsChecked(t, efiRun(false), nil)
+	outcome, commands := initramfsChecked(t, efiRun(false), nil)
 	assert.Equal(t, pipeline.Fail("the new kernel has no initramfs, /efi/6.12.8-gentoo/initrd-6.12.8-gentoo"), outcome,
 		"the release in place of each {release}, for each kernel")
+	assert.Equal(t, []runner.Command{{
+		Args: dracutArgs(newRelease, "/efi/6.12.8-gentoo/initrd-6.12.8-gentoo"),
+		Mode: runner.Stream, Root: true,
+	}}, commands, "dracut writes the image the step looks at")
 
 	run := efiRun(true)
 
@@ -240,11 +314,6 @@ type initramfsFailure struct {
 func initramfsFailures() []initramfsFailure {
 	return []initramfsFailure{
 		{
-			"without the new image", func(run *kernelRun) { delete(run.root, relativeTo(newImage)) }, nil,
-			newImageMissing,
-			[]runner.Command{},
-		},
-		{
 			"with an empty new image", func(run *kernelRun) { run.root[relativeTo(newImage)] = &fstest.MapFile{} }, nil,
 			newImageEmpty,
 			[]runner.Command{},
@@ -254,7 +323,7 @@ func initramfsFailures() []initramfsFailure {
 				run.root[relativeTo(newImage)] = &fstest.MapFile{Mode: fs.ModeDir}
 			}, nil,
 			newImageMissing,
-			[]runner.Command{},
+			[]runner.Command{dracutImage},
 		},
 		{
 			"when the command makes no image", func(run *kernelRun) {
@@ -273,6 +342,22 @@ func initramfsFailures() []initramfsFailure {
 			}, nil,
 			newImageEmpty,
 			[]runner.Command{makeImage},
+		},
+		{
+			"when dracut makes no image", func(run *kernelRun) { withoutNewImage(run, "new image"); run.writes = nil }, nil,
+			newImageMissing,
+			[]runner.Command{dracutImage},
+		},
+		{
+			"when dracut makes an empty image", func(run *kernelRun) { withoutNewImage(run, "") }, nil,
+			newImageEmpty,
+			[]runner.Command{dracutImage},
+		},
+		{
+			"when dracut fails", func(run *kernelRun) { withoutNewImage(run, "new image") },
+			[]runnertest.Answer{exited(1)},
+			"dracut exited with status 1",
+			[]runner.Command{dracutImage},
 		},
 		{
 			commandFails, func(run *kernelRun) { withDracut(run, "new image") },
@@ -329,15 +414,22 @@ func rootLooks() []rootLook {
 			pipeline.Success(), newImageNamed, both,
 		},
 		{
-			"when the running kernel has none",
+			runningHasNone,
 			[]runnertest.Answer{printed("")},
 			pipeline.Success(), noneNeeded,
 			[]runner.Command{findRunningImage},
 		},
 		{
-			"when the new kernel has none",
-			[]runnertest.Answer{printed("13\n"), printed("")},
-			pipeline.Fail(newImageMissing), "", both,
+			"when the new kernel has none, nor once dracut has run",
+			[]runnertest.Answer{printed("13\n"), printed(""), exited(0), printed("")},
+			pipeline.Fail(newImageMissing), dracutMakes,
+			[]runner.Command{findRunningImage, findNewImage, dracutImage, findNewImage},
+		},
+		{
+			"when dracut makes the new kernel's",
+			[]runnertest.Answer{printed("13\n"), printed(""), exited(0), printed("9\n")},
+			pipeline.Success(), dracutMakes + newImageNamed,
+			[]runner.Command{findRunningImage, findNewImage, dracutImage, findNewImage},
 		},
 		{
 			"when the new image is empty",
@@ -441,17 +533,24 @@ func TestInitramfsFailsWithoutATreeToCheck(t *testing.T) {
 	assert.Empty(t, run.runner.Commands()[before:])
 }
 
-func TestInitramfsPretend(t *testing.T) {
-	t.Parallel()
+// initramfsPretend is what the initramfs step of initramfsRun would do:
+// how the run is changed, its root, nil for its own, and the lines.
+type initramfsPretend struct {
+	name   string
+	change func(*kernelRun)
+	root   func(*kernelRun) fs.FS
+	lines  []string
+}
 
-	const checkLine = "would check that the new kernel's initramfs, /boot/initramfs-{release}.img, is there and not empty"
+// initramfsPretends are the ways the initramfs step of initramfsRun says
+// what it would do.
+func initramfsPretends() []initramfsPretend {
+	const (
+		checkLine  = "would check that the new kernel's initramfs, /boot/initramfs-{release}.img, is there and not empty"
+		dracutLine = "dracut --force --kver '{release}' '/boot/initramfs-{release}.img'"
+	)
 
-	tests := []struct {
-		name   string
-		change func(*kernelRun)
-		root   func(*kernelRun) fs.FS
-		lines  []string
-	}{
+	return []initramfsPretend{
 		{
 			withACommand, func(run *kernelRun) { withDracut(run, "") }, nil,
 			[]string{
@@ -462,21 +561,32 @@ func TestInitramfsPretend(t *testing.T) {
 		},
 		{
 			"when the running kernel has one", nil, nil,
-			[]string{checkLine + ", as the running kernel has one, " + runningImage},
+			[]string{
+				"the running kernel has an initramfs, " + runningImage + ": when the install has not made the new " +
+					"kernel's, would make it, as root, with the new kernel's release in place of {release}: " + dracutLine,
+				"then " + checkLine,
+			},
 		},
 		{
-			"when the running kernel has none", func(run *kernelRun) { delete(run.root, relativeTo(runningImage)) }, nil,
+			runningHasNone, func(run *kernelRun) { delete(run.root, relativeTo(runningImage)) }, nil,
 			[]string{"the running kernel has no initramfs, " + runningImage + ": the new kernel would need none"},
 		},
 		{
 			"when only root can tell", nil, func(run *kernelRun) fs.FS { return bootRefused(run, fs.ErrPermission) },
 			[]string{
-				"only root can see whether the running kernel has an initramfs, " + runningImage +
-					": if it has, " + checkLine,
+				"only root can see whether the running kernel has an initramfs, " + runningImage + ": if it has, " +
+					"and the install has not made the new kernel's, would make it, as root, with the new kernel's " +
+					"release in place of {release}: " + dracutLine,
+				"then, if it has, " + checkLine,
 			},
 		},
 	}
-	for _, tt := range tests {
+}
+
+func TestInitramfsPretend(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range initramfsPretends() {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
