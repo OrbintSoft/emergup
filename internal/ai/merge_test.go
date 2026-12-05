@@ -195,3 +195,28 @@ func TestParseMerge(t *testing.T) {
 		})
 	}
 }
+
+func TestAChatAfterAMergeGoesOnFromIt(t *testing.T) {
+	t.Parallel()
+
+	var fake runnertest.Fake
+
+	fake.Script(answered(events(aSession, `{\"file\": \"merged\\n\", \"notes\": \"\"}`)), runnertest.Answer{})
+
+	menu, _ := screen('y')
+	backend, _ := claude(&fake)
+	helps := assistant(backend, menu).Helps(subject, summary(new(int)), ai.Offers{
+		Merging: &ai.Merging{
+			Name: mergeIt, Request: mergeRequest,
+			Install: func(context.Context, string) (bool, error) { return false, nil },
+		},
+	})
+
+	require.NoError(t, helps[2].Do(t.Context()))
+	require.NoError(t, helps[1].Do(t.Context()))
+
+	commands := fake.Commands()
+	require.Len(t, commands, 2, "the request for the merge, then the chat")
+	assert.Equal(t, []string{program, safeMode, resume, sessionArgs(t, commands[0].Args)[1]}, commands[1].Args,
+		"the chat goes on from the merge, sending nothing")
+}

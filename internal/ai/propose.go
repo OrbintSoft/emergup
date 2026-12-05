@@ -29,8 +29,9 @@ type Proposing struct {
 // propose returns the d action of a question, in conversation: once the
 // user sends the request, the answer, a proposal, is shown and its
 // commands asked about one by one. An answer that is not a proposal is
-// shown as it came, and is the action's error.
-func (a *Assistant) propose(proposing *Proposing, conversation *Conversation) Help {
+// shown as it came, and is the action's error. Once the AI has answered,
+// sent says that the conversation has the question's material.
+func (a *Assistant) propose(proposing *Proposing, conversation *Conversation, sent *bool) Help {
 	return Help{
 		Action: ui.Action{Key: 'd', Name: proposing.Name},
 		Do: func(ctx context.Context) error {
@@ -47,6 +48,8 @@ func (a *Assistant) propose(proposing *Proposing, conversation *Conversation) He
 			if err != nil {
 				return err //nolint:wrapcheck // A backend's error says what failed already.
 			}
+
+			*sent = true
 
 			proposal, err := ParseProposal(answer)
 			if err != nil {

@@ -97,11 +97,11 @@ func (a *Assistant) HelpsIn(conversation *Conversation, subject string, request 
 	}
 
 	if offers.Proposing != nil {
-		helps = append(helps, a.propose(offers.Proposing, conversation))
+		helps = append(helps, a.propose(offers.Proposing, conversation, sent))
 	}
 
 	if offers.Merging != nil {
-		helps = append(helps, a.merge(offers.Merging, conversation))
+		helps = append(helps, a.merge(offers.Merging, conversation, sent))
 	}
 
 	return helps
