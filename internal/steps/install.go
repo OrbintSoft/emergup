@@ -100,6 +100,8 @@ func (s installStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome
 
 	env.Printer.Info("the new kernel, " + release + ", is installed")
 
+	s.upgrade.installed = release
+
 	return pipeline.Success()
 }
 

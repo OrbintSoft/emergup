@@ -15,17 +15,24 @@ import (
 // kindDirectory is the kind find writes with %y for a directory.
 const kindDirectory = 'd'
 
-// Conclude implements pipeline.Concluding. When install or a step after it
-// failed, the new kernel must not be the one the bootloader boots: the
-// bootloader's files saved before the install, which the install may
-// already have changed, are put back, as root, so that the old kernel
-// boots. Once the run stopped, it runs nothing, and says where the files
-// are.
-func (s installStep) Conclude(ctx context.Context, env pipeline.Env, report pipeline.Report) {
-	if len(s.upgrade.bootloaderSaved) == 0 {
-		return
+// Conclude implements pipeline.Concluding: it puts the bootloader's files
+// back when it must, then returns what the end of the run tells of the new
+// kernel.
+func (s installStep) Conclude(ctx context.Context, env pipeline.Env, report pipeline.Report) []pipeline.Note {
+	if len(s.upgrade.bootloaderSaved) > 0 {
+		s.concludeBootloader(ctx, env, report)
 	}
 
+	return s.endNotes(report)
+}
+
+// concludeBootloader puts back the bootloader's files that install saved,
+// when install or a step after it failed, as report says: the new kernel
+// must not be the one the bootloader boots, and the install may already
+// have changed them. They are put back as root, so that the old kernel
+// boots. Once the run stopped, it runs nothing, and says where the files
+// are.
+func (s installStep) concludeBootloader(ctx context.Context, env pipeline.Env, report pipeline.Report) {
 	dir := path.Join(s.upgrade.backup, bootloaderFiles)
 
 	switch {

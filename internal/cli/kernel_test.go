@@ -392,7 +392,10 @@ func TestKernelUpgradesUnderYes(t *testing.T) {
 		"==> no other tree is older than the new kernel: nothing to take out of the world set\n"+
 		"==> nothing is left of the kernels not kept\n")
 	assert.Contains(t, stdout, "==> 1 new option of linux-6.12.8-gentoo took the kernel's default:\n"+
-		"    CONFIG_NEW=m\n", "the new options listed at the end")
+		"    CONFIG_NEW=m\n"+
+		"==> reboot to boot the new kernel, 6.12.8-gentoo: emergup never reboots\n"+
+		"    if it does not boot, boot the old one, "+kernelRelease+", and run emergup kernel revert\n"+
+		"==> The run finished in ", "the new options listed at the end, then how to go on")
 
 	assert.Equal(t, upgradeElevated(backup), elevatedArgs(sess.runner.Commands()),
 		"the backup after the tree is selected, the configuration, the build, the release recorded, "+
@@ -463,6 +466,7 @@ func TestKernelPutsTheBootloadersFilesBackAfterAFailure(t *testing.T) {
 		"6.12.5-gentoo, boots: " + grubConfig + "; once the failure is fixed, run emergup kernel again\n"
 	assert.Contains(t, stdout, "==> initramfs failed after <1s: the new kernel has no initramfs, "+
 		"/boot/initramfs-6.12.8-gentoo.img\n"+putBack+"==> hook notify (after the run): /usr/local/bin/notify kernel\n")
+	assert.NotContains(t, stdout, "reboot", "the old kernel boots")
 
 	elevated := elevatedArgs(sess.runner.Commands())
 	assert.Equal(t, [][]string{

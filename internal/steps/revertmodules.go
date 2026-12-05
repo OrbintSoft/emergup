@@ -23,7 +23,7 @@ type revertModulesStep struct {
 }
 
 // Name implements pipeline.Step.
-func (revertModulesStep) Name() string { return "modules" }
+func (revertModulesStep) Name() string { return modulesName }
 
 // Title implements pipeline.Step.
 func (revertModulesStep) Title() string { return "rebuild the external modules for the running kernel" }

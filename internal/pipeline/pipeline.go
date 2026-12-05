@@ -196,10 +196,12 @@ type MayBeRuledOut interface {
 // Concluding is a Step with something to do once the steps are done,
 // before the hooks after the run, such as putting back what a failed step
 // left behind. Conclude is told how the run has gone, each step and the
-// result so far, and writes what it does. It is told of a run that stopped
-// too, when ctx may have ended, and must then run nothing.
+// result so far, writes what it does, and returns what it has to tell at
+// the end of the run, which the summary writes after the notes of every
+// step. It is told of a run that stopped too, when ctx may have ended, and
+// must then run nothing.
 type Concluding interface {
-	Conclude(ctx context.Context, env Env, report Report)
+	Conclude(ctx context.Context, env Env, report Report) []Note
 }
 
 // Result is how a run ended.
@@ -240,6 +242,9 @@ type StepReport struct {
 	Duration time.Duration
 	// Notes are what the step had to tell at the end of the run.
 	Notes []Note
+	// Conclusions are what the step told once the steps were done, which
+	// the summary writes after the notes of every step.
+	Conclusions []Note
 	// Last reports that the run had nothing left to do after the step.
 	Last bool
 }
@@ -274,12 +279,13 @@ const againQuestion = "Run this step again?"
 // cannot run, or that the steps before it rule out, is skipped without the
 // question. After a step fails it asks whether to run it again, to go on
 // with the next step or to end the run, which a run that answers by itself
-// does. Once the steps are
-// done, those that conclude are told how the run went. A failure that ends
-// the run, an abort or the end of ctx ends it; the hooks after the run
-// still run after a failure, not after an abort or the end of ctx. A step
-// that leaves the run nothing to do (Outcome.Last) finishes it: the steps
-// after it do not run, nor their hooks, and the summary says why.
+// does. Once the steps are done, those that conclude are told how the run
+// went, and what they tell is written in the summary after the notes of
+// the steps. A failure that ends the run, an abort or the end of ctx ends
+// it; the hooks after the run still run after a failure, not after an
+// abort or the end of ctx. A step that leaves the run nothing to do
+// (Outcome.Last) finishes it: the steps after it do not run, nor their
+// hooks, and the summary says why.
 func Run(ctx context.Context, env Env, steps []Step) Report {
 	start := env.Now()
 	report := Report{
@@ -293,14 +299,15 @@ func Run(ctx context.Context, env Env, steps []Step) Report {
 		}
 
 		report.Steps = append(report.Steps, StepReport{
-			Name: step.Name(), Status: status, Reason: "", Ran: false, Duration: 0, Notes: nil, Last: false,
+			Name: step.Name(), Status: status, Reason: "", Ran: false, Duration: 0, Notes: nil, Conclusions: nil,
+			Last: false,
 		})
 	}
 
 	report.Result = runHooks(ctx, env, Before, RunStep, nil, &report)
 	if report.Result == RunFinished {
 		report.Result = runSteps(ctx, env, steps, &report)
-		conclude(ctx, env, steps, report)
+		conclude(ctx, env, steps, &report)
 	}
 
 	if report.Result != RunStopped {
@@ -352,11 +359,12 @@ func runSteps(ctx context.Context, env Env, steps []Step, report *Report) Result
 }
 
 // conclude tells each enabled step of steps that concludes how the run has
-// gone, as report says, in order.
-func conclude(ctx context.Context, env Env, steps []Step, report Report) {
-	for _, step := range steps {
+// gone, as report says, in order, and records in report what each one
+// tells.
+func conclude(ctx context.Context, env Env, steps []Step, report *Report) {
+	for index, step := range steps {
 		if concluding, isConcluding := step.(Concluding); isConcluding && step.Enabled() {
-			concluding.Conclude(ctx, env, report)
+			report.Steps[index].Conclusions = concluding.Conclude(ctx, env, *report)
 		}
 	}
 }

@@ -64,15 +64,25 @@ func writeFailedHooks(printer ui.Printer, hooks []FailedHook) {
 	}
 }
 
-// writeNotes writes the notes of steps, each with its rows.
+// writeNotes writes the notes of steps, each with its rows, then what they
+// told once the steps were done.
 func writeNotes(printer ui.Printer, steps []StepReport) {
 	for _, step := range steps {
-		for _, note := range step.Notes {
-			printer.Notice(note.Text)
+		writeNoteList(printer, step.Notes)
+	}
 
-			for _, row := range note.Rows {
-				printer.Row(ui.KindPlain, row)
-			}
+	for _, step := range steps {
+		writeNoteList(printer, step.Conclusions)
+	}
+}
+
+// writeNoteList writes each of notes with its rows.
+func writeNoteList(printer ui.Printer, notes []Note) {
+	for _, note := range notes {
+		printer.Notice(note.Text)
+
+		for _, row := range note.Rows {
+			printer.Row(ui.KindPlain, row)
 		}
 	}
 }

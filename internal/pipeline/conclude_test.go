@@ -18,19 +18,31 @@ import (
 const concludes = "==> install concludes\n"
 
 // concluding is a fake step that concludes: it records the reports it was
-// told, and whether its context had ended then, and writes a line.
+// told, and whether its context had ended then, writes a line, and tells
+// its notes.
 type concluding struct {
 	*step
 
 	told  []pipeline.Report
 	ended []bool
+	notes []pipeline.Note
 }
 
-func (c *concluding) Conclude(ctx context.Context, env pipeline.Env, report pipeline.Report) {
+func (c *concluding) Conclude(ctx context.Context, env pipeline.Env, report pipeline.Report) []pipeline.Note {
 	c.told = append(c.told, report)
 	c.ended = append(c.ended, ctx.Err() != nil)
 	env.Printer.Notice(c.name + " concludes")
+
+	return c.notes
 }
+
+// rebootNote is what the concluding step of a test tells, and rebooting how
+// the summary writes it.
+//
+//nolint:gochecknoglobals // The note of the tests that conclude.
+var rebootNote = []pipeline.Note{{Text: "reboot to boot the new kernel", Rows: []string{"or run the revert"}}}
+
+const rebooting = "==> reboot to boot the new kernel\n    or run the revert\n"
 
 // concludingRun returns a rig answering keys, and the steps install, which
 // concludes, then initramfs, which ends with outcome.
@@ -66,6 +78,25 @@ func TestAStepConcludesOnceTheStepsAreDoneBeforeTheHooksAfterTheRun(t *testing.T
 	assert.Equal(t, []pipeline.Status{pipeline.Succeeded, pipeline.Succeeded}, statuses(install.told[0]))
 }
 
+func TestWhatAStepTellsOnceTheStepsAreDoneIsInTheSummaryAfterTheirNotes(t *testing.T) {
+	t.Parallel()
+
+	noted := pipeline.Success()
+	noted.Notes = []pipeline.Note{{Text: "1 new option took the kernel's default:", Rows: []string{"CONFIG_NEW=m"}}}
+
+	rig, install, _ := concludingRun(t, pipeline.Success())
+	rig.yes = true
+	rig.keys.silent = true
+	install.notes = rebootNote
+
+	report := rig.run(t.Context(), install, rig.step("configure", 2*time.Second, noted))
+	assert.Equal(t, rebootNote, report.Steps[0].Conclusions)
+	assert.Nil(t, report.Steps[0].Notes, "not the notes of its run")
+	assert.Contains(t, rig.out.String(), "==> Summary\n")
+	assert.Contains(t, rig.out.String(), "==> 1 new option took the kernel's default:\n    CONFIG_NEW=m\n"+rebooting+
+		"==> The run finished in ", "after the notes of the steps, though install comes first")
+}
+
 func TestAStepConcludesKnowingAFailure(t *testing.T) {
 	t.Parallel()
 
@@ -99,6 +130,7 @@ func TestAStepConcludesKnowingTheRunStopped(t *testing.T) {
 	t.Parallel()
 
 	rig, install, initramfs := concludingRun(t, pipeline.Success(), 'y')
+	install.notes = rebootNote
 
 	report := rig.run(t.Context(), install, initramfs)
 	assert.Equal(t, pipeline.RunStopped, report.Result, "the end of the input at initramfs' question")
@@ -106,6 +138,7 @@ func TestAStepConcludesKnowingTheRunStopped(t *testing.T) {
 	require.Len(t, install.told, 1)
 	assert.Equal(t, pipeline.RunStopped, install.told[0].Result)
 	assert.Equal(t, []bool{false}, install.ended)
+	assert.Contains(t, rig.out.String(), rebooting+"==> The run was stopped after ", "what it tells, in the summary")
 }
 
 func TestAStepConcludesAfterAnInterruption(t *testing.T) {
