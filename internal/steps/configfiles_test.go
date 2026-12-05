@@ -5,6 +5,7 @@ package steps_test
 import (
 	"bytes"
 	"context"
+	"os/exec"
 	"slices"
 	"testing"
 	"testing/fstest"
@@ -77,6 +78,8 @@ type configFilesRun struct {
 	backend ai.Backend
 	ai      runnertest.Fake
 	limits  ai.Limits
+	// withoutQfile takes qfile away from the invoking user's PATH.
+	withoutQfile bool
 }
 
 // answers are what portageq and the two finds print.
@@ -147,13 +150,19 @@ func (r *configFilesRun) env() pipeline.Env {
 	}
 
 	return pipeline.Env{
-		Runner:   &r.runner,
-		Printer:  printer,
-		Menu:     ui.Menu{Printer: printer, Keyboard: &r.keys, Yes: r.yes},
-		Now:      func() time.Time { return now },
-		Root:     root,
-		LookPath: nil,
-		CanRead:  func(name string) bool { return !slices.Contains(r.unreadable, name) },
+		Runner:  &r.runner,
+		Printer: printer,
+		Menu:    ui.Menu{Printer: printer, Keyboard: &r.keys, Yes: r.yes},
+		Now:     func() time.Time { return now },
+		Root:    root,
+		LookPath: func(file string) (string, error) {
+			if r.withoutQfile {
+				return "", exec.ErrNotFound
+			}
+
+			return onlyQfile(file)
+		},
+		CanRead: func(name string) bool { return !slices.Contains(r.unreadable, name) },
 		LookupEnv: func(name string) (string, bool) {
 			value, set := r.environ[name]
 

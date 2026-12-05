@@ -46,7 +46,7 @@ var (
 // ownersOfModules returns the query of the packages that own files under
 // dir.
 func ownersOfModules(dir string) runner.Command {
-	return runner.Command{Args: []string{portageq, ownersQuery, "/", dir}, Mode: runner.Query, Root: false}
+	return runner.Command{Args: ownersArgs(dir), Mode: runner.Query, Root: false}
 }
 
 // owning returns what portageq owners prints for packages, each owning
@@ -54,7 +54,7 @@ func ownersOfModules(dir string) runner.Command {
 func owning(dir string, packages ...string) runnertest.Answer {
 	var output strings.Builder
 	for _, pkg := range packages {
-		output.WriteString(pkg + "\n\t" + dir + "\n")
+		output.WriteString(pkg + ": " + dir + "\n")
 	}
 
 	return printed(output.String())
@@ -225,7 +225,7 @@ func TestModulesFails(t *testing.T) {
 		{
 			"when the packages with modules cannot be found",
 			[]runnertest.Answer{exited(2)},
-			modulesNotFound + "the running kernel: portageq exited with status 2",
+			modulesNotFound + "the running kernel: qfile exited with status 2",
 			[]runner.Command{runningOwners},
 		},
 		{
@@ -249,7 +249,7 @@ func TestModulesFails(t *testing.T) {
 		{
 			"when the packages with modules for the new kernel cannot be found",
 			[]runnertest.Answer{owned, exited(0), exited(0), exited(2)},
-			modulesNotFound + "6.12.8-gentoo: portageq exited with status 2",
+			modulesNotFound + "6.12.8-gentoo: qfile exited with status 2",
 			[]runner.Command{runningOwners, installModules, rebuildModules, newOwners},
 		},
 	}
@@ -320,7 +320,7 @@ func TestModulesPretend(t *testing.T) {
 		{
 			"when the packages cannot be found",
 			[]runnertest.Answer{exited(2)},
-			nil, modulesNotFound + "the running kernel: portageq exited with status 2",
+			nil, modulesNotFound + "the running kernel: qfile exited with status 2",
 		},
 	}
 	for _, tt := range tests {

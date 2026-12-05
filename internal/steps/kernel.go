@@ -142,7 +142,7 @@ func findRunningKernel(ctx context.Context, env pipeline.Env) (runningKernel, er
 		return running, nil
 	}
 
-	owners, err := ownersOf(ctx, env.Runner, running.tree)
+	owners, err := ownersOf(ctx, env, "the package of the running kernel's tree, "+running.tree, running.tree)
 	if err != nil {
 		return runningKernel{}, fmt.Errorf("could not find the package of %s: %w", running.tree, err)
 	}

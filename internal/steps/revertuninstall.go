@@ -113,7 +113,7 @@ func (s revertUninstallStep) undoneModules(ctx context.Context, env pipeline.Env
 ) ([]string, pipeline.Outcome) {
 	dir := path.Join(modulesDir, release)
 
-	owners, err := packagesWithModules(ctx, env.Runner, release)
+	owners, err := packagesWithModules(ctx, env, release)
 	if err != nil {
 		return nil, pipeline.Fail(fmt.Sprintf("could not find the packages with modules for %s: %v", release, err))
 	}

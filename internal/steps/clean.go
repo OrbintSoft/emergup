@@ -506,7 +506,7 @@ func keptTrees(ctx context.Context, env pipeline.Env, slots sourcesSlots, trees 
 		return nil, nil
 	}
 
-	owners, err := ownersOf(ctx, env.Runner, trees...)
+	owners, err := ownersOf(ctx, env, "the packages of the kernels' trees", trees...)
 	if err != nil {
 		return nil, fmt.Errorf("could not find the packages of the kernels' trees: %w", err)
 	}

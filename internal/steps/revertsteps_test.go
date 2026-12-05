@@ -286,7 +286,7 @@ func TestRevertModulesFails(t *testing.T) {
 		{
 			"query of the release undone",
 			[]runnertest.Answer{exited(2)},
-			modulesNotFound + newRelease + ": portageq exited with status 2",
+			modulesNotFound + newRelease + ": qfile exited with status 2",
 		},
 		{
 			"rebuild",

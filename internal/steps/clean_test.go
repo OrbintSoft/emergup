@@ -43,7 +43,7 @@ const (
 		"/boot/config-6.12.3-gentoo, /boot/initramfs-6.12.3-gentoo.img, /boot/vmlinuz-6.12.3-gentoo, " + olderTree + "\n"
 	secondLeft      = "    6.12.7-gentoo: /lib/modules/6.12.7-gentoo, /boot/vmlinuz-6.12.7-gentoo, " + secondTreeDir + "\n"
 	nothingLeftOver = "==> nothing is left of the kernels not kept\n"
-	secondOwned     = kernelSources + "-6.12.7\n\t" + secondTreeDir + "\n"
+	secondOwned     = kernelSources + "-6.12.7: " + secondTreeDir + "\n"
 	cleanerFailed   = "eclean-kernel exited with status 1"
 )
 
@@ -139,7 +139,7 @@ func depcleanSlots(pretend bool, atoms ...string) runner.Command {
 
 // treesOwners is the query of the packages of trees.
 func treesOwners(trees ...string) runner.Command {
-	return runner.Command{Args: append([]string{portageq, ownersQuery, "/"}, trees...), Mode: runner.Query, Root: false}
+	return runner.Command{Args: ownersArgs(trees...), Mode: runner.Query, Root: false}
 }
 
 // cleanedFine are the answers of a clean of cleanRun that keeps 3 kernels
@@ -226,7 +226,7 @@ func TestCleanTakesNothingOutWhenItKeepsEveryOlderTree(t *testing.T) {
 	run.cfg.Kernel.Steps.Clean.Keep = 6
 
 	outcome, commands := cleaned(t, run, nil, printed(vdbPath), exited(0),
-		printed(secondOwned+kernelSources+"-6.12.3\n\t"+olderTree+"\n"))
+		printed(secondOwned+kernelSources+"-6.12.3: "+olderTree+"\n"))
 	assert.Equal(t, pipeline.Success(), outcome)
 	assert.Equal(t, []runner.Command{
 		databaseQuery, keepInWorld(slotNew, slotSecond, slotRunning, slotOlder, slotOldest),
@@ -247,7 +247,7 @@ func TestCleanLeavesTheTreesNewerThanTheNewKernelAsTheyAre(t *testing.T) {
 	run.root["usr/src/linux-6.13.1-gentoo/vmlinux"] = &fstest.MapFile{Data: []byte("built\n")}
 	run.root["lib/modules/6.13.1-gentoo/build"] = &fstest.MapFile{Data: []byte(newerTree), Mode: fs.ModeSymlink}
 
-	newerOwned := printed(secondOwned + kernelSources + "-6.13.1\n\t" + newerTree + "\n")
+	newerOwned := printed(secondOwned + kernelSources + "-6.13.1: " + newerTree + "\n")
 	answers := slices.Concat(cleanedFine()[:5], []runnertest.Answer{newerOwned})
 
 	_, commands := cleaned(t, run, nil, answers...)
@@ -307,7 +307,7 @@ func TestCleanKeepsTheRunningKernelsSlotsWhenTheNewTreeHasNoPackage(t *testing.T
 	run := cleanRun(t, 'y')
 	run.runner = runnertest.Fake{}
 	run.runner.Script(found()...)
-	run.runner.Script(printed(secondOwned + kernelSources + "-6.12.5\n\t" + runningTree + "\n"))
+	run.runner.Script(printed(secondOwned + kernelSources + "-6.12.5: " + runningTree + "\n"))
 	delete(run.root, "var/db/pkg/sys-kernel/gentoo-sources-6.12.8/SLOT")
 
 	_, commands := cleaned(t, run, nil, cleanedFine()...)
@@ -393,7 +393,7 @@ func TestCleanFails(t *testing.T) {
 		{"when the depclean fails", append(removed, exited(1)), emergeFailed, 5},
 		{
 			"when it cannot find the packages of the trees", append(removed, exited(0), exited(2)),
-			"could not find the packages of the kernels' trees: portageq exited with status 2", 6,
+			"could not find the packages of the kernels' trees: qfile exited with status 2", 6,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -21,7 +21,7 @@ import (
 const (
 	aiQuestion  = "==> What to do with the update of /etc/foo.conf? [P/v/k/t/m/a/e/d/?] "
 	sendIt      = "y"
-	theOwner    = "app-misc/foo-1.1\n\t/etc/foo.conf\n"
+	theOwner    = "app-misc/foo-1.1: /etc/foo.conf\n"
 	aMergeOfAI  = `{"file": "ai merged\n", "notes": "Kept yours."}`
 	mergedByAI  = "ai merged\n"
 	noAIActions = "==> only root can read /etc/foo.conf or its update: the AI actions are not offered for it\n"
@@ -31,7 +31,7 @@ const (
 //
 //nolint:gochecknoglobals // The query every request makes.
 var owners = runner.Command{
-	Args: []string{portageq, ownersQuery, "/", fooConf}, Mode: runner.Query, Root: false,
+	Args: ownersArgs(fooConf), Mode: runner.Query, Root: false,
 }
 
 // newAIRun returns a run of the emergup mode with the command backend of

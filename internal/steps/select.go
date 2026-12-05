@@ -440,7 +440,7 @@ func installedTrees(ctx context.Context, env pipeline.Env) ([]kernelTree, error)
 		paths = append(paths, tree.path())
 	}
 
-	owners, err := ownersOf(ctx, env.Runner, paths...)
+	owners, err := ownersOf(ctx, env, "the packages of the kernel trees", paths...)
 	if err != nil {
 		return nil, fmt.Errorf("could not find the packages of the kernel trees: %w", err)
 	}

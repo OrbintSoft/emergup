@@ -23,21 +23,23 @@ const (
 	kernelTree     = "/usr/src/linux-6.12.5-gentoo"
 	kernelPackage  = "sys-kernel/gentoo-sources-6.12.5"
 	kindUname      = "uname -r"
-	kindOwners     = "portageq owners"
+	kindOwners     = "qfile --verbose"
 	kernelEclasses = "var/db/pkg/" + kernelPackage + "/INHERITED"
 	makeProgram    = "make"
 )
 
 // newKernelSession returns a session, with the kernel hooks of
 // kernelHooksConfig, whose running kernel was built from the sources of
-// gentoo-sources.
+// gentoo-sources, and whose user has qfile, which finds the packages that
+// own files.
 func newKernelSession(t *testing.T) *session {
 	t.Helper()
 
 	sess := newSession(t)
+	sess.system.programs = append(sess.system.programs, "qfile")
 	sess.root = kernelRoot("kernel-2\n")
 	sess.runner.outputs[kindUname] = kernelRelease + "\n"
-	sess.runner.outputs[kindOwners] = kernelPackage + "\n\t" + kernelTree + "\n"
+	sess.runner.outputs[kindOwners] = kernelPackage + ": " + kernelTree + "\n"
 	sess.runner.outputs["portageq envvar"] = "-j6\n"
 
 	return sess
@@ -348,8 +350,8 @@ func TestKernelUpgradesUnderYes(t *testing.T) {
 
 	sess := newKernelSession(t)
 	sess.root = upgradeRoot()
-	sess.runner.outputs[kindOwners] = kernelPackage + "\n\t" + kernelTree + "\n" +
-		"sys-kernel/gentoo-sources-6.12.8\n\t/usr/src/linux-6.12.8-gentoo\n"
+	sess.runner.outputs[kindOwners] = kernelPackage + ": " + kernelTree + "\n" +
+		"sys-kernel/gentoo-sources-6.12.8: /usr/src/linux-6.12.8-gentoo\n"
 	sess.runner.outputs[namingKind(`6\.12\.8-gentoo`)] = grubConfig + "\n"
 	sess.runner.outputs["sudo grep"] = grubConfig + "\n"
 	sess.keys.silent = true
@@ -462,8 +464,8 @@ func TestKernelExplainsWhatIsNewInTheNewestTree(t *testing.T) {
 		Data: []byte("K_GENPATCHES_VER=\"9\"\n"),
 	}
 	sess.root = root
-	sess.runner.outputs[kindOwners] = kernelPackage + "\n\t" + kernelTree + "\n" +
-		"sys-kernel/gentoo-sources-6.12.8\n\t/usr/src/linux-6.12.8-gentoo\n"
+	sess.runner.outputs[kindOwners] = kernelPackage + ": " + kernelTree + "\n" +
+		"sys-kernel/gentoo-sources-6.12.8: /usr/src/linux-6.12.8-gentoo\n"
 	sess.runner.outputs["emerge --version"] = emergeVersion + "\n"
 
 	_, stdout, stderr := sess.run(t, commandKernel)
@@ -494,8 +496,8 @@ func TestKernelPutsTheBootloadersFilesBackAfterAFailure(t *testing.T) {
 
 	sess := newKernelSession(t)
 	sess.root = root
-	sess.runner.outputs[kindOwners] = kernelPackage + "\n\t" + kernelTree + "\n" +
-		"sys-kernel/gentoo-sources-6.12.8\n\t/usr/src/linux-6.12.8-gentoo\n"
+	sess.runner.outputs[kindOwners] = kernelPackage + ": " + kernelTree + "\n" +
+		"sys-kernel/gentoo-sources-6.12.8: /usr/src/linux-6.12.8-gentoo\n"
 
 	saved := "/var/lib/emergup/kernel-backups/2026-11-24T10-00-00/bootloader" + grubConfig
 	sess.runner.outputs["sudo find"] = "f " + saved + "\n"
