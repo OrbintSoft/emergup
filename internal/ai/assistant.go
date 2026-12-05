@@ -51,11 +51,19 @@ type Offers struct {
 // an explanation. A request is gathered only when an action sends it. A
 // nil assistant has no AI action.
 func (a *Assistant) Helps(subject string, request func(ctx context.Context) Request, offers Offers) []Help {
+	return a.HelpsIn(NewConversation(), subject, request, offers)
+}
+
+// HelpsIn returns the AI actions of one question, as Helps does, in
+// conversation, which the actions of other questions may share: those of a
+// question go on from what was said at the questions before it, and a chat
+// that goes on from it sends nothing.
+func (a *Assistant) HelpsIn(conversation *Conversation, subject string, request func(ctx context.Context) Request,
+	offers Offers,
+) []Help {
 	if a == nil {
 		return nil
 	}
-
-	conversation := NewConversation()
 
 	explain := Help{
 		Action: ui.Action{Key: 'e', Name: "explain " + subject},

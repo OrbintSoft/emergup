@@ -167,6 +167,41 @@ func TestTheAIActionsOfAQuestionShareItsConversation(t *testing.T) {
 	assert.Equal(t, 2, gathered, "a chat that goes on from the conversation sends nothing again")
 }
 
+func TestTheAIActionsOfQuestionsGivenOneConversationShareIt(t *testing.T) {
+	t.Parallel()
+
+	var (
+		fake     runnertest.Fake
+		gathered int
+	)
+
+	fake.Script(answered(events(aSession, "It dies.")), runnertest.Answer{}, answered(events(aSession, "Again.")))
+
+	menu, _ := screen('y', 'y')
+	backend, _ := claude(&fake)
+	helper := assistant(backend, menu)
+	conversation := ai.NewConversation()
+
+	require.NoError(t, helper.HelpsIn(conversation, subject, summary(&gathered), ai.Offers{})[0].Do(t.Context()))
+
+	next := helper.HelpsIn(conversation, subject, summary(&gathered), ai.Offers{})
+	require.NoError(t, next[1].Do(t.Context()))
+	require.NoError(t, next[0].Do(t.Context()))
+
+	commands := fake.Commands()
+	require.Len(t, commands, 3)
+	assert.Equal(t, []string{startSession, conversation.ID}, sessionArgs(t, commands[0].Args))
+	assert.Equal(t, []string{resume, conversation.ID}, sessionArgs(t, commands[1].Args),
+		"the chat of the next question goes on from the explanation of the first")
+	assert.Equal(t, []string{resume, conversation.ID}, sessionArgs(t, commands[2].Args),
+		"and so does its explanation")
+	assert.Equal(t, 2, gathered, "the chat sends nothing")
+
+	var none *ai.Assistant
+	assert.Empty(t, none.HelpsIn(conversation, subject, summary(&gathered), ai.Offers{}),
+		"without an assistant, no AI action")
+}
+
 // errNoAnswer is the error of an AI action whose backend gave no answer.
 var errNoAnswer = errors.New("no answer from ask-ai: it exited with status 3")
 

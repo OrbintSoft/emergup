@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
@@ -55,12 +56,12 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 
 	upgrade := &kernelUpgrade{
 		running: running, tree: chosen, backup: "", record: nil, modules: nil, modulesFound: false, saved: false,
-		bootloaderSaved: nil, installed: "", initramfs: "",
+		bootloaderSaved: nil, installed: "", initramfs: "", conversation: ai.NewConversation(),
 	}
 
 	return []pipeline.Step{
 		sourcesStep{config: cfg.Kernel.Steps.Sources, running: running},
-		selectStep{config: cfg.Kernel.Steps.Select, upgrade: upgrade},
+		selectStep{config: cfg.Kernel.Steps.Select, upgrade: upgrade, assistant: options.Assistant},
 		backupStep{config: cfg.Kernel.Steps.Backup, upgrade: upgrade},
 		configureStep{config: cfg.Kernel.Steps.Configure, upgrade: upgrade, runDir: options.RunDir},
 		buildStep{config: cfg.Kernel.Steps.Build, upgrade: upgrade},
@@ -80,7 +81,8 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 // upgrade's backup, once backup or install has made it, the packages with
 // external modules, once modules has found them, whether install has
 // saved what the revert needs, and the new kernel's initramfs, once
-// initramfs has found it.
+// initramfs has found it, and the conversation that the AI actions of its
+// questions share.
 type kernelUpgrade struct {
 	running runningKernel
 	// tree is the tree to build; its name is "" until it is chosen.
@@ -106,6 +108,9 @@ type kernelUpgrade struct {
 	// initramfs is the new kernel's initramfs, "" until the initramfs
 	// step has found it there.
 	initramfs string
+	// conversation is the one the AI actions of the upgrade's questions
+	// share, so that each goes on from what was said before.
+	conversation *ai.Conversation
 }
 
 // runningKernel is the kernel emergup runs on.

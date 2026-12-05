@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
@@ -79,6 +80,8 @@ type kernelRun struct {
 	writes map[string][2]string
 	// onPath are the programs on the invoking user's PATH.
 	onPath []string
+	// backend, when set, is the AI backend of the run's assistant.
+	backend ai.Backend
 }
 
 // kernelRunDir is the run directory of a kernelRun.
@@ -160,10 +163,23 @@ func (r *kernelRun) env() pipeline.Env {
 func (r *kernelRun) steps(t *testing.T) []pipeline.Step {
 	t.Helper()
 
-	all, err := steps.Kernel(t.Context(), r.env(), r.cfg, steps.Options{RunDir: kernelRunDir})
+	all, err := steps.Kernel(t.Context(), r.env(), r.cfg, steps.Options{RunDir: kernelRunDir, Assistant: r.assistant()})
 	require.NoError(t, err)
 
 	return all
+}
+
+// assistant returns the assistant of the run, which asks on its menu with
+// aProfile as the profile: nil without a backend.
+func (r *kernelRun) assistant() *ai.Assistant {
+	if r.backend == nil {
+		return nil
+	}
+
+	return &ai.Assistant{
+		Backend: r.backend, Menu: r.env().Menu, Extras: ai.Extras{},
+		Profile: func(context.Context) (ai.Part, error) { return aProfile(), nil },
+	}
 }
 
 // step returns the step of the run called name.

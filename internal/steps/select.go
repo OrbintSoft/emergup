@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/ui"
@@ -75,10 +76,12 @@ func (t kernelTree) path() string { return path.Join(srcDir, t.name) }
 // selectStep chooses the installed tree to build, one newer than the
 // running kernel: it asks which, and makes it the tree of eselect kernel,
 // or takes the tree eselect kernel names, as its configuration says. With
-// no newer tree, it leaves the run nothing to do.
+// no newer tree, it leaves the run nothing to do. Its question offers the
+// AI actions of assistant, nil for none.
 type selectStep struct {
-	config  config.KernelSelect
-	upgrade *kernelUpgrade
+	config    config.KernelSelect
+	upgrade   *kernelUpgrade
+	assistant *ai.Assistant
 }
 
 // Name implements pipeline.Step.
@@ -204,9 +207,9 @@ func (s selectStep) runningVersion(root fs.FS) (packageVersion, error) {
 }
 
 // choose asks which newer tree to select, the newest being the usual
-// answer, and returns it; or, when the user chose none, the step's
-// outcome. Ctrl-C and the end of the input stop the run, as the abort
-// does.
+// answer, with the AI actions about what is new in it, and returns it; or,
+// when the user chose none, the step's outcome. Ctrl-C and the end of the
+// input stop the run, as the abort does.
 func (s selectStep) choose(ctx context.Context, env pipeline.Env, trees, newer []kernelTree,
 ) (kernelTree, pipeline.Outcome, bool) {
 	var none kernelTree
@@ -222,9 +225,10 @@ func (s selectStep) choose(ctx context.Context, env pipeline.Env, trees, newer [
 	}
 
 	actions = append(actions, list, abort)
+	helps := s.helps(env, newer[0])
 
 	for {
-		action, err := env.Menu.Ask(ctx, "Select the newest, "+newer[0].name+"?", actions...)
+		action, err := ai.Offer(ctx, env.Printer, env.Menu.Ask, "Select the newest, "+newer[0].name+"?", actions, helps)
 
 		switch {
 		case err != nil:
