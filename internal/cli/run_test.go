@@ -249,7 +249,7 @@ const (
 	kindDepclean = "depclean pretend"
 	kindVDB      = "portageq vdb_path"
 	// kindModuleOwners asks which packages have modules for a kernel.
-	kindModuleOwners = "portageq owners of modules"
+	kindModuleOwners = "owners of modules"
 	kindRepository   = "portageq repos_config"
 )
 
@@ -271,7 +271,8 @@ type portage struct {
 // words.
 func commandKind(cmd runner.Command) string {
 	switch {
-	case len(cmd.Args) > 3 && cmd.Args[1] == "owners" && strings.HasPrefix(cmd.Args[3], "/lib/modules/"):
+	case len(cmd.Args) > 3 && (cmd.Args[0] == "qfile" || cmd.Args[1] == "owners") &&
+		strings.HasPrefix(cmd.Args[len(cmd.Args)-1], "/lib/modules/"):
 		return kindModuleOwners
 	case slices.Contains(cmd.Args, "--extended-regexp"):
 		pattern := cmd.Args[slices.IndexFunc(cmd.Args, func(arg string) bool {

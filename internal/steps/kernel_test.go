@@ -50,7 +50,7 @@ var (
 	//nolint:gochecknoglobals // The query every kernel run makes.
 	unameQuery = runner.Command{Args: []string{"uname", "-r"}, Mode: runner.Capture, Root: false}
 	//nolint:gochecknoglobals // The query of the package of the tree.
-	treeOwner = runner.Command{Args: []string{portageq, ownersQuery, "/", runningTree}, Mode: runner.Query, Root: false}
+	treeOwner = runner.Command{Args: ownersArgs(runningTree), Mode: runner.Query, Root: false}
 	//nolint:gochecknoglobals // The query of the package database.
 	databaseQuery = runner.Command{Args: []string{portageq, "vdb_path"}, Mode: runner.Capture, Root: false}
 )
@@ -108,7 +108,7 @@ func (w writingRunner) Run(ctx context.Context, cmd runner.Command) (runner.Resu
 
 // newKernelRun returns a run on a system whose running kernel was built
 // from the sources of gentoo-sources and that boots with GRUB, whose
-// grub-mkconfig is not on the invoking user's PATH, with the default
+// grub-mkconfig is not on the invoking user's PATH, while qfile is, with the default
 // configuration and a keyboard that answers with keys. Its runner answers
 // the queries that find the running kernel.
 func newKernelRun(t *testing.T, keys ...rune) *kernelRun {
@@ -122,15 +122,35 @@ func newKernelRun(t *testing.T, keys ...rune) *kernelRun {
 	}}
 	run.keys.t = t
 	run.keys.keys = keys
+	run.onPath = []string{qfile}
 	run.runner.Script(found()...)
 
 	return run
 }
 
+// qfile is the program of portage-utils that finds the packages that own
+// files, which the runs of the tests have, unless a test takes it away.
+const qfile = "qfile"
+
+// onlyQfile finds qfile alone on the invoking user's PATH.
+func onlyQfile(file string) (string, error) {
+	if file == qfile {
+		return "/usr/bin/" + qfile, nil
+	}
+
+	return "", exec.ErrNotFound
+}
+
+// ownersArgs returns the command line that asks qfile which installed
+// packages own files.
+func ownersArgs(files ...string) []string {
+	return append([]string{qfile, "--verbose", "--nocolor", "--root=/", "--"}, files...)
+}
+
 // found answers the queries that find the running kernel of newKernelRun.
 func found() []runnertest.Answer {
 	return []runnertest.Answer{
-		printed(runningRelease + "\n"), printed(runningPackage + "\n\t" + runningTree + "\n"), printed("/var/db/pkg\n"),
+		printed(runningRelease + "\n"), printed(runningPackage + ": " + runningTree + "\n"), printed("/var/db/pkg\n"),
 	}
 }
 
@@ -325,7 +345,7 @@ func TestSourcesUpdatesThePackageWhateverItsVersion(t *testing.T) {
 			pkg := "sys-kernel/gentoo-sources-" + version
 			run := newKernelRun(t)
 			run.runner = runnertest.Fake{}
-			run.runner.Script(printed(runningRelease+"\n"), printed(pkg+"\n\t"+runningTree+"\n"),
+			run.runner.Script(printed(runningRelease+"\n"), printed(pkg+": "+runningTree+"\n"),
 				printed("/var/db/pkg\n"), printed("Total: 0 packages\n"))
 			run.keys.silent = true
 
@@ -489,7 +509,7 @@ func TestKernelRefusesADistributionKernel(t *testing.T) {
 
 			run := newKernelRun(t)
 			run.runner = runnertest.Fake{}
-			run.runner.Script(printed("6.12.5-gentoo-dist\n"), printed(tt.pkg+"\n\t/usr/src/linux-6.12.5-gentoo-dist\n"),
+			run.runner.Script(printed("6.12.5-gentoo-dist\n"), printed(tt.pkg+": /usr/src/linux-6.12.5-gentoo-dist\n"),
 				printed("/var/db/pkg\n"))
 			run.root = fstest.MapFS{
 				"lib/modules/6.12.5-gentoo-dist/build": {
@@ -521,7 +541,7 @@ func TestKernelFailsWhenItCannotFindTheRunningKernel(t *testing.T) {
 	t.Parallel()
 
 	release := printed(runningRelease + "\n")
-	owner := printed(runningPackage + "\n\t" + runningTree + "\n")
+	owner := printed(runningPackage + ": " + runningTree + "\n")
 
 	tests := []struct {
 		name    string
@@ -549,9 +569,9 @@ func TestKernelFailsWhenItCannotFindTheRunningKernel(t *testing.T) {
 			"could not find the package of " + runningTree + ": " + errCannotStart.Error(),
 		},
 		{
-			"when portageq fails",
+			"when qfile fails",
 			[]runnertest.Answer{release, exited(2)},
-			"could not find the package of " + runningTree + ": portageq exited with status 2",
+			"could not find the package of " + runningTree + ": qfile exited with status 2",
 		},
 		{
 			"when the package database is not found",

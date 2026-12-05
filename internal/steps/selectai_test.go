@@ -199,7 +199,7 @@ func TestSelectSendsWhatItHasOfTheKernels(t *testing.T) {
 func TestSelectSendsTheNewestTreeOfNoPackage(t *testing.T) {
 	t.Parallel()
 
-	noOwner := strings.Replace(treesOwned, newestPackage+"\n\t/usr/src/"+newestTree+"\n", "", 1)
+	noOwner := strings.Replace(treesOwned, newestPackage+": /usr/src/"+newestTree+"\n", "", 1)
 
 	run := selectRunOwning(t, noOwner, 'e', 'y', 'a')
 	withSelectAI(t, run)
@@ -246,7 +246,7 @@ func TestSelectSendsWhatItHasOfTheRunningKernel(t *testing.T) {
 		{
 			"of no package, as the newest tree", nil,
 			[]runnertest.Answer{printed(runningRelease + "\n"), printed("")},
-			strings.Replace(treesOwned, newestPackage+"\n\t/usr/src/"+newestTree+"\n", "", 1),
+			strings.Replace(treesOwned, newestPackage+": /usr/src/"+newestTree+"\n", "", 1),
 			[]ai.Part{ofNoPackage, newestTreePart("not known: no package owns it")},
 			nil,
 		},

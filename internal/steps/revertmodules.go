@@ -46,7 +46,7 @@ func (s revertModulesStep) Pretend(context.Context, pipeline.Env) ([]string, err
 func (s revertModulesStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome {
 	undone := s.revert.record.New.Release
 
-	packages, err := packagesWithModules(ctx, env.Runner, undone)
+	packages, err := packagesWithModules(ctx, env, undone)
 	if err != nil {
 		return pipeline.Fail(fmt.Sprintf("could not find the packages with modules for %s: %v", undone, err))
 	}

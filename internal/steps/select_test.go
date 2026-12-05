@@ -50,17 +50,17 @@ func makefile(version, patchlevel, sublevel int, extraversion string) *fstest.Ma
 
 // treesOwned is what portageq says of the trees of selectRun: the newest
 // first, as it does not order them.
-const treesOwned = "sys-kernel/gentoo-sources-6.12.8\n\t/usr/src/linux-6.12.8-gentoo\n" +
-	"sys-kernel/gentoo-sources-6.12.5\n\t/usr/src/linux-6.12.5-gentoo\n" +
-	"sys-kernel/gentoo-sources-6.12.7\n\t/usr/src/linux-6.12.7-gentoo\n"
+const treesOwned = "sys-kernel/gentoo-sources-6.12.8: /usr/src/linux-6.12.8-gentoo\n" +
+	"sys-kernel/gentoo-sources-6.12.5: /usr/src/linux-6.12.5-gentoo\n" +
+	"sys-kernel/gentoo-sources-6.12.7: /usr/src/linux-6.12.7-gentoo\n"
 
 // treesQuery is the query of the packages of the trees of selectRun.
 //
 //nolint:gochecknoglobals // The query of every select of selectRun.
-var treesQuery = runner.Command{Args: []string{
-	portageq, ownersQuery, "/", "/usr/src/linux-5.15-broken", "/usr/src/linux-6.11.2-old",
+var treesQuery = runner.Command{Args: ownersArgs(
+	"/usr/src/linux-5.15-broken", "/usr/src/linux-6.11.2-old",
 	"/usr/src/linux-6.12.5-gentoo", "/usr/src/linux-6.12.7-gentoo", "/usr/src/linux-6.12.8-gentoo",
-}, Mode: runner.Query, Root: false}
+), Mode: runner.Query, Root: false}
 
 // selectRun returns a kernel run whose running kernel, 6.12.5-gentoo, has
 // two newer trees of its package installed, and two trees of no package:
@@ -228,9 +228,9 @@ func TestSelectEndsTheRunWithoutANewerTree(t *testing.T) {
 
 	outcome, commands := selected(t, run)
 	assert.Equal(t, pipeline.NothingLeft(noneNewer), outcome)
-	assert.Equal(t, []runner.Command{{Args: []string{
-		portageq, ownersQuery, "/", "/usr/src/linux-5.15-broken", "/usr/src/linux-6.11.2-old", "/usr/src/linux-6.12.5-gentoo",
-	}, Mode: runner.Query, Root: false}}, commands, "nothing selected")
+	assert.Equal(t, []runner.Command{{Args: ownersArgs(
+		"/usr/src/linux-5.15-broken", "/usr/src/linux-6.11.2-old", "/usr/src/linux-6.12.5-gentoo",
+	), Mode: runner.Query, Root: false}}, commands, "nothing selected")
 	assert.Empty(t, run.out.String())
 }
 
@@ -280,14 +280,14 @@ func TestSelectFails(t *testing.T) {
 		want    string
 	}{
 		{
-			whenPortageqDoesNotStart,
+			"when qfile does not start",
 			[]runnertest.Answer{{Err: errCannotStart}},
 			"could not find the packages of the kernel trees: " + errCannotStart.Error(),
 		},
 		{
-			whenPortageqFails,
+			"when qfile fails",
 			[]runnertest.Answer{exited(2)},
-			"could not find the packages of the kernel trees: portageq exited with status 2",
+			"could not find the packages of the kernel trees: qfile exited with status 2",
 		},
 		{"when eselect fails", []runnertest.Answer{printed(treesOwned), exited(1)}, "eselect exited with status 1"},
 	}
@@ -383,7 +383,7 @@ func TestSelectReadsTheVersionOfATreeOfNoPackage(t *testing.T) {
 			run.yes = true
 			run.root["usr/src/linux-6.12.5-gentoo/Makefile"] = makefile(6, 12, 5, "-gentoo")
 			run.root["usr/src/linux-custom/Makefile"] = tt.makefile
-			run.runner.Script(printed("sys-kernel/gentoo-sources-6.12.5\n\t/usr/src/linux-6.12.5-gentoo\n"))
+			run.runner.Script(printed("sys-kernel/gentoo-sources-6.12.5: /usr/src/linux-6.12.5-gentoo\n"))
 
 			outcome, commands := selected(t, run)
 			if tt.newer {
@@ -406,9 +406,9 @@ func versionRun(t *testing.T, running, other string) *kernelRun {
 	run.yes = true
 	run.runner = runnertest.Fake{}
 	run.runner.Script(printed(runningRelease+"\n"),
-		printed("sys-kernel/gentoo-sources-"+running+"\n\t"+runningTree+"\n"), printed("/var/db/pkg\n"),
-		printed("sys-kernel/gentoo-sources-"+other+"\n\t/usr/src/linux-other\n"+
-			"sys-kernel/gentoo-sources-"+running+"\n\t"+runningTree+"\n"))
+		printed("sys-kernel/gentoo-sources-"+running+": "+runningTree+"\n"), printed("/var/db/pkg\n"),
+		printed("sys-kernel/gentoo-sources-"+other+": /usr/src/linux-other\n"+
+			"sys-kernel/gentoo-sources-"+running+": "+runningTree+"\n"))
 	run.root["usr/src/linux-6.12.5-gentoo/Makefile"] = makefile(6, 12, 5, "-gentoo")
 	run.root["usr/src/linux-other/Makefile"] = makefile(6, 12, 5, "-gentoo")
 
@@ -507,7 +507,7 @@ func TestSelectPretendFailsWhenItCannotFindTheTrees(t *testing.T) {
 	run.runner.Script(exited(2))
 
 	_, err := step.Pretend(t.Context(), run.env())
-	require.EqualError(t, err, "could not find the packages of the kernel trees: portageq exited with status 2")
+	require.EqualError(t, err, "could not find the packages of the kernel trees: qfile exited with status 2")
 }
 
 func TestSelectBuildsTheTreeOfEselectWithoutAsking(t *testing.T) {
@@ -629,7 +629,7 @@ func TestSelectOffersTheNineNewestOfMore(t *testing.T) {
 		run.root[fmt.Sprintf("usr/src/linux-6.12.%d-custom/Makefile", sublevel)] = makefile(6, 12, sublevel, "")
 	}
 
-	run.runner.Script(printed("sys-kernel/gentoo-sources-6.12.5\n\t/usr/src/linux-6.12.5-gentoo\n"))
+	run.runner.Script(printed("sys-kernel/gentoo-sources-6.12.5: /usr/src/linux-6.12.5-gentoo\n"))
 
 	outcome, commands := selected(t, run)
 	assert.Equal(t, pipeline.Success(), outcome)
@@ -680,7 +680,7 @@ func TestSelectComparesTheVersionOfAKernelWithThatOfAPackage(t *testing.T) {
 			}
 
 			step := run.step(t, selectName)
-			run.runner.Script(printed("sys-kernel/git-sources-" + tt.other + "\n\t/usr/src/linux-other\n"))
+			run.runner.Script(printed("sys-kernel/git-sources-" + tt.other + ": /usr/src/linux-other\n"))
 
 			outcome := step.Run(t.Context(), run.env())
 			if tt.newer {
@@ -700,8 +700,8 @@ func TestSelectIgnoresAFileNamedBeforeAnyPackage(t *testing.T) {
 	run.runner = runnertest.Fake{}
 	run.runner.Script(found()...)
 	run.runner.Script(printed("\t/usr/src/linux-6.12.8-gentoo\n" +
-		"sys-kernel/gentoo-sources-6.12.5\n\t/usr/src/linux-6.12.5-gentoo\n" +
-		"sys-kernel/gentoo-sources-6.12.7\n\t/usr/src/linux-6.12.7-gentoo\n"))
+		"sys-kernel/gentoo-sources-6.12.5: /usr/src/linux-6.12.5-gentoo\n" +
+		"sys-kernel/gentoo-sources-6.12.7: /usr/src/linux-6.12.7-gentoo\n"))
 
 	outcome, commands := selected(t, run)
 	assert.Equal(t, pipeline.Success(), outcome)

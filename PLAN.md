@@ -1781,18 +1781,25 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         a file of their own.
       - No question, and so no AI action, with `tree = "eselect"`; none
         under `--yes`.
-- [ ] **11.7a** The slow queries of `emergup kernel` said, and asked
-      once. Reported by the maintainer on 2026-12-05: nothing is shown
-      for about 10 s before the first step. `portageq owners` reads the
-      files of every installed package, several seconds on a system with
-      many packages; the start asks it of the running kernel's tree,
-      `select` of every tree in `/usr/src`, `modules` and `clean` of their
-      own paths, each in silence. Settled with the maintainer the same day,
-      a PR of its own after 11.7's:
-      - a line before each slow query says what it looks for;
-      - the start asks once of the running tree and of every tree in
-        `/usr/src`, and `select` takes that answer: one wait, said,
-        rather than two in silence.
+- [x] **11.7a** The owners of files found with `qfile` (KRN-16).
+      Reported by the maintainer on 2026-12-05: nothing is shown for about
+      10 s before the first step. `portageq owners` reads the files of
+      every installed package, several seconds on a system with many
+      packages; the start asks it of the running kernel's tree, `select`
+      of every tree in `/usr/src`, `modules` and `clean` of their own
+      paths, each in silence. Settled with the maintainer the same day, a
+      PR of its own after 11.7's:
+      - first settled: a line before each slow query, and one query at the
+        start that `select` reuses; but `sources`, between them, installs
+        the new tree, which that answer would not know;
+      - then settled instead: `qfile` (`app-portage/portage-utils`), when
+        it is on the invoking user's `PATH`, answers each of these
+        questions in a fraction of a second, and so do they for the AI of
+        `config-files` (AI-5); without it, `portageq owners`, a line
+        before it saying what it looks for, and that `qfile` is faster;
+      - Gentoo's stage3 has portage-utils already, and so has the
+        integration image, whose suite runs with `qfile`; a test takes it
+        away and sees the line.
 - [ ] **11.7b** `configure`'s `e`, `i` and `c` (AI-16), in the upgrade's
       conversation: the new, removed and changed options with their help,
       the two configurations' set options; `i` reads both trees besides

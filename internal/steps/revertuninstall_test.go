@@ -241,7 +241,7 @@ func TestRevertUninstallFails(t *testing.T) {
 		{
 			"owners of the modules",
 			[]runnertest.Answer{exited(2)},
-			modulesNotFound + newRelease + ": portageq exited with status 2",
+			modulesNotFound + newRelease + ": qfile exited with status 2",
 		},
 		{
 			"listing of the backup",

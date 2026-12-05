@@ -132,7 +132,7 @@ func (s *settler) content(title, file string) ai.Part {
 // owner names the packages Portage says file belongs to, asked
 // unprivileged; unknownOwner when it names none, or cannot say.
 func (s *settler) owner(ctx context.Context, file string) string {
-	owners, err := ownersOf(ctx, s.env.Runner, file)
+	owners, err := ownersOf(ctx, s.env, "the package of "+file, file)
 	if err != nil || len(owners) == 0 {
 		return unknownOwner
 	}

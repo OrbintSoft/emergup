@@ -469,11 +469,11 @@ func TestKernelTakesABootloaderThatIsSetUp(t *testing.T) {
 		{"with its program in /usr/local/sbin", func(run *kernelRun) { moveProgram(run, "usr/local/sbin") }},
 		{"with its program on the PATH", func(run *kernelRun) {
 			delete(run.root, sbinGrubMkconfig)
-			run.onPath = []string{grubMkconfig}
+			run.onPath = append(run.onPath, grubMkconfig)
 		}},
 		{"with a program by its path on the PATH", func(run *kernelRun) {
 			run.cfg.Kernel.Steps.Bootloader.Command = []string{"/opt/grub/grub-mkconfig"}
-			run.onPath = []string{"/opt/grub/grub-mkconfig"}
+			run.onPath = append(run.onPath, "/opt/grub/grub-mkconfig")
 		}},
 		{withoutACommand, func(run *kernelRun) {
 			delete(run.root, sbinGrubMkconfig)

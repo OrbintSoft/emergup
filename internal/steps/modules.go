@@ -39,7 +39,7 @@ func (s modulesStep) Enabled() bool { return s.config.Enabled }
 func (s modulesStep) Pretend(ctx context.Context, env pipeline.Env) ([]string, error) {
 	running := s.upgrade.running.release
 
-	packages, err := packagesWithModules(ctx, env.Runner, running)
+	packages, err := packagesWithModules(ctx, env, running)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", runningModulesUnknown, err)
 	}
@@ -100,7 +100,7 @@ func rebuildModules(ctx context.Context, env pipeline.Env, command, packages []s
 		return outcome
 	}
 
-	rebuilt, err := packagesWithModules(ctx, env.Runner, release)
+	rebuilt, err := packagesWithModules(ctx, env, release)
 	if err != nil {
 		return pipeline.Fail(fmt.Sprintf("could not find the packages with modules for %s: %v", release, err))
 	}
@@ -132,7 +132,7 @@ func (u *kernelUpgrade) externalModules(ctx context.Context, env pipeline.Env) (
 		return u.modules, nil
 	}
 
-	packages, err := packagesWithModules(ctx, env.Runner, u.running.release)
+	packages, err := packagesWithModules(ctx, env, u.running.release)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", runningModulesUnknown, err)
 	}
@@ -148,8 +148,8 @@ const runningModulesUnknown = "could not find the packages with modules for the 
 
 // packagesWithModules returns the packages, by category and name, that own
 // files under the modules of release, in order.
-func packagesWithModules(ctx context.Context, run runner.Runner, release string) ([]string, error) {
-	owners, err := ownersOf(ctx, run, path.Join(modulesDir, release))
+func packagesWithModules(ctx context.Context, env pipeline.Env, release string) ([]string, error) {
+	owners, err := ownersOf(ctx, env, "the packages with modules for "+release, path.Join(modulesDir, release))
 	if err != nil {
 		return nil, err
 	}
