@@ -338,6 +338,13 @@ func kernelHookPlaceExpected() string {
 		strings.Join(KernelStepNames(), ", ") + ")"
 }
 
+// kernelRevertHookPlaceExpected says what the place of a hook of `emergup
+// kernel revert` looks like in a configuration file.
+func kernelRevertHookPlaceExpected() string {
+	return `"before-" or "after-" followed by run or a step of emergup kernel revert (` +
+		strings.Join(KernelRevertStepNames(), ", ") + ")"
+}
+
 // checkHookPlace rejects a place that is neither before nor after, saying
 // that a place looks as expected says. The empty place, no place, is left
 // to incompleteHooks, and the step a place names to misplacedHooks, as a
@@ -389,6 +396,12 @@ func KernelStepNames() []string {
 	}
 
 	return names
+}
+
+// KernelRevertStepNames returns the names of the steps of `emergup kernel
+// revert`, in the order it performs them.
+func KernelRevertStepNames() []string {
+	return []string{"select", "modules", "uninstall", "bootloader"}
 }
 
 // hookFailureNames are the names of the hook failures, in the order of

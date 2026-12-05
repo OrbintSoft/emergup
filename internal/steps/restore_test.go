@@ -38,7 +38,7 @@ var (
 // kindsOfSaved is the query, as root, of the kinds of the saved copies.
 func kindsOfSaved(copies ...string) runner.Command {
 	return runner.Command{
-		Args: append(append([]string{findProgram}, copies...), maxdepthFlag, "0", "-printf", "%y %p\n"),
+		Args: append(append([]string{findProgram}, copies...), maxdepthFlag, "0", printfFlag, "%y %p\n"),
 		Mode: runner.Capture, Root: true,
 	}
 }

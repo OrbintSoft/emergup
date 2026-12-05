@@ -515,3 +515,9 @@
 # remedy = ["/usr/local/sbin/backup"]
 # remedy-elevated = true
 # remedy-status = [1]
+
+# `emergup kernel revert` undoes the last upgrade with the commands and
+# directories of the steps above, and has hooks of its own,
+# [kernel.revert.hooks.<name>], with the same keys; they run before or
+# after it or one of its steps (select, modules, uninstall, bootloader),
+# and neither the hooks of a run nor those of `emergup kernel` run there.

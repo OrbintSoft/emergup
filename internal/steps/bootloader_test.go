@@ -34,6 +34,15 @@ const (
 	grepFailed = "grep exited with status 2"
 )
 
+// The names of the cases of the tests of a step that runs a configured
+// command, or can do without one.
+const (
+	commandFails        = "when the command fails"
+	commandDoesNotStart = "when the command does not start"
+	withACommand        = "with a command"
+	withoutACommand     = "without a command"
+)
+
 // The commands of the bootloader step of bootloaderRun.
 //
 //nolint:gochecknoglobals // The commands every bootloader of bootloaderRun runs.
@@ -41,9 +50,27 @@ var (
 	makeGrubConfig = runner.Command{
 		Args: []string{grubMkconfig, "-o", grubConfig}, Mode: runner.Stream, Root: true,
 	}
-	grepRelease = grepFor(newRelease, grubConfig)
+	grepRelease = grepNaming(newReleaseAlone, grubConfig)
 	grepImage   = grepFor(newImageName, grubConfig)
 )
+
+// newReleaseAlone is the regular expression of grep that matches the new
+// release.
+const newReleaseAlone = `6\.12\.8-gentoo`
+
+// grepNaming is the search, as root, of the files under files that name
+// the release whose regular expression is release: neither a letter, a
+// digit nor a dot before it, nor a letter, a digit, '-', '_' or '+' after
+// it.
+func grepNaming(release string, files ...string) runner.Command {
+	return runner.Command{
+		Args: append([]string{
+			"grep", "--recursive", "--files-with-matches", "--extended-regexp",
+			"--regexp=(^|[^[:alnum:].])" + release + "($|[^[:alnum:]_+-])", "--",
+		}, files...),
+		Mode: runner.Capture, Root: true,
+	}
+}
 
 // grepFor is the search, as root, of the files under files that hold
 // text.
@@ -141,7 +168,7 @@ func TestBootloaderLooksForTheInitramfsWhereTheReleaseIs(t *testing.T) {
 		exited(0), printed(grubListed+entriesDir+"/gentoo 6.12.8.conf\n"), printed(grubListed))
 	assert.Equal(t, pipeline.Success(), outcome)
 	assert.Equal(t, []runner.Command{
-		makeGrubConfig, grepFor(newRelease, grubConfig, entriesDir),
+		makeGrubConfig, grepNaming(newReleaseAlone, grubConfig, entriesDir),
 		grepFor(newImageName, grubConfig, entriesDir+"/gentoo 6.12.8.conf"),
 	}, commands, "the image's name, in the files that name the release, a name a line")
 	assert.Equal(t, namesBoth, run.out.String())
@@ -173,7 +200,7 @@ func TestBootloaderSearchesTheCheckFilesThatAreThere(t *testing.T) {
 
 	_, commands = bootloaderChecked(t, refused, false,
 		efiRefused(refused), exited(0), printed(grubListed))
-	assert.Equal(t, []runner.Command{makeGrubConfig, grepFor(newRelease, entriesDir, grubConfig)}, commands,
+	assert.Equal(t, []runner.Command{makeGrubConfig, grepNaming(newReleaseAlone, entriesDir, grubConfig)}, commands,
 		"one the user cannot look at is there for root to search")
 }
 
@@ -188,7 +215,7 @@ func TestBootloaderLooksAtTheFilesTheCommandMade(t *testing.T) {
 
 	outcome, commands := bootloaderChecked(t, run, false, nil, exited(0), printed(grubListed))
 	assert.Equal(t, pipeline.Success(), outcome)
-	assert.Equal(t, []runner.Command{makeGrubConfig, grepFor(newRelease, grubConfig, made)}, commands)
+	assert.Equal(t, []runner.Command{makeGrubConfig, grepNaming(newReleaseAlone, grubConfig, made)}, commands)
 }
 
 func TestBootloaderFailsWhenNoCheckFileIsLeft(t *testing.T) {
@@ -232,13 +259,13 @@ type bootloaderFailure struct {
 func bootloaderFailures() []bootloaderFailure {
 	return []bootloaderFailure{
 		{
-			"when the command fails", nil, false,
+			commandFails, nil, false,
 			[]runnertest.Answer{exited(1)},
 			"grub-mkconfig exited with status 1",
 			[]runner.Command{makeGrubConfig},
 		},
 		{
-			"when the command does not start", nil, false,
+			commandDoesNotStart, nil, false,
 			[]runnertest.Answer{{Err: errCannotStart}},
 			errCannotStart.Error(),
 			[]runner.Command{makeGrubConfig},
@@ -343,11 +370,11 @@ func TestBootloaderPretend(t *testing.T) {
 		lines   []string
 	}{
 		{
-			"with a command",
+			withACommand,
 			[]string{grubMkconfig, "-o", grubConfig},
 			[]string{"would run, as root: grub-mkconfig -o " + grubConfig, "then " + checkLine},
 		},
-		{"without a command", []string{}, []string{checkLine}},
+		{withoutACommand, []string{}, []string{checkLine}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -448,7 +475,7 @@ func TestKernelTakesABootloaderThatIsSetUp(t *testing.T) {
 			run.cfg.Kernel.Steps.Bootloader.Command = []string{"/opt/grub/grub-mkconfig"}
 			run.onPath = []string{"/opt/grub/grub-mkconfig"}
 		}},
-		{"without a command", func(run *kernelRun) {
+		{withoutACommand, func(run *kernelRun) {
 			delete(run.root, sbinGrubMkconfig)
 			run.cfg.Kernel.Steps.Bootloader.Command = []string{}
 		}},

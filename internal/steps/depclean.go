@@ -61,7 +61,7 @@ func (d depcleanStep) work() pretended {
 		nothing:     nothingToUnmerge,
 		nothingDone: nothingToRemove,
 		question:    "Remove these packages?",
-		goOn:        ui.Action{Key: 'y', Name: "remove them"},
+		goOn:        removeThem,
 		skip:        ui.Action{Key: 's', Name: "skip the depclean"},
 		skipped:     notRemoved,
 		assistant:   d.assistant,

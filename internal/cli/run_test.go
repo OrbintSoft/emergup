@@ -266,11 +266,19 @@ type portage struct {
 
 // commandKind says what cmd does, for portage: kindDepclean or
 // kindPretend for a pretend, kindModuleOwners for the query of the
-// packages with modules, otherwise its first two words.
+// packages with modules, its first two words and its regular expression
+// for a search of the files that name a release, otherwise its first two
+// words.
 func commandKind(cmd runner.Command) string {
 	switch {
 	case len(cmd.Args) > 3 && cmd.Args[1] == "owners" && strings.HasPrefix(cmd.Args[3], "/lib/modules/"):
 		return kindModuleOwners
+	case slices.Contains(cmd.Args, "--extended-regexp"):
+		pattern := cmd.Args[slices.IndexFunc(cmd.Args, func(arg string) bool {
+			return strings.HasPrefix(arg, "--regexp=")
+		})]
+
+		return strings.Join(cmd.Args[:2], " ") + " " + strings.TrimPrefix(pattern, "--regexp=")
 	case slices.Contains(cmd.Args, optionPretend) && slices.Contains(cmd.Args, "--depclean"):
 		return kindDepclean
 	case slices.Contains(cmd.Args, optionPretend):

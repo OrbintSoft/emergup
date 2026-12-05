@@ -1463,15 +1463,33 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
   The old kernel stays installed, and the revert can bring it back. No AI
   under `--yes` (AI-8). `emergup run --yes` never builds a kernel.
 - **`emergup kernel revert`**, from the old kernel booted after the new
-  one failed: undoes the last upgrade of `emergup kernel` with its backup,
-  refused when the running kernel is the one to undo. Each step asked:
-  `eselect kernel` back to the running tree; `emerge @module-rebuild`
-  again, for the running kernel; the removal of `/lib/modules/<new>` and
-  of the files the install added to `/boot`; the saved bootloader files
-  put back, then the bootloader check (they no longer name the release
-  undone). The new sources stay installed and in the world set, for
-  another attempt; the revert asks whether to remove the tree too, "no"
-  by default. The system backup is the backup tool's business.
+  one failed: undoes the upgrade of the newest backup whose record names
+  a new release (an upgrade stopped before the build is passed over),
+  the records read as root, as the backups are root's; refused when the
+  running kernel is the new one. The new sources stay installed and in
+  the world set, for another attempt, with no question: the `clean` of a
+  later upgrade takes them out once a newer kernel is installed. The
+  system backup is the backup tool's business. Settled with the
+  maintainer on 2026-12-04. Its steps, each asked, with hooks of their
+  own (`[kernel.revert.hooks]`) and the upgrade's configuration:
+  1. `select`: `eselect kernel` back to the running kernel's tree.
+  2. `modules`: the rebuild of `modules` (`@module-rebuild`), which
+     builds for the tree `eselect kernel` names, so that Portage owns the
+     running kernel's external modules again, then the check that each
+     package has modules for the running release; skipped when no
+     package owns modules of the release undone.
+  3. `uninstall`: `/lib/modules/<new>`, unless a package still owns
+     files there, and what was added under the listed directories since
+     the listing `install` saved with the release undone in its name;
+     the rest added since is listed and left.
+  4. `bootloader`: its command again, then the check, which must no
+     longer find the release undone, and must find the running release;
+     a release is matched alone, so that `<release>-r1` is not it, which
+     the upgrade's `bootloader` now does too (KRN-9). The bootloader is
+     checked before any hook, as by the upgrade. The saved
+     files are not put back:
+     the `clean` of the upgrade, which ran before the reboot, may have
+     removed kernels they still name.
 - **The AI**, one conversation for the whole upgrade:
   - `select`: `e` explains what is new from the running release to the
     chosen one, weighed by what the running configuration uses, the
@@ -1699,7 +1717,34 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
       - The listing reads the listed directories as the user: one only
         root can read, such as an EFI system partition, is said, not
         listed.
-- [ ] **11.6** `emergup kernel revert`.
+- [x] **11.6** `emergup kernel revert` (KRN-14), settled with the
+      maintainer on 2026-12-04: it undoes the upgrade of the newest backup
+      whose record names a new release, the records read as root before
+      any hook; refused, with status 1, when there is none or when the
+      running kernel is the new one. Its steps, with hooks of their own in
+      `[kernel.revert.hooks]` and the upgrade's configuration: `select`
+      (`eselect kernel` back to the running kernel's tree, which must be in
+      `/usr/src`), `modules` (the rebuild, so that Portage owns the
+      running kernel's external modules again; it fails unless `eselect
+      kernel` names the running tree), `uninstall` (asks itself, then
+      `rm --recursive --one-file-system` as root: the modules undone unless
+      a package still owns them, and what was added under the listed
+      directories since the install's listing with the release in its
+      name; the rest is listed and left; without that listing in the
+      upgrade's backup nothing there is removed), and `bootloader` (the
+      command again, then no check file may name the release undone and
+      one must name the running release). The sources undone stay.
+      `--pretend` elevates nothing and reads no record.
+      - A release is matched alone in the bootloader's files (`grep -E`):
+        `<release>-r1` does not name `<release>`; the upgrade's check
+        (KRN-9) now matches it so too. Settled on 2026-12-05.
+      - The revert refuses a bootloader that is not set up before any
+        hook, as the upgrade does.
+- [ ] **11.6b** The end of `emergup kernel` (KRN-11): reboot into which
+      release, the running kernel's external modules left in place
+      without a package, and how to go back with `emergup kernel revert`.
+      A PR of its own, after 11.6; settled with the maintainer on
+      2026-12-05.
 - [ ] **11.7** The AI (`select`'s `e`; `configure`'s `e`, `d`, `i`, `c`;
       the failed steps), and the hint of `emergup run`.
 

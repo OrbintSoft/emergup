@@ -104,7 +104,8 @@ func wantKernel() Kernel {
 			},
 			Clean: KernelClean{Step: Step{Enabled: true, Command: []string{emerge}}, Keep: 3, Cleaner: []string{}},
 		},
-		Hooks: Hooks{},
+		Hooks:  Hooks{},
+		Revert: KernelRevert{Hooks: Hooks{}},
 	}
 }
 

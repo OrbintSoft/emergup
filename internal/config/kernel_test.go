@@ -170,7 +170,7 @@ func TestLoadKeepsTheHooksOfTheKernelApart(t *testing.T) {
 	assert.Len(t, cfg.Hooks, 1, "the hook of a run")
 	assert.NotContains(t, cfg.Hooks, backupName)
 	assert.Equal(t, Hooks{
-		backupName: hookWith("before-select", []string{"fresh", "3d"}, func(h *Hook) {
+		backupName: hookWith("before-select", []string{freshCheck, "3d"}, func(h *Hook) {
 			h.Elevated, h.OnFailure, h.Remedy, h.RemedyElevated = true, HookAsk, []string{"backup"}, true
 		}),
 	}, cfg.Kernel.Hooks)
@@ -180,7 +180,7 @@ func TestLoadAcceptsEveryPlaceOfAKernelHook(t *testing.T) {
 	t.Parallel()
 
 	for _, step := range append([]string{RunName}, KernelStepNames()...) {
-		for _, when := range []string{"before", "after"} {
+		for _, when := range []string{hookBefore, hookAfter} {
 			place := when + "-" + step
 
 			cfg, err := Load(t.Context(), fstest.MapFS{
@@ -212,7 +212,7 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 			2, 1, keyKernelHookAt, `unknown hook place "before-update", ` + kernelSteps,
 		},
 		{
-			"no before or after", "[kernel.hooks.h]\nat = \"select\"\ncommand = [\"x\"]\n",
+			noBeforeOrAfter, "[kernel.hooks.h]\nat = \"select\"\ncommand = [\"x\"]\n",
 			2, 1, keyKernelHookAt, `unknown hook place "select", ` + kernelSteps,
 		},
 		{
@@ -229,7 +229,7 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 			3, 1, "kernel.hooks.h.command", emptyProgram,
 		},
 		{
-			"status 0", "[kernel.hooks.h]\nat = \"after-run\"\ncommand = [\"x\"]\non-failure = \"ask\"\n" +
+			remedyOfZero, "[kernel.hooks.h]\nat = \"after-run\"\ncommand = [\"x\"]\non-failure = \"ask\"\n" +
 				"remedy = [\"fix\"]\nremedy-status = [0]\n",
 			6, 1, "kernel.hooks.h.remedy-status", "exit status 0 is a check that passes",
 		},

@@ -66,6 +66,28 @@ const sbinGrubMkconfig = "usr/sbin/grub-mkconfig"
 // searches by default.
 const grubConfig = "/boot/grub/grub.cfg"
 
+// namingAsRoot returns the command line that lists, as root, the files of
+// GRUB's configuration that name the release whose regular expression is
+// release, and namingKind its kind, for portage.
+func namingAsRoot(release string) []string {
+	return []string{
+		sudo, "grep", "--recursive", "--files-with-matches", "--extended-regexp", "--regexp=" + releaseAlone(release),
+		"--", grubConfig,
+	}
+}
+
+// namingKind is the kind, for portage, of the command line of namingAsRoot.
+func namingKind(release string) string {
+	return sudo + " grep " + releaseAlone(release)
+}
+
+// releaseAlone is the regular expression of grep that matches the release
+// whose own regular expression is release alone: neither a letter, a digit
+// nor a dot before it, nor a letter, a digit, '-', '_' or '+' after it.
+func releaseAlone(release string) string {
+	return "(^|[^[:alnum:].])" + release + "($|[^[:alnum:]_+-])"
+}
+
 // grepAsRoot returns the command line that lists, as root, the files of
 // GRUB's configuration that hold text.
 func grepAsRoot(text string) []string {
@@ -328,6 +350,7 @@ func TestKernelUpgradesUnderYes(t *testing.T) {
 	sess.root = upgradeRoot()
 	sess.runner.outputs[kindOwners] = kernelPackage + "\n\t" + kernelTree + "\n" +
 		"sys-kernel/gentoo-sources-6.12.8\n\t/usr/src/linux-6.12.8-gentoo\n"
+	sess.runner.outputs[namingKind(`6\.12\.8-gentoo`)] = grubConfig + "\n"
 	sess.runner.outputs["sudo grep"] = grubConfig + "\n"
 	sess.keys.silent = true
 
@@ -408,7 +431,7 @@ func upgradeElevated(backup string) [][]string {
 		{sudo, "cp", "--archive", "--parents", "--", grubConfig, backup + "/bootloader"},
 		{sudo, makeProgram, "install"},
 		{sudo, "grub-mkconfig", "-o", grubConfig},
-		grepAsRoot("6.12.8-gentoo"),
+		namingAsRoot(`6\.12\.8-gentoo`),
 		grepAsRoot("initramfs-6.12.8-gentoo.img"),
 		{sudo, "emerge", "--noreplace", "sys-kernel/gentoo-sources:6.12.8", "sys-kernel/gentoo-sources:6.12.5"},
 	}

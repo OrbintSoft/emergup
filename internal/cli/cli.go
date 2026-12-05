@@ -61,6 +61,9 @@ commands:
   kernel         upgrade a kernel built from sources, step by step
     -y, --yes      take the usual answer to every question
     -p, --pretend  show the steps and what they would run, and run nothing
+  kernel revert  undo the last upgrade of a kernel, from the old kernel booted again
+    -y, --yes      take the usual answer to every question
+    -p, --pretend  show the steps and what they would run, and run nothing
   news           list the unread news items and offer to read them
     --all          list every news item, those read too, and ask nothing
   config check   validate the configuration files and report each problem
@@ -167,10 +170,10 @@ func Main(ctx context.Context, env Env, invokedAs string, args []string) int {
 // those arguments.
 func subcommands() map[string]func(ctx context.Context, env Env, prog string, args []string) int {
 	return map[string]func(ctx context.Context, env Env, prog string, args []string) int{
-		"run":    runCommand,
-		"kernel": kernelCommand,
-		"news":   newsCommand,
-		"config": configCommand,
+		"run":           runCommand,
+		commandOfKernel: kernelCommand,
+		"news":          newsCommand,
+		"config":        configCommand,
 	}
 }
 
@@ -244,9 +247,14 @@ func runCommand(ctx context.Context, env Env, prog string, args []string) int {
 }
 
 // kernelCommand runs `kernel`: the steps that upgrade a kernel built from
-// sources, one after the other, or with --pretend what they would do.
+// sources, one after the other, or with --pretend what they would do; or,
+// followed by revert, `kernel revert`.
 func kernelCommand(ctx context.Context, env Env, prog string, args []string) int {
-	options, valid := parseKernelOptions(env.Stderr, prog, args)
+	if len(args) > 0 && args[0] == revertCommand {
+		return kernelRevertCommand(ctx, env, prog, args[1:])
+	}
+
+	options, valid := parseKernelOptions(env.Stderr, prog, commandOfKernel, args)
 	if !valid {
 		return exitUsage
 	}
@@ -260,6 +268,30 @@ func kernelCommand(ctx context.Context, env Env, prog string, args []string) int
 		hooks: cfg.Kernel.Hooks,
 		steps: func(ctx context.Context, env pipeline.Env, assistant *ai.Assistant, runDir string) ([]pipeline.Step, error) {
 			return steps.Kernel(ctx, env, cfg, steps.Options{
+				ForceSync: false, Assistant: assistant, RunDir: runDir, Limits: limitsOf(cfg.AI.Investigation),
+			})
+		},
+	})
+}
+
+// kernelRevertCommand runs `kernel revert`: the steps that undo the last
+// upgrade of `kernel`, one after the other, or with --pretend what they
+// would do.
+func kernelRevertCommand(ctx context.Context, env Env, prog string, args []string) int {
+	options, valid := parseKernelOptions(env.Stderr, prog, commandOfKernel+" "+revertCommand, args)
+	if !valid {
+		return exitUsage
+	}
+
+	cfg, err := config.Load(ctx, env.Root)
+	if err != nil {
+		return reportProblems(env.Stderr, err)
+	}
+
+	return runOrPretend(ctx, env, cfg, options.yes, options.pretend, stepRun{
+		hooks: cfg.Kernel.Revert.Hooks,
+		steps: func(ctx context.Context, env pipeline.Env, assistant *ai.Assistant, runDir string) ([]pipeline.Step, error) {
+			return steps.KernelRevert(ctx, env, cfg, steps.Options{
 				ForceSync: false, Assistant: assistant, RunDir: runDir, Limits: limitsOf(cfg.AI.Investigation),
 			})
 		},
@@ -569,18 +601,25 @@ func parseFlags(stderr io.Writer, prog, command string, args []string, flags map
 	return true
 }
 
-// kernelOptions are the options of `kernel`.
+// commandOfKernel upgrades a kernel, and revertCommand, after it, undoes
+// the last upgrade.
+const (
+	commandOfKernel = "kernel"
+	revertCommand   = "revert"
+)
+
+// kernelOptions are the options of `kernel` and of `kernel revert`.
 type kernelOptions struct {
 	yes     bool
 	pretend bool
 }
 
-// parseKernelOptions reads the options of `kernel`; on a mistake it writes
-// it with the usage and returns false.
-func parseKernelOptions(stderr io.Writer, prog string, args []string) (kernelOptions, bool) {
+// parseKernelOptions reads the options of command, `kernel` or `kernel
+// revert`; on a mistake it writes it with the usage and returns false.
+func parseKernelOptions(stderr io.Writer, prog, command string, args []string) (kernelOptions, bool) {
 	options := kernelOptions{yes: false, pretend: false}
 
-	valid := parseFlags(stderr, prog, "kernel", args, map[string]*bool{
+	valid := parseFlags(stderr, prog, command, args, map[string]*bool{
 		"-y": &options.yes, "--yes": &options.yes, "-p": &options.pretend, "--pretend": &options.pretend,
 	})
 

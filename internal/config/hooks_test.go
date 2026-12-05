@@ -26,6 +26,14 @@ const keyRemedyStatus = "hooks.h.remedy-status"
 // placeBeforeUpdate is the place of snapshotHook.
 const placeBeforeUpdate = HookPlace("before-update")
 
+// Shared by the tests of the three tables of hooks: freshCheck is the
+// program of their backup checks, and the others name their cases.
+const (
+	freshCheck      = "fresh"
+	noBeforeOrAfter = "no before or after"
+	remedyOfZero    = "status 0"
+)
+
 // hookWith returns NewHook at place, running command, changed by change.
 func hookWith(place HookPlace, command []string, change func(*Hook)) Hook {
 	hook := NewHook()
@@ -82,7 +90,7 @@ func TestLoadReadsACheckWithItsRemedy(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	assert.Equal(t, hookWith("before-run", []string{"fresh", "20"}, func(h *Hook) {
+	assert.Equal(t, hookWith("before-run", []string{freshCheck, "20"}, func(h *Hook) {
 		h.Elevated, h.OnFailure, h.Remedy, h.RemedyElevated = true, HookAsk, []string{"redo-backup", "run"}, true
 		h.RemedyStatus, h.RemedyInteractiveOnly = []int{1, 3}, true
 	}), cfg.Hooks["backup"])
@@ -125,7 +133,7 @@ func TestLoadAcceptsEveryPlace(t *testing.T) {
 	t.Parallel()
 
 	for _, step := range append([]string{RunName}, StepNames()...) {
-		for _, when := range []string{"before", "after"} {
+		for _, when := range []string{hookBefore, hookAfter} {
 			place := when + "-" + step
 
 			cfg, err := Load(t.Context(), fstest.MapFS{
@@ -164,7 +172,7 @@ func TestLoadReportsWhereEachHookProblemIs(t *testing.T) {
 			2, 1, keyHookAt, `unknown hook place "before-upgrade", expected "before-" or "after-" followed by run`,
 		},
 		{
-			"no before or after", "[hooks.h]\nat = \"update\"\ncommand = [\"x\"]\n",
+			noBeforeOrAfter, "[hooks.h]\nat = \"update\"\ncommand = [\"x\"]\n",
 			2, 1, keyHookAt, `unknown hook place "update"`,
 		},
 		{
@@ -185,7 +193,7 @@ func TestLoadReportsWhereEachHookProblemIs(t *testing.T) {
 			5, 1, "hooks.h.remedy", emptyProgram,
 		},
 		{
-			"status 0", askingHook + "remedy-status = [1, 0]\n",
+			remedyOfZero, askingHook + "remedy-status = [1, 0]\n",
 			6, 1, keyRemedyStatus, "exit status 0 is a check that passes: list the statuses from 1 to 255",
 		},
 		{

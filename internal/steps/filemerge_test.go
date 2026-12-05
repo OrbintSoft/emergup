@@ -55,7 +55,7 @@ func write(root bool, file string) runner.Command {
 // read reads file, as root or as the invoking user, its content saved by
 // emergup.
 func read(root bool, file string) runner.Command {
-	return runner.Command{Args: []string{"cat", "--", file}, Mode: runner.Save, Root: root}
+	return runner.Command{Args: []string{catProgram, "--", file}, Mode: runner.Save, Root: root}
 }
 
 // sdiff is the default merge command, run as root or as the user.
@@ -148,7 +148,7 @@ func TestFileUpdatesLooksForNoBaseOfDispatchConfWithoutItsArchive(t *testing.T) 
 	run.cfg.DispatchConfArchive = ""
 
 	run.step(t).Run(t.Context(), run.env())
-	assert.Equal(t, []string{findProgram, fooConf, fooArchived, maxdepthFlag, "0", "-printf", "%y %p\n"},
+	assert.Equal(t, []string{findProgram, fooConf, fooArchived, maxdepthFlag, "0", printfFlag, "%y %p\n"},
 		run.runner.Commands()[3].Args)
 }
 

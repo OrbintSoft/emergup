@@ -54,7 +54,7 @@ var (
 func findImage(pattern string) runner.Command {
 	return runner.Command{
 		Args: []string{
-			findProgram, "-L", bootDir, maxdepthFlag, "1", nameFlag, pattern, "-type", "f", "-printf", `%s\n`,
+			findProgram, "-L", bootDir, maxdepthFlag, "1", nameFlag, pattern, "-type", "f", printfFlag, `%s\n`,
 		},
 		Mode: runner.Capture, Root: true,
 	}
@@ -275,13 +275,13 @@ func initramfsFailures() []initramfsFailure {
 			[]runner.Command{makeImage},
 		},
 		{
-			"when the command fails", func(run *kernelRun) { withDracut(run, "new image") },
+			commandFails, func(run *kernelRun) { withDracut(run, "new image") },
 			[]runnertest.Answer{exited(1)},
 			"dracut exited with status 1",
 			[]runner.Command{makeImage},
 		},
 		{
-			"when the command does not start", func(run *kernelRun) { withDracut(run, "new image") },
+			commandDoesNotStart, func(run *kernelRun) { withDracut(run, "new image") },
 			[]runnertest.Answer{{Err: errCannotStart}},
 			errCannotStart.Error(),
 			[]runner.Command{makeImage},
@@ -453,7 +453,7 @@ func TestInitramfsPretend(t *testing.T) {
 		lines  []string
 	}{
 		{
-			"with a command", func(run *kernelRun) { withDracut(run, "") }, nil,
+			withACommand, func(run *kernelRun) { withDracut(run, "") }, nil,
 			[]string{
 				"would run, as root, with the new kernel's release in place of {release}: " +
 					"dracut --force --kver '{release}'",

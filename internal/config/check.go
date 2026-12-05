@@ -245,7 +245,7 @@ func fileUpdatesRules() []valueRule {
 }
 
 // hookTable is a table of hooks, with the steps their places can name:
-// those of a run, or those of `emergup kernel`.
+// those of a run, of `emergup kernel` or of its revert.
 type hookTable struct {
 	prefix string
 	hooks  Hooks
@@ -268,6 +268,10 @@ func hookTables(cfg *Config, custom []string) []hookTable {
 		{
 			prefix: kernelHooksTable, hooks: cfg.Kernel.Hooks, steps: KernelStepNames(),
 			expected: kernelHookPlaceExpected(), example: "before-select",
+		},
+		{
+			prefix: kernelRevertHooksTable, hooks: cfg.Kernel.Revert.Hooks, steps: KernelRevertStepNames(),
+			expected: kernelRevertHookPlaceExpected(), example: "before-uninstall",
 		},
 	}
 }
@@ -896,12 +900,13 @@ func isVariableName(name string) bool {
 	})
 }
 
-// The tables of tables: those of the hooks of a run and of `emergup
-// kernel`, and of the custom steps.
+// The tables of tables: those of the hooks of a run, of `emergup kernel`
+// and of its revert, and of the custom steps.
 const (
-	hooksTable       = "hooks"
-	kernelHooksTable = "kernel.hooks"
-	customStepsTable = "custom-steps"
+	hooksTable             = "hooks"
+	kernelHooksTable       = "kernel.hooks"
+	kernelRevertHooksTable = "kernel.revert.hooks"
+	customStepsTable       = "custom-steps"
 )
 
 // anyName stands, in a key of the schema, for the name of an entry of a

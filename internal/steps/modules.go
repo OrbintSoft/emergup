@@ -82,17 +82,17 @@ func (s modulesStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome
 		return pipeline.Success()
 	}
 
-	return s.rebuild(ctx, env, packages, release)
+	return rebuildModules(ctx, env, s.config.RebuildCommand, packages, release)
 }
 
-// rebuild rebuilds the external modules of packages for the kernel of
-// release, and checks that each of them has modules for it.
-func (s modulesStep) rebuild(ctx context.Context, env pipeline.Env, packages []string, release string,
+// rebuildModules rebuilds the external modules of packages for the kernel
+// of release, running command as root, and checks that each of them has
+// modules for it.
+func rebuildModules(ctx context.Context, env pipeline.Env, command, packages []string, release string,
 ) pipeline.Outcome {
 	outcome := runCommand(ctx, env, runner.Command{
-		Args: s.config.RebuildCommand, Mode: runner.Stream, Root: true, Env: nil, Watch: nil, Into: nil, Stdin: nil,
-		Dir: "",
-	}, path.Base(s.config.RebuildCommand[0]))
+		Args: command, Mode: runner.Stream, Root: true, Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",
+	}, path.Base(command[0]))
 	if outcome.Status != pipeline.Succeeded {
 		return outcome
 	}

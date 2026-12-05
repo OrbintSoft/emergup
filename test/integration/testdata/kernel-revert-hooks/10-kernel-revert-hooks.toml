@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Hooks of `emergup kernel revert` before it and before its uninstall step,
+# and a hook of `emergup kernel` after its select step, which the revert,
+# with a select step of its own, does not run. Each one is the hook of the
+# tests, which records its context.
+
+[kernel.revert.hooks.backup]
+at = "before-run"
+command = ["/usr/local/bin/emergup-test-hook"]
+
+[kernel.revert.hooks.removing]
+at = "before-uninstall"
+command = ["/usr/local/bin/emergup-test-hook"]
+
+[kernel.hooks.chosen]
+at = "after-select"
+command = ["/usr/local/bin/emergup-test-hook"]

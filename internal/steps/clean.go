@@ -304,7 +304,7 @@ func (s cleanStep) removeTakenOut(ctx context.Context, env pipeline.Env, takenOu
 		nothing:     nothingToUnmerge,
 		nothingDone: "the depclean would remove none of the trees taken out of the world set",
 		question:    "Remove these kernel sources?",
-		goOn:        ui.Action{Key: 'y', Name: "remove them"},
+		goOn:        removeThem,
 		skip:        ui.Action{Key: 's', Name: "keep them"},
 		skipped: "the trees taken out of the world set stay installed: you chose to keep them, and the next " +
 			"depclean removes them",
@@ -537,11 +537,19 @@ func (s cleanStep) installedFiles(root fs.FS, release string) []string {
 
 		for _, entry := range entries {
 			name := entry.Name()
-			if strings.HasSuffix(name, "-"+release) || strings.Contains(name, "-"+release+".") {
+			if holdsRelease(name, release) {
 				files = append(files, path.Join(dir, name))
 			}
 		}
 	}
 
 	return files
+}
+
+// holdsRelease reports whether the file name holds the kernel release
+// after a dash, at its end or before a dot, as vmlinuz-<release> and
+// initramfs-<release>.img do; not a longer release that starts with it,
+// such as <release>-r1.
+func holdsRelease(name, release string) bool {
+	return strings.HasSuffix(name, "-"+release) || strings.Contains(name, "-"+release+".")
 }

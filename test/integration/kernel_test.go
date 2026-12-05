@@ -707,7 +707,8 @@ func TestKRN9_BootloaderUpdatesGrubsConfigurationForTheNewKernel(t *testing.T) {
 
 	log := ctr.runLog(tester, got.stdout)
 	assertInOrder(t, log, "sudo grub-mkconfig -o "+grubConfig+"\n",
-		"sudo grep --recursive --files-with-matches --fixed-strings --regexp="+newRelease+" -- "+grubConfig+"\n")
+		"sudo grep --recursive --files-with-matches --extended-regexp "+
+			"'--regexp=(^|[^[:alnum:].])6\\.12\\.8-emergup($|[^[:alnum:]_+-])' -- "+grubConfig+"\n")
 	assert.NotContains(t, got.stdout, grubHash)
 	assert.NotContains(t, log, grubHash, "GRUB's configuration never through emergup")
 	assert.Contains(t, ctr.exec(root, "", "cat", grubConfig).stdout, "linux /vmlinuz-"+newRelease+"\n")
@@ -740,7 +741,8 @@ func TestKRN9_TheBootloaderNamesTheNewKernelsInitramfs(t *testing.T) {
 }
 
 // KRN-9: a bootloader step without a command only checks, and fails when
-// no check file names the new kernel.
+// no check file names the new kernel: a longer release, such as
+// <release>-r1, does not name it.
 func TestKRN9_TheCheckFailsWhenNoCheckFileNamesTheNewKernel(t *testing.T) {
 	t.Parallel()
 
@@ -750,6 +752,8 @@ func TestKRN9_TheCheckFailsWhenNoCheckFileNamesTheNewKernel(t *testing.T) {
 	ctr.dropIns("kernel-bootloader-check")
 	ctr.withNewerSources()
 	ctr.withRunningConfig()
+	ctr.installText("menuentry 'Gentoo GNU/Linux, with Linux "+newRelease+"-r1' {\n\tlinux /vmlinuz-"+newRelease+
+		"-r1\n}\n", grubConfig)
 
 	got := ctr.emergup(commandKernel, "--yes")
 	require.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
