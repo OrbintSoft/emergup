@@ -26,9 +26,10 @@ type Investigating struct {
 // what the agent may do and sends the request, what it does is shown as it
 // does it; then its diagnosis, and its fix asked about one command at a
 // time. An answer that is no finding is shown as it came, and is the
-// action's error.
+// action's error. Once the agent has answered, sent says that the
+// conversation has the question's material.
 func (a *Assistant) investigate(subject string, investigating *Investigating, investigator Investigator,
-	conversation *Conversation,
+	conversation *Conversation, sent *bool,
 ) Help {
 	return Help{
 		Action: ui.Action{Key: 'i', Name: "investigate " + subject},
@@ -48,6 +49,8 @@ func (a *Assistant) investigate(subject string, investigating *Investigating, in
 			if err != nil {
 				return err //nolint:wrapcheck // A backend's error says what failed already.
 			}
+
+			*sent = true
 
 			found, err := ParseFinding(answer)
 			if err != nil {

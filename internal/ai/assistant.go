@@ -56,8 +56,11 @@ func (a *Assistant) Helps(subject string, request func(ctx context.Context) Requ
 
 // HelpsIn returns the AI actions of one question, as Helps does, in
 // conversation, which the actions of other questions may share: those of a
-// question go on from what was said at the questions before it, and a chat
-// that goes on from it sends nothing.
+// question go on from what was said at the questions before it. A chat
+// sends the question's material first, unless an action of the question
+// has sent it or the conversation has had its explanation, as when the
+// question is asked again: the conversation may have had other questions'
+// material alone.
 func (a *Assistant) HelpsIn(conversation *Conversation, subject string, request func(ctx context.Context) Request,
 	offers Offers,
 ) []Help {
@@ -65,21 +68,32 @@ func (a *Assistant) HelpsIn(conversation *Conversation, subject string, request 
 		return nil
 	}
 
+	sent := new(bool)
+
 	explain := Help{
 		Action: ui.Action{Key: 'e', Name: "explain " + subject},
 		Do: func(ctx context.Context) error {
-			return Ask(ctx, a.Menu, a.Backend, conversation, a.complete(ctx, request(ctx)), a.Extras)
+			material := request(ctx)
+
+			answered, err := Ask(ctx, a.Menu, a.Backend, conversation, a.complete(ctx, material), a.Extras)
+			if answered {
+				*sent = true
+
+				conversation.explainedIt(material)
+			}
+
+			return err
 		},
 	}
 
 	helps := []Help{explain}
 
 	if investigator, investigates := a.Backend.(Investigator); investigates && offers.Investigating != nil {
-		helps = append(helps, a.investigate(subject, offers.Investigating, investigator, conversation))
+		helps = append(helps, a.investigate(subject, offers.Investigating, investigator, conversation, sent))
 	}
 
 	if chatter, chats := a.Backend.(Chatter); chats {
-		helps = append(helps, a.chat(subject, request, chatter, conversation))
+		helps = append(helps, a.chat(subject, request, chatter, conversation, sent))
 	}
 
 	if offers.Proposing != nil {
@@ -94,21 +108,32 @@ func (a *Assistant) HelpsIn(conversation *Conversation, subject string, request 
 }
 
 // chat returns the c action of a question about subject, whose request
-// gives what to send, in conversation.
+// gives what to send, in conversation: unless sent says that an action of
+// the question has sent it, or the conversation has had its explanation,
+// the chat sends it first, once the user agrees, as Ask does; with nothing
+// sent, there is no chat.
 func (a *Assistant) chat(subject string, request func(ctx context.Context) Request, chatter Chatter,
-	conversation *Conversation,
+	conversation *Conversation, sent *bool,
 ) Help {
 	return Help{
 		Action: ui.Action{Key: 'c', Name: "chat about " + subject},
 		Do: func(ctx context.Context) error {
-			// A chat that goes on from the conversation sends nothing: no
-			// need to gather the request.
-			var sent Request
-			if !conversation.Started {
-				sent = a.complete(ctx, request(ctx))
+			if !*sent {
+				material := request(ctx)
+
+				if !conversation.hasExplained(material) {
+					answered, err := Ask(ctx, a.Menu, chatter, conversation, a.complete(ctx, material), a.Extras)
+					if err != nil || !answered {
+						return err
+					}
+
+					conversation.explainedIt(material)
+				}
+
+				*sent = true
 			}
 
-			return Chat(ctx, a.Menu, chatter, conversation, sent, a.Extras)
+			return chatter.Chat(ctx, conversation)
 		},
 	}
 }

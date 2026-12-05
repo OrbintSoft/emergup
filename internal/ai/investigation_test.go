@@ -211,3 +211,21 @@ func TestAnInvestigationGoesOnFromTheConversationOfTheQuestion(t *testing.T) {
 	assert.Equal(t, []string{resume, explained[1]}, sessionArgs(t, commands[1].Args),
 		"the investigation goes on from the explanation")
 }
+
+func TestAChatAfterAnInvestigationGoesOnFromIt(t *testing.T) {
+	t.Parallel()
+
+	run := newInvestigation(aFinding, 'y', 's')
+	run.claude.Script(runnertest.Answer{})
+
+	helps := run.helps(ai.Offers{Proposing: nil, Investigating: nil})
+	require.NoError(t, helps[1].Do(t.Context()))
+	require.NoError(t, helps[2].Do(t.Context()))
+
+	commands := run.claude.Commands()
+	require.Len(t, commands, 2)
+
+	investigated := sessionArgs(t, commands[0].Args)
+	assert.Equal(t, []string{program, safeMode, resume, investigated[1]}, commands[1].Args,
+		"the chat goes on from the investigation, sending nothing")
+}

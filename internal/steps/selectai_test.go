@@ -314,12 +314,13 @@ func TestSelectsAIActionsGoOnInTheConversationOfTheUpgrade(t *testing.T) {
 	step := run.step(t, selectName)
 	require.Equal(t, pipeline.Fail("eselect exited with status 1"), step.Run(t.Context(), run.env()))
 
-	run.runner.Script(printed(treesOwned))
+	run.runner.Script(printed(treesOwned), printed("/var/db/pkg\n"))
 	assert.Equal(t, pipeline.Abort(aborted), step.Run(t.Context(), run.env()), "run again after its failure")
 
 	require.Len(t, backend.conversations, 2)
 	assert.Equal(t, backend.conversations[0], backend.conversations[1], "the chat goes on from the explanation")
-	assert.Equal(t, 1, strings.Count(run.out.String(), "==> Send them to talking?"), "and sends nothing")
+	assert.Equal(t, 1, strings.Count(run.out.String(), "==> Send them to talking?"),
+		"and sends nothing, the material being the same")
 	assert.Contains(t, run.out.String(),
 		"==> Select the newest, "+newestTree+"? [Y/o/l/a/e/c/?] chat about what is new in "+newestTree+"\n")
 }

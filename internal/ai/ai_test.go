@@ -118,6 +118,35 @@ func TestTheRequestsAboutAConfigurationFileHaveTheirInstructions(t *testing.T) {
 	}
 }
 
+// flat returns text with each run of spaces and newlines made one space,
+// so that a sentence is found wherever the lines of instructions break.
+func flat(text string) string {
+	return strings.Join(strings.Fields(text), " ")
+}
+
+func TestTheRequestsAboutTheOptionsOfANewKernelHaveTheirInstructions(t *testing.T) {
+	t.Parallel()
+
+	options := ai.Part{Title: "The options of linux-6.12.8-gentoo", Text: "1 new option\n"}
+
+	explain := ai.ExplainKernelOptions(options)
+	assert.Contains(t, flat(explain.Instructions), "each new option: what it does")
+	assert.Contains(t, flat(explain.Instructions), "nothing you write is run")
+	assert.Equal(t, []ai.Part{options}, explain.Parts)
+
+	investigate := ai.InvestigateKernelOptions(options)
+	assert.Contains(t, flat(investigate.Instructions), "Investigate which values this system needs")
+	assert.Contains(t, investigate.Instructions, `"diagnosis"`)
+	assert.Contains(t, flat(investigate.Instructions), "No command may change the kernel's configuration")
+	assert.Equal(t, []ai.Part{options}, investigate.Parts)
+
+	for _, request := range []ai.Request{explain, investigate} {
+		assert.Contains(t, flat(request.Instructions),
+			"the options set in the running configuration and in the new one")
+		assert.Contains(t, flat(request.Instructions), "the hardware too, when the user added it")
+	}
+}
+
 func TestExplainingThePlansHasTheirInstructions(t *testing.T) {
 	t.Parallel()
 
@@ -397,6 +426,36 @@ func TestConfirmAddsTheExtras(t *testing.T) {
 		"what is added is listed, and cannot be added again; what fails is said")
 }
 
+func TestConfirmAddsTheHardwareWhenItCanBeAdded(t *testing.T) {
+	t.Parallel()
+
+	var asked []string
+
+	hardware := ai.Part{Title: "The hardware", Text: "00:02.0 VGA compatible controller\n"}
+	offered := extras(&asked)
+	offered.Hardware = func(context.Context) (ai.Part, error) {
+		asked = append(asked, "hardware")
+
+		return hardware, nil
+	}
+
+	menu, out := screen('h', 'y')
+
+	request, send, err := ai.Confirm(t.Context(), menu, "ask-ai", failure(), offered)
+	require.NoError(t, err)
+	assert.True(t, send)
+	assert.Equal(t, []string{"hardware"}, asked)
+	assert.Equal(t, append(failure().Parts, hardware), request.Parts)
+
+	assert.Equal(t, listed+"==> Send them to ask-ai? [Y/v/p/i/h/n/?] add the hardware\n"+
+		"==> To send to ask-ai:\n"+
+		"    emergup's instructions         14 lines\n"+
+		"    The failure report's summary    2 lines\n"+
+		"    The system (emerge --version)   1 line\n"+
+		"    The hardware                    1 line\n"+
+		"==> Send them to ask-ai? [Y/v/p/i/n/?] send them\n", out.String(), "h last of the parts to add")
+}
+
 func TestConfirmAbortsOnCtrlC(t *testing.T) {
 	t.Parallel()
 
@@ -415,9 +474,26 @@ func TestAskSendsWhatIsConfirmed(t *testing.T) {
 	menu, out := screen('y')
 
 	backend := ai.Command{Runner: &fake, Args: []string{askAI}}
-	require.NoError(t, ai.Ask(t.Context(), menu, backend, ai.NewConversation(), failure(), ai.Extras{}))
+	sent, err := ai.Ask(t.Context(), menu, backend, ai.NewConversation(), failure(), ai.Extras{})
+	require.NoError(t, err)
+	assert.True(t, sent)
 	assert.Equal(t, []string{failure().Text()}, fake.Inputs())
 	assert.True(t, strings.HasSuffix(out.String(), "send them\n==> The answer of ask-ai:\n"), "the answer is introduced")
+}
+
+func TestAskSaysThatNothingWasSentWhenTheBackendFails(t *testing.T) {
+	t.Parallel()
+
+	var fake runnertest.Fake
+
+	fake.Script(runnertest.Answer{Result: runner.Result{ExitCode: 3}})
+
+	menu, _ := screen('y')
+
+	backend := ai.Command{Runner: &fake, Args: []string{askAI}}
+	sent, err := ai.Ask(t.Context(), menu, backend, ai.NewConversation(), failure(), ai.Extras{})
+	require.EqualError(t, err, errNoAnswer.Error())
+	assert.False(t, sent, "no answer: the backend may not have it")
 }
 
 func TestAskSendsNothingUnconfirmed(t *testing.T) {
@@ -428,7 +504,9 @@ func TestAskSendsNothingUnconfirmed(t *testing.T) {
 	menu, out := screen('n')
 
 	backend := ai.Command{Runner: &fake, Args: []string{askAI}}
-	require.NoError(t, ai.Ask(t.Context(), menu, backend, ai.NewConversation(), failure(), ai.Extras{}))
+	sent, err := ai.Ask(t.Context(), menu, backend, ai.NewConversation(), failure(), ai.Extras{})
+	require.NoError(t, err)
+	assert.False(t, sent)
 	assert.Empty(t, fake.Commands())
 	assert.NotContains(t, out.String(), "The answer")
 }

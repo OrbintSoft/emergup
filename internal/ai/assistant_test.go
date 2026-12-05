@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -175,31 +176,153 @@ func TestTheAIActionsOfQuestionsGivenOneConversationShareIt(t *testing.T) {
 		gathered int
 	)
 
-	fake.Script(answered(events(aSession, "It dies.")), runnertest.Answer{}, answered(events(aSession, "Again.")))
+	fake.Script(answered(events(aSession, "It dies.")), answered(events(aSession, "The next one.")),
+		runnertest.Answer{}, runnertest.Answer{}, answered(events(aSession, "Again.")))
 
-	menu, _ := screen('y', 'y')
+	menu, _ := screen('y', 'y', 'y')
 	backend, _ := claude(&fake)
 	helper := assistant(backend, menu)
 	conversation := ai.NewConversation()
 
 	require.NoError(t, helper.HelpsIn(conversation, subject, summary(&gathered), ai.Offers{})[0].Do(t.Context()))
 
-	next := helper.HelpsIn(conversation, subject, summary(&gathered), ai.Offers{})
+	next := helper.HelpsIn(conversation, subject, func(context.Context) ai.Request {
+		gathered++
+
+		return ai.ExplainFailure(ai.Part{Title: "The next failure", Text: "It dies again.\n"})
+	}, ai.Offers{})
+	require.NoError(t, next[1].Do(t.Context()))
 	require.NoError(t, next[1].Do(t.Context()))
 	require.NoError(t, next[0].Do(t.Context()))
 
 	commands := fake.Commands()
-	require.Len(t, commands, 3)
+	require.Len(t, commands, 5)
 	assert.Equal(t, []string{startSession, conversation.ID}, sessionArgs(t, commands[0].Args))
 	assert.Equal(t, []string{resume, conversation.ID}, sessionArgs(t, commands[1].Args),
 		"the chat of the next question goes on from the explanation of the first")
-	assert.Equal(t, []string{resume, conversation.ID}, sessionArgs(t, commands[2].Args),
-		"and so does its explanation")
-	assert.Equal(t, 2, gathered, "the chat sends nothing")
+	assert.Contains(t, commands[1].Args, "-p", "sending the next question's material first")
+	assert.Equal(t, []string{program, safeMode, resume, conversation.ID}, commands[2].Args, "then the chat")
+	assert.Equal(t, []string{program, safeMode, resume, conversation.ID}, commands[3].Args,
+		"a chat once the material is sent sends nothing")
+	assert.Equal(t, []string{resume, conversation.ID}, sessionArgs(t, commands[4].Args))
+	assert.Contains(t, commands[4].Args, "-p", "an explanation sends the material every time")
+	assert.Equal(t, 3, gathered)
 
 	var none *ai.Assistant
 	assert.Empty(t, none.HelpsIn(conversation, subject, summary(&gathered), ai.Offers{}),
 		"without an assistant, no AI action")
+}
+
+func TestAQuestionAskedAgainWithTheSameMaterialChatsWithoutSendingIt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		first  int
+		script []runnertest.Answer
+	}{
+		{"once explained", 0, []runnertest.Answer{answered(events(aSession, "It dies.")), {}}},
+		{"once a chat sent it", 1, []runnertest.Answer{answered(events(aSession, "It dies.")), {}, {}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				fake     runnertest.Fake
+				gathered int
+			)
+
+			fake.Script(tt.script...)
+
+			menu, out := screen('y')
+			backend, _ := claude(&fake)
+			helper := assistant(backend, menu)
+			conversation := ai.NewConversation()
+
+			first := helper.HelpsIn(conversation, subject, summary(&gathered), ai.Offers{})
+			require.NoError(t, first[tt.first].Do(t.Context()))
+			require.NoError(t, helper.HelpsIn(conversation, subject, summary(&gathered), ai.Offers{})[1].Do(t.Context()))
+
+			commands := fake.Commands()
+			require.Len(t, commands, len(tt.script))
+			assert.Equal(t, []string{program, safeMode, resume, conversation.ID}, commands[len(commands)-1].Args,
+				"the chat goes on from the same material")
+			assert.Equal(t, 1, strings.Count(out.String(), "==> Send them to claude?"), "and sends nothing")
+			assert.Equal(t, 2, gathered, "gathered to be compared")
+		})
+	}
+}
+
+func TestAChatAfterAnExplanationNotSentSendsTheMaterial(t *testing.T) {
+	t.Parallel()
+
+	var fake runnertest.Fake
+
+	fake.Script(answered(events(aSession, "It dies.")))
+
+	backend, _ := claude(&fake)
+	menu, out := screen('n', 'y')
+
+	helps := assistant(backend, menu).HelpsIn(&ai.Conversation{ID: aSession, Started: true}, subject,
+		summary(new(int)), ai.Offers{})
+	require.NoError(t, helps[0].Do(t.Context()))
+	require.NoError(t, helps[1].Do(t.Context()))
+
+	commands := fake.Commands()
+	require.Len(t, commands, 2, "the material, then the chat")
+	assert.Contains(t, commands[0].Args, "-p")
+	assert.Equal(t, 2, strings.Count(out.String(), "==> Send them to claude?"))
+}
+
+func TestAChatSendsTheMaterialOfItsQuestionFirst(t *testing.T) {
+	t.Parallel()
+
+	var (
+		fake     runnertest.Fake
+		gathered int
+	)
+
+	fake.Script(answered(events(aSession, "It dies.")))
+
+	backend, _ := claude(&fake)
+	menu, out := screen('y')
+
+	helps := assistant(backend, menu).Helps(subject, summary(&gathered), ai.Offers{})
+	require.NoError(t, helps[1].Do(t.Context()))
+
+	commands := fake.Commands()
+	require.Len(t, commands, 2, "the request, then the chat")
+	assert.Contains(t, commands[0].Args, "-p")
+	assert.Equal(t, []string{program, safeMode, resume, sessionArgs(t, commands[0].Args)[1]}, commands[1].Args)
+	assert.Contains(t, out.String(), "==> Send them to claude? [Y/v/n/?] send them\n==> The answer of claude:\n")
+	assert.Equal(t, 1, gathered)
+}
+
+func TestNoChatWithoutTheMaterial(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		conversation *ai.Conversation
+	}{
+		{"in a new conversation", ai.NewConversation()},
+		{"in one that another question started", &ai.Conversation{ID: aSession, Started: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var fake runnertest.Fake
+
+			backend, _ := claude(&fake)
+			menu, _ := screen('n')
+
+			helps := assistant(backend, menu).HelpsIn(tt.conversation, subject, summary(new(int)), ai.Offers{})
+			require.NoError(t, helps[1].Do(t.Context()))
+			assert.Empty(t, fake.Commands(), "the user sent nothing: no chat")
+		})
+	}
 }
 
 // errNoAnswer is the error of an AI action whose backend gave no answer.

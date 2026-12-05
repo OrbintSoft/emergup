@@ -1831,11 +1831,27 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
       - the integration image has a stand-in of dracut, as it has of
         `grub-mkconfig`; a test takes it away and sees the run end at the
         start, others put one that fails in its place.
-- [ ] **11.7b** `configure`'s `e`, `i` and `c` (AI-16), in the upgrade's
+- [x] **11.7b** `configure`'s `e`, `i` and `c` (AI-16), in the upgrade's
       conversation: the new, removed and changed options with their help,
-      the two configurations' set options; `i` reads both trees besides
-      `[ai.investigation]`'s directories; `h`, at the question before
-      sending, adds the hardware (`lspci -k`, `lsmod`).
+      as `o` lists them, and the two configurations' set options; `i`
+      reads both trees besides `[ai.investigation]`'s directories; `h`, at
+      the question before sending, adds the hardware (`lspci -k`,
+      `lsmod`). Settled with the maintainer on 2026-12-05, a PR of its own
+      after 11.7a2's:
+      - in the upgrade's conversation, `c` at a question whose material
+        the conversation has not had yet sends it first, as an
+        explanation, asked about as always, then opens the chat, as it
+        does on a new conversation; it no longer resumes the conversation
+        sending nothing;
+      - `h` runs `lspci -k` and `lsmod` as the invoking user; one that is
+        not installed is said and left out;
+      - `i` proposes no command that changes the configuration: it says
+        the values it finds, which `d` (11.7c) applies;
+      - found while writing it: the conversation remembers the
+        explanations it has had, so that a question asked again with the
+        same material, as `select` run again after a failure, chats
+        without sending it again; after `t` the material differs, and is
+        sent.
 - [ ] **11.7c** `configure`'s `d` (AI-16): the values the AI proposes,
       shown as the differences they make to `.config` with
       `diff-command`, applied as root with one answer (`scripts/config`),
