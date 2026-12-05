@@ -24,7 +24,7 @@ type revertBootloaderStep struct {
 }
 
 // Name implements pipeline.Step.
-func (revertBootloaderStep) Name() string { return "bootloader" }
+func (revertBootloaderStep) Name() string { return bootloaderName }
 
 // Title implements pipeline.Step.
 func (s revertBootloaderStep) Title() string {

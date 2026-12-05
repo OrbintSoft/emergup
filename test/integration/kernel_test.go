@@ -816,6 +816,8 @@ func TestKRN12_AFailureAfterTheInstallPutsGrubsConfigurationBack(t *testing.T) {
 		putBack+grubConfig+"; once the failure is fixed, run emergup kernel again\n", "==> The run failed after ")
 	assert.Contains(t, ctr.runLog(tester, got.stdout), "sudo cp --archive -- "+saved+" "+grubConfig+"\n")
 
+	assert.NotContains(t, got.stdout, "reboot", "the old kernel boots (KRN-11)")
+
 	restored := ctr.exec(root, "", "cat", grubConfig).stdout
 	assert.Equal(t, ctr.exec(root, "", "cat", saved).stdout, restored, "as install saved it")
 	assert.NotContains(t, restored, newRelease, "the new kernel is not the one GRUB boots")
@@ -850,7 +852,8 @@ func TestKRN12_ADirectoryIsPutBackWithoutWhatTheInstallAdded(t *testing.T) {
 
 // KRN-12: a run stopped once the bootloader's files were saved, here at
 // the end of its input at the question of initramfs, puts nothing back,
-// and says where the files are.
+// and says where the files are; KRN-11: the new kernel installed, its
+// summary says how to go back.
 func TestKRN12_AStoppedRunSaysWhereTheBootloadersFilesAre(t *testing.T) {
 	t.Parallel()
 
@@ -869,7 +872,9 @@ func TestKRN12_AStoppedRunSaysWhereTheBootloadersFilesAre(t *testing.T) {
 	dir := ctr.upgradeBackup() + "/bootloader"
 	assertInOrder(t, got.stdout, "==> [8/10] initramfs: check the new kernel's initramfs\n",
 		"==> the run stopped once the bootloader's files were saved: the bootloader may boot the new kernel; "+
-			"its files from before the install are in "+dir+"\n", "==> The run was stopped after ")
+			"its files from before the install are in "+dir+"\n", "==> Summary\n",
+		"==> if the new kernel, "+newRelease+", does not boot, boot the old one, "+kernelRelease+", and run emergup "+
+			"kernel revert\n==> The run was stopped after ")
 	assert.NotContains(t, ctr.runLog(tester, got.stdout), "sudo cp --archive -- ", "nothing put back")
 }
 

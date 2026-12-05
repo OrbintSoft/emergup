@@ -1740,11 +1740,21 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         (KRN-9) now matches it so too. Settled on 2026-12-05.
       - The revert refuses a bootloader that is not set up before any
         hook, as the upgrade does.
-- [ ] **11.6b** The end of `emergup kernel` (KRN-11): reboot into which
+- [x] **11.6b** The end of `emergup kernel` (KRN-11): reboot into which
       release, the running kernel's external modules left in place
       without a package, and how to go back with `emergup kernel revert`.
-      A PR of its own, after 11.6; settled with the maintainer on
-      2026-12-05.
+      A PR of its own, after 11.6. Settled with the maintainer on
+      2026-12-05: said once `install` succeeded and no step from it on
+      failed, and, for how to go back, by a run stopped once the kernel
+      was installed too; a `bootloader` skipped at its question is said;
+      in the summary, after the notes of the steps, so that it is the last
+      thing read and is in the log.
+      - `Concluding.Conclude` returns notes, kept apart in the step's
+        report (`Conclusions`), which the summary writes after the notes
+        of every step.
+      - The install step's conclusion no longer depends on the
+        bootloader's files saved: with `bootloader` off, as for rEFInd,
+        the end still says to reboot.
 - [ ] **11.7** The AI (`select`'s `e`; `configure`'s `e`, `d`, `i`, `c`;
       the failed steps), and the hint of `emergup run`.
 

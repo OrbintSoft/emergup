@@ -23,7 +23,10 @@ type modulesStep struct {
 }
 
 // Name implements pipeline.Step.
-func (modulesStep) Name() string { return "modules" }
+func (modulesStep) Name() string { return modulesName }
+
+// modulesName names the modules step, of the upgrade and of the revert.
+const modulesName = "modules"
 
 // Title implements pipeline.Step.
 func (modulesStep) Title() string { return "install the new kernel's modules" }

@@ -55,7 +55,7 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 
 	upgrade := &kernelUpgrade{
 		running: running, tree: chosen, backup: "", record: nil, modules: nil, modulesFound: false, saved: false,
-		bootloaderSaved: nil, initramfs: "",
+		bootloaderSaved: nil, installed: "", initramfs: "",
 	}
 
 	return []pipeline.Step{
@@ -100,6 +100,9 @@ type kernelUpgrade struct {
 	// are those bootloader's files, nil when there were none.
 	saved           bool
 	bootloaderSaved []string
+	// installed is the release of the new kernel once install has
+	// installed it, "" until then.
+	installed string
 	// initramfs is the new kernel's initramfs, "" until the initramfs
 	// step has found it there.
 	initramfs string

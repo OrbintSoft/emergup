@@ -38,7 +38,11 @@ type bootloaderStep struct {
 }
 
 // Name implements pipeline.Step.
-func (bootloaderStep) Name() string { return "bootloader" }
+func (bootloaderStep) Name() string { return bootloaderName }
+
+// bootloaderName names the bootloader step, of the upgrade and of the
+// revert.
+const bootloaderName = "bootloader"
 
 // Title implements pipeline.Step.
 func (s bootloaderStep) Title() string {

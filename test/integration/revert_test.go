@@ -29,12 +29,26 @@ func undoing(backup string) string {
 }
 
 // upgradedKernel upgrades the running kernel to newRelease with emergup
-// kernel --yes, and leaves the system as the revert finds it once the new
-// kernel did not boot: the old one running, its image in /boot, and the
-// module of emergup-test/kernel-module, built for the running kernel,
-// then rebuilt for the new one, so that Portage owns the new kernel's. It
-// returns the directory of the upgrade's backup.
+// kernel --yes, from the system of readyToUpgrade, and leaves it as the
+// revert finds it once the new kernel did not boot: the old one running,
+// and the module of emergup-test/kernel-module rebuilt for the new one,
+// so that Portage owns the new kernel's. It returns the directory of the
+// upgrade's backup.
 func (c *container) upgradedKernel() string {
+	c.t.Helper()
+
+	c.readyToUpgrade()
+
+	got := c.emergup(commandKernel, "--yes")
+	require.Equal(c.t, 0, got.code, "the upgrade's exit status, with the output:\n%s%s", got.stdout, got.stderr)
+
+	return c.upgradeBackup()
+}
+
+// readyToUpgrade sets up a system whose running kernel, with its image in
+// /boot and the module of emergup-test/kernel-module built for it, has
+// newer sources to upgrade to.
+func (c *container) readyToUpgrade() {
 	c.t.Helper()
 
 	c.runKernel(kernelRelease, kernelTree)
@@ -47,11 +61,6 @@ func (c *container) upgradedKernel() string {
 	c.publishTree("snapshot-module")
 	c.withNewerSources()
 	c.root("emerge", "--quiet", "emergup-test/kernel-module")
-
-	got := c.emergup(commandKernel, "--yes")
-	require.Equal(c.t, 0, got.code, "the upgrade's exit status, with the output:\n%s%s", got.stdout, got.stderr)
-
-	return c.upgradeBackup()
 }
 
 // KRN-14: emergup kernel revert, from the old kernel, undoes the last
