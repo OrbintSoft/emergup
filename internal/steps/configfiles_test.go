@@ -31,6 +31,8 @@ const (
 	findProgram         = "find"
 	maxdepthFlag        = "-maxdepth"
 	nameFlag            = "-name"
+	printfFlag          = "-printf"
+	catProgram          = "cat"
 )
 
 // The commands of the config-files step.

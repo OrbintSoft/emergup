@@ -59,7 +59,9 @@ func TestExampleMainFileDocumentsEveryDefault(t *testing.T) {
 	// The custom steps and the hooks have no defaults: the file shows an
 	// example of each instead.
 	for key, typ := range schemaKeys(reflect.TypeFor[Config]()) {
-		isExample := slices.ContainsFunc([]string{customStepsTable, hooksTable, kernelHooksTable}, func(table string) bool {
+		isExample := slices.ContainsFunc([]string{
+			customStepsTable, hooksTable, kernelHooksTable, kernelRevertHooksTable,
+		}, func(table string) bool {
 			return key == table || strings.HasPrefix(key, table+".")
 		})
 		if !isExample && (typ.Kind() != reflect.Struct || isTextValue(typ)) {

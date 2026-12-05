@@ -68,7 +68,7 @@ func kindsOf(files ...string) runner.Command {
 		args = append(args, file, archiveDir+file, dispatchConfArchive+file+".dist")
 	}
 
-	args = append(args, maxdepthFlag, "0", "-printf", "%y %p\n")
+	args = append(args, maxdepthFlag, "0", printfFlag, "%y %p\n")
 
 	return runner.Command{Args: args, Mode: runner.Capture, Root: true}
 }

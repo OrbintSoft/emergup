@@ -20,10 +20,19 @@ type Config struct {
 }
 
 // Kernel is the configuration of `emergup kernel`, which upgrades a kernel
-// built from sources: its steps, and its hooks, apart from those of a run.
+// built from sources: its steps, and its hooks, apart from those of a run,
+// and its revert.
 type Kernel struct {
-	Steps KernelSteps `toml:"steps"`
-	Hooks Hooks       `toml:"hooks"`
+	Steps  KernelSteps  `toml:"steps"`
+	Hooks  Hooks        `toml:"hooks"`
+	Revert KernelRevert `toml:"revert"`
+}
+
+// KernelRevert is the configuration of `emergup kernel revert`, which
+// undoes the last upgrade: its hooks, apart from those of the upgrade. Its
+// steps take the commands and directories of the upgrade's.
+type KernelRevert struct {
+	Hooks Hooks `toml:"hooks"`
 }
 
 // KernelSteps holds the steps of `emergup kernel`, in the order it performs
@@ -610,7 +619,8 @@ func defaultKernel() Kernel {
 			},
 			Clean: KernelClean{Step: Step{Enabled: true, Command: []string{emerge}}, Keep: kernelsKept, Cleaner: []string{}},
 		},
-		Hooks: Hooks{},
+		Hooks:  Hooks{},
+		Revert: KernelRevert{Hooks: Hooks{}},
 	}
 }
 

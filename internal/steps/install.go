@@ -160,19 +160,14 @@ func (s installStep) makeBackup(ctx context.Context, env pipeline.Env) pipeline.
 // backup, as root: a directory such as the EFI system partition may be
 // root's alone.
 func (s installStep) list(ctx context.Context, env pipeline.Env) pipeline.Outcome {
-	var listing bytes.Buffer
-
-	outcome := runCommand(ctx, env, runner.Command{
-		Args: append([]string{findProgram}, s.config.ListedDirs...), Mode: runner.Save, Root: true, Env: nil,
-		Watch: nil, Into: &listing, Stdin: nil, Dir: "",
-	}, findProgram)
+	listing, outcome := listUnder(ctx, env, s.config.ListedDirs)
 	if outcome.Status != pipeline.Succeeded {
 		return outcome
 	}
 
 	file := path.Join(s.upgrade.backup, filesBeforeInstall)
 
-	saved := saveAsRoot(ctx, env, listing.Bytes(), file, ownerOnly)
+	saved := saveAsRoot(ctx, env, listing, file, ownerOnly)
 	if saved.Status != pipeline.Succeeded {
 		return saved
 	}
@@ -180,6 +175,20 @@ func (s installStep) list(ctx context.Context, env pipeline.Env) pipeline.Outcom
 	env.Printer.Info("the files under " + s.listedDirs() + " are listed in " + file)
 
 	return pipeline.Success()
+}
+
+// listUnder lists the files under dirs as root, as find prints them: a
+// directory such as the EFI system partition may be root's alone. The
+// listing goes neither to the terminal nor to the log.
+func listUnder(ctx context.Context, env pipeline.Env, dirs []string) ([]byte, pipeline.Outcome) {
+	var listing bytes.Buffer
+
+	outcome := runCommand(ctx, env, runner.Command{
+		Args: append([]string{findProgram}, dirs...), Mode: runner.Save, Root: true, Env: nil, Watch: nil,
+		Into: &listing, Stdin: nil, Dir: "",
+	}, findProgram)
+
+	return listing.Bytes(), outcome
 }
 
 // saveBootloader copies files, the bootloader's files that are there, into

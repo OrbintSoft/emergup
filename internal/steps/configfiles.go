@@ -34,6 +34,19 @@ const pendingPattern = "._cfg????_*"
 // findProgram finds files, and lists those under directories.
 const findProgram = "find"
 
+// maxDepthOption, nameOption and printfOption are options of find: how
+// deep it goes below the paths it is given, the name of the files it
+// finds, and what it prints of each.
+const (
+	maxDepthOption = "-maxdepth"
+	nameOption     = "-name"
+	printfOption   = "-printf"
+)
+
+// recursiveOption is the option of grep and rm that goes into the
+// directories they are given.
+const recursiveOption = "--recursive"
+
 // pendingName matches the name of a pending update, and gives the name of
 // the file it would replace.
 var pendingName = regexp.MustCompile(`^\._cfg[0-9]{4}_(.+)$`)
@@ -225,10 +238,10 @@ func findPending(ctx context.Context, run runner.Runner, dirs []string, shallow 
 
 	command := append([]string{findProgram}, dirs...)
 	if shallow {
-		command = append(command, "-maxdepth", "1")
+		command = append(command, maxDepthOption, "1")
 	}
 
-	command = append(command, "-name", pendingPattern, "-print")
+	command = append(command, nameOption, pendingPattern, "-print")
 
 	result, err := run.Run(ctx, runner.Command{
 		Args: command, Mode: runner.Capture, Root: true, Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",

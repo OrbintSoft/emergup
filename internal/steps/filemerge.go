@@ -347,7 +347,7 @@ func (s *settler) install(ctx context.Context, file fileToSettle, work mergeWork
 func (s *settler) read(ctx context.Context, root bool, file string) ([]byte, pipeline.Outcome, bool) {
 	var content bytes.Buffer
 
-	command := []string{"cat", "--", file}
+	command := []string{catProgram, "--", file}
 
 	outcome := runCommand(ctx, s.env, runner.Command{
 		Args: command, Mode: runner.Save, Root: root, Env: nil, Watch: nil, Into: &content, Stdin: nil, Dir: "",

@@ -112,6 +112,7 @@ func apply(fsys fs.FS, name string, cfg *Config, origins *Origins) []*Error {
 	addTables(&cfg.CustomSteps, set.CustomSteps, NewCustomStep)
 	addTables(&cfg.Hooks, set.Hooks, NewHook)
 	addTables(&cfg.Kernel.Hooks, set.Kernel.Hooks, NewHook)
+	addTables(&cfg.Kernel.Revert.Hooks, set.Kernel.Revert.Hooks, NewHook)
 
 	err = toml.NewDecoder(bytes.NewReader(data)).Decode(cfg)
 	if err != nil {
@@ -128,6 +129,7 @@ func apply(fsys fs.FS, name string, cfg *Config, origins *Origins) []*Error {
 	origins.setTablesBy(file, customStepsTable, maps.Keys(set.CustomSteps))
 	origins.setTablesBy(file, hooksTable, maps.Keys(set.Hooks))
 	origins.setTablesBy(file, kernelHooksTable, maps.Keys(set.Kernel.Hooks))
+	origins.setTablesBy(file, kernelRevertHooksTable, maps.Keys(set.Kernel.Revert.Hooks))
 
 	return nil
 }

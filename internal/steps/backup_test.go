@@ -122,6 +122,13 @@ func record(t *testing.T, text string) map[string]any {
 // recordOf returns the record of the upgrade of kernelBackupRun, decoded,
 // with the release of the new kernel, unless it is "".
 func recordOf(release string) map[string]any {
+	return recordFrom(runningRelease, release)
+}
+
+// recordFrom returns the record of an upgrade from the kernel whose release
+// is running, of the package and slot of the running kernel of the tests,
+// decoded, with the release of the new kernel, unless it is "".
+func recordFrom(running, release string) map[string]any {
 	newKernel := map[string]any{
 		treeKey: "/usr/src/" + newestTree, "package": "sys-kernel/gentoo-sources-6.12.8", "slot": newSlot,
 	}
@@ -133,7 +140,7 @@ func recordOf(release string) map[string]any {
 		"started": now,
 		"config":  procConfig,
 		"running": map[string]any{
-			"release": runningRelease, treeKey: runningTree, "package": runningPackage, "slot": "6.12.5",
+			"release": running, treeKey: "/usr/src/linux-" + running, "package": runningPackage, "slot": runningVersion,
 		},
 		"new": newKernel,
 	}

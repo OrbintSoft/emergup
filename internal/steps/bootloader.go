@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/OrbintSoft/emergup/internal/config"
@@ -18,19 +19,19 @@ import (
 // grepProgram searches the bootloader's files for the new kernel.
 const grepProgram = "grep"
 
-// ErrBootloaderNotSetUp is the error of `emergup kernel` when its
-// bootloader step, turned on, cannot run on the system: its command is not
-// installed, or none of its check files is there.
+// ErrBootloaderNotSetUp is the error of `emergup kernel`, and of its
+// revert, when its bootloader step, turned on, cannot run on the system:
+// its command is not installed, or none of its check files is there.
 var ErrBootloaderNotSetUp = errors.New("set up [kernel.steps.bootloader] for the system's bootloader, " +
 	"or turn the step off")
 
 // bootloaderStep updates the bootloader's configuration for the kernel
 // installed, its command run as root, when one is configured; then one of
 // the check files, or of the files under a check directory, must name the
-// new release and, when the new kernel has one, its initramfs. The files
-// are searched as root, since grub.cfg can hold GRUB's password hash and
-// an EFI system partition may be root's alone: only their names are
-// shown and logged.
+// new release, as filesNaming finds it, and, when the new kernel has one,
+// its initramfs. The files are searched as root, since grub.cfg can hold
+// GRUB's password hash and an EFI system partition may be root's alone:
+// only their names are shown and logged.
 type bootloaderStep struct {
 	config  config.KernelBootloader
 	upgrade *kernelUpgrade
@@ -75,29 +76,46 @@ func (s bootloaderStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outc
 		return pipeline.Fail(err.Error())
 	}
 
-	if len(s.config.Command) > 0 {
-		outcome := runCommand(ctx, env, runner.Command{
-			Args: s.config.Command, Mode: runner.Stream, Root: true, Env: nil, Watch: nil, Into: nil, Stdin: nil,
-			Dir: "",
-		}, path.Base(s.config.Command[0]))
-		if outcome.Status != pipeline.Succeeded {
-			return outcome
-		}
+	if outcome := runBootloaderCommand(ctx, env, s.config.Command); outcome.Status != pipeline.Succeeded {
+		return outcome
 	}
 
 	return s.check(ctx, env, release)
+}
+
+// runBootloaderCommand runs command, which updates the bootloader's
+// configuration, as root, when there is one.
+func runBootloaderCommand(ctx context.Context, env pipeline.Env, command []string) pipeline.Outcome {
+	if len(command) == 0 {
+		return pipeline.Success()
+	}
+
+	return runCommand(ctx, env, runner.Command{
+		Args: command, Mode: runner.Stream, Root: true, Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",
+	}, path.Base(command[0]))
+}
+
+// presentCheckFiles returns the check files that are there, as
+// presentFiles sees them, or a failure when none is.
+func presentCheckFiles(root fs.FS, checkFiles []string) ([]string, pipeline.Outcome) {
+	files, _ := presentFiles(root, checkFiles)
+	if len(files) == 0 {
+		return nil, pipeline.Fail("none of the check files is there: " + strings.Join(checkFiles, ", "))
+	}
+
+	return files, pipeline.Success()
 }
 
 // check checks that one of the check files that are there names the new
 // kernel, of release, and, when it has one, its initramfs, in the same
 // file.
 func (s bootloaderStep) check(ctx context.Context, env pipeline.Env, release string) pipeline.Outcome {
-	files, _ := presentFiles(env.Root, s.config.CheckFiles)
-	if len(files) == 0 {
-		return pipeline.Fail("none of the check files is there: " + strings.Join(s.config.CheckFiles, ", "))
+	files, outcome := presentCheckFiles(env.Root, s.config.CheckFiles)
+	if outcome.Status != pipeline.Succeeded {
+		return outcome
 	}
 
-	naming, err := filesHolding(ctx, env.Runner, release, files)
+	naming, err := filesNaming(ctx, env.Runner, release, files)
 	if err != nil {
 		return pipeline.Fail(err.Error())
 	}
@@ -202,14 +220,53 @@ func anyPresent(root fs.FS, files []string) bool {
 }
 
 // filesHolding returns the files, of files and of the files under those
-// that are directories, that hold text, searched as root; only their
-// names reach the terminal and the log. What grep could not read, it says
-// on its standard error; what it found in the others still counts.
+// that are directories, that hold text, searched as root, as filesMatching
+// does.
 func filesHolding(ctx context.Context, run runner.Runner, text string, files []string) ([]string, error) {
+	return filesMatching(ctx, run, files, "--fixed-strings", "--regexp="+text)
+}
+
+// filesNaming returns the files, of files and of the files under those
+// that are directories, that name the kernel release, searched as root,
+// as filesMatching does: a file names it when it holds it with neither a
+// letter, a digit nor a dot before it, nor a letter, a digit, '-', '_' or
+// '+' after it, so that vmlinuz-<release> and initramfs-<release>.img name
+// it, and a longer release, such as <release>-r1, does not.
+func filesNaming(ctx context.Context, run runner.Runner, release string, files []string) ([]string, error) {
+	return filesMatching(ctx, run, files, "--extended-regexp", "--regexp="+releasePattern(release))
+}
+
+// releasePattern returns the extended regular expression of grep that
+// matches release alone, as filesNaming takes it.
+func releasePattern(release string) string {
+	return "(^|[^[:alnum:].])" + quoteExtended(release) + "($|[^[:alnum:]_+-])"
+}
+
+// quoteExtended returns the extended regular expression that matches text:
+// text, with a backslash before each character special in one.
+func quoteExtended(text string) string {
+	var quoted strings.Builder
+
+	for _, char := range text {
+		if strings.ContainsRune(`.[\()*+?{|^$`, char) {
+			quoted.WriteByte('\\')
+		}
+
+		quoted.WriteRune(char)
+	}
+
+	return quoted.String()
+}
+
+// filesMatching returns the files, of files and of the files under those
+// that are directories, in which grep finds what the options match say,
+// searched as root; only their names reach the terminal and the log. What
+// grep could not read, it says on its standard error; what it found in
+// the others still counts.
+func filesMatching(ctx context.Context, run runner.Runner, files []string, match ...string) ([]string, error) {
 	result, err := run.Run(ctx, runner.Command{
-		Args: append([]string{
-			grepProgram, "--recursive", "--files-with-matches", "--fixed-strings", "--regexp=" + text, "--",
-		}, files...),
+		Args: slices.Concat([]string{grepProgram, recursiveOption, "--files-with-matches"}, match, []string{"--"},
+			files),
 		Mode: runner.Capture, Root: true, Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",
 	})
 	if err != nil {

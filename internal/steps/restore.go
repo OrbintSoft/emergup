@@ -83,7 +83,7 @@ func (s installStep) putBack(ctx context.Context, env pipeline.Env, dir string) 
 		case kindMissing:
 			return fmt.Errorf("the saved copy of %s, %s, is missing", file, saved) //nolint:err113 // said once
 		case kindDirectory:
-			if err := elevatedOutcome(ctx, env, []string{"rm", "--recursive", "--force", "--", file}, "rm"); err != nil {
+			if err := elevatedOutcome(ctx, env, []string{"rm", recursiveOption, "--force", "--", file}, "rm"); err != nil {
 				return err
 			}
 		}

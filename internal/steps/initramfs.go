@@ -190,8 +190,8 @@ func imageSizeAsUser(root fs.FS, image string) (int64, bool, error) {
 func imageSizeAsRoot(ctx context.Context, run runner.Runner, image string) (int64, bool, error) {
 	result, err := run.Run(ctx, runner.Command{
 		Args: []string{
-			findProgram, "-L", path.Dir(image), "-maxdepth", "1", "-name", literalPattern(path.Base(image)),
-			"-type", "f", "-printf", `%s\n`,
+			findProgram, "-L", path.Dir(image), maxDepthOption, "1", nameOption, literalPattern(path.Base(image)),
+			"-type", "f", printfOption, `%s\n`,
 		},
 		Mode: runner.Capture, Root: true, Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",
 	})
