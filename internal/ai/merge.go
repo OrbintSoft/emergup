@@ -59,8 +59,10 @@ type mergeObject struct {
 // user sends the request, the answer, a merged file, is read, its notes
 // shown, and the file handed to merging's Install; an installation that
 // answers the question ends the action with ErrAnswered. An answer that is
-// not a merged file is shown as it came, and is the action's error.
-func (a *Assistant) merge(merging *Merging, conversation *Conversation) Help {
+// not a merged file is shown as it came, and is the action's error. Once
+// the AI has answered, sent says that the conversation has the question's
+// material.
+func (a *Assistant) merge(merging *Merging, conversation *Conversation, sent *bool) Help {
 	return Help{
 		Action: ui.Action{Key: 'd', Name: merging.Name},
 		Do: func(ctx context.Context) error {
@@ -77,6 +79,8 @@ func (a *Assistant) merge(merging *Merging, conversation *Conversation) Help {
 			if err != nil {
 				return err //nolint:wrapcheck // A backend's error says what failed already.
 			}
+
+			*sent = true
 
 			merge, err := ParseMerge(answer)
 			if err != nil {

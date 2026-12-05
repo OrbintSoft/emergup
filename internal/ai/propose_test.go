@@ -257,3 +257,24 @@ func TestAProposalGoesOnFromTheConversationOfTheQuestion(t *testing.T) {
 	assert.Equal(t, []string{resume, explained[1]}, sessionArgs(t, commands[1].Args),
 		"the request for commands goes on from the explanation")
 }
+
+func TestAChatAfterAProposalGoesOnFromIt(t *testing.T) {
+	t.Parallel()
+
+	var fake runnertest.Fake
+
+	fake.Script(answered(events(aSession, `{\"commands\": []}`)), runnertest.Answer{})
+
+	menu, _ := screen('y')
+	backend, _ := claude(&fake)
+	helps := assistant(backend, menu).Helps(subject, summary(new(int)),
+		ai.Offers{Proposing: &ai.Proposing{Name: proposeIt, Request: request, Runner: &runnertest.Fake{}}})
+
+	require.NoError(t, helps[2].Do(t.Context()))
+	require.NoError(t, helps[1].Do(t.Context()))
+
+	commands := fake.Commands()
+	require.Len(t, commands, 2, "the request for commands, then the chat")
+	assert.Equal(t, []string{program, safeMode, resume, sessionArgs(t, commands[0].Args)[1]}, commands[1].Args,
+		"the chat goes on from the proposal, sending nothing")
+}
