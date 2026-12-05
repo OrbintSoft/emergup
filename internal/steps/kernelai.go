@@ -57,15 +57,20 @@ func runningKernelPart(running runningKernel) ai.Part {
 	return ai.Part{Title: "The running kernel", Text: fields("Release", running.release, "Tree", tree, "Package", pkg)}
 }
 
-// newestTreePart returns the part of a request about the newest tree: its
-// directory, its version and its package.
+// newestTreePart returns the part of a request about the newest tree.
 func newestTreePart(newest kernelTree) ai.Part {
-	pkg := newest.pkg
+	return treePart("The newest tree", newest)
+}
+
+// treePart returns the part of a request called title about tree: its
+// directory, its version and its package.
+func treePart(title string, tree kernelTree) ai.Part {
+	pkg := tree.pkg
 	if pkg == "" {
 		pkg = notKnown + ": no package owns it"
 	}
 
-	return ai.Part{Title: "The newest tree", Text: fields("Tree", newest.path(), "Version", newest.shown, "Package", pkg)}
+	return ai.Part{Title: title, Text: fields("Tree", tree.path(), "Version", tree.shown, "Package", pkg)}
 }
 
 // fields returns a line for each name and value of pairs, the values

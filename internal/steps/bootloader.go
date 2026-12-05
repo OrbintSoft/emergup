@@ -177,22 +177,34 @@ func checkBootloader(env pipeline.Env, bootloader config.KernelBootloader) error
 // installed: on the invoking user's PATH or, by its name alone, in a
 // directory of the programs root runs, which their PATH may not have.
 func rootProgramInstalled(env pipeline.Env, program string) bool {
+	_, installed := programPath(env, program)
+
+	return installed
+}
+
+// programPath returns how the invoking user runs program, and whether it
+// is installed: by program itself, when it is on their PATH; otherwise, by
+// its name alone, by its path in a directory of the programs root runs,
+// which their PATH may not have, such as lsmod's.
+func programPath(env pipeline.Env, program string) (string, bool) {
 	if _, err := env.LookPath(program); err == nil {
-		return true
+		return program, true
 	}
 
 	if path.Base(program) != program {
-		return false
+		return "", false
 	}
 
 	for _, dir := range []string{"/usr/sbin", "/sbin", "/usr/local/sbin"} {
-		info, err := fs.Stat(env.Root, relative(path.Join(dir, program)))
+		file := path.Join(dir, program)
+
+		info, err := fs.Stat(env.Root, relative(file))
 		if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&executable != 0 {
-			return true
+			return file, true
 		}
 	}
 
-	return false
+	return "", false
 }
 
 // executable are the permission bits that let someone run a file.

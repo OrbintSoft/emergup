@@ -556,3 +556,32 @@ func TestKernelPutsTheBootloadersFilesBackAfterAFailure(t *testing.T) {
 		{sudo, "cp", "--archive", "--", saved, grubConfig},
 	}, elevated[len(elevated)-2:], "the kind of the saved copy asked, then the copy put back, as root")
 }
+
+func TestKernelExplainsTheOptionsOfTheNewConfiguration(t *testing.T) {
+	t.Parallel()
+
+	sess := newKernelSession(t)
+	// Enter at select, backup and the configuration kept; e and y at
+	// configure's question, then a.
+	sess.keys.keys = []rune{'\n', '\n', '\n', 'e', 'y', 'a'}
+	root := upgradeRoot()
+	root[configFile] = &fstest.MapFile{Data: []byte(kernelHooksConfig + withAI)}
+	sess.root = root
+	sess.runner.outputs[kindOwners] = kernelPackage + ": " + kernelTree + "\n" +
+		"sys-kernel/gentoo-sources-6.12.8: /usr/src/linux-6.12.8-gentoo\n"
+	sess.runner.outputs["emerge --version"] = emergeVersion + "\n"
+
+	_, stdout, stderr := sess.run(t, commandKernel)
+	assert.Empty(t, stderr)
+
+	question := "==> Build with this configuration? [B/o/v/t/l/a/e/?] "
+	assert.Contains(t, stdout, question+"explain the options of linux-6.12.8-gentoo\n==> To send to ask-ai:\n")
+	assert.Contains(t, stdout, "==> Send them to ask-ai? [Y/v/p/i/h/n/?] send them\n==> The answer of ask-ai:\n"+
+		question+"abort the run\n", "the hardware besides the packages and emerge --info")
+
+	command, input := askedAI(t, sess)
+	assert.False(t, command.Root, "the AI runs as the invoking user")
+	assert.Contains(t, input, "- each new option: what it does")
+	assert.Contains(t, input, "\n## The new tree\n\nTree:     /usr/src/linux-6.12.8-gentoo\n")
+	assert.Contains(t, input, "\n## The options set in the new configuration, /usr/src/linux-6.12.8-gentoo/.config\n")
+}

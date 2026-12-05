@@ -8,6 +8,7 @@ package ai
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	_ "embed" // The instructions to the AI are files of their own.
 	"fmt"
 	"strings"
@@ -65,6 +66,16 @@ var (
 //
 //go:embed explain-kernel.txt
 var explainKernel string
+
+// explainKernelOptions and investigateKernelOptions are what emergup asks
+// of the AI about the options of the configuration that an upgrade makes
+// for the new kernel.
+var (
+	//go:embed explain-kernel-options.txt
+	explainKernelOptions string
+	//go:embed investigate-kernel-options.txt
+	investigateKernelOptions string
+)
 
 // Part is one part of a request: what it is, and its text.
 type Part struct {
@@ -160,6 +171,21 @@ func ExplainKernel(parts ...Part) Request {
 	return Request{Instructions: explainKernel, Parts: parts}
 }
 
+// ExplainKernelOptions returns the request to explain the options of the
+// configuration made for the new kernel from parts, such as those new,
+// removed and changed against the running kernel's, the options set in
+// the two configurations, and the profile of the system.
+func ExplainKernelOptions(parts ...Part) Request {
+	return Request{Instructions: explainKernelOptions, Parts: parts}
+}
+
+// InvestigateKernelOptions returns the request to investigate which values
+// the options of the configuration made for the new kernel need, from the
+// parts of ExplainKernelOptions.
+func InvestigateKernelOptions(parts ...Part) Request {
+	return Request{Instructions: investigateKernelOptions, Parts: parts}
+}
+
 // Backend answers requests.
 type Backend interface {
 	// Name names it to the user, as the question before a request does.
@@ -183,6 +209,10 @@ type Conversation struct {
 	// messages are the messages of the conversation so far, for a backend
 	// that keeps them in emergup's memory, the API.
 	messages []anthropic.BetaMessageParam
+	// explained are the explanations it has had, by the hash of their
+	// requests without the profile, so that a question asked again with the
+	// same material chats without sending it again.
+	explained map[[sha256.Size]byte]bool
 }
 
 // NewConversation returns a conversation not started yet, named by a new
@@ -195,10 +225,25 @@ func NewConversation() *Conversation {
 	random[8] = random[8]&variantMask | variantRFC
 
 	return &Conversation{
-		ID:       fmt.Sprintf("%x-%x-%x-%x-%x", random[0:4], random[4:6], random[6:8], random[8:10], random[10:]),
-		Started:  false,
-		messages: nil,
+		ID:        fmt.Sprintf("%x-%x-%x-%x-%x", random[0:4], random[4:6], random[6:8], random[8:10], random[10:]),
+		Started:   false,
+		messages:  nil,
+		explained: nil,
 	}
+}
+
+// hasExplained reports whether c has had the explanation of request.
+func (c *Conversation) hasExplained(request Request) bool {
+	return c.explained[sha256.Sum256([]byte(request.Text()))]
+}
+
+// explainedIt records that c has had the explanation of request.
+func (c *Conversation) explainedIt(request Request) {
+	if c.explained == nil {
+		c.explained = map[[sha256.Size]byte]bool{}
+	}
+
+	c.explained[sha256.Sum256([]byte(request.Text()))] = true
 }
 
 // What makes random bytes a random UUID: its 16 bytes, the version 4 in the
@@ -220,36 +265,27 @@ type Chatter interface {
 	Chat(ctx context.Context, conversation *Conversation) error
 }
 
-// Chat opens a chat with backend in conversation. When nothing was sent in
-// it yet, it first sends request, once the user agrees, as Ask does; with
-// nothing sent, there is no chat.
-func Chat(ctx context.Context, menu ui.Menu, backend Chatter, conversation *Conversation, request Request,
-	extras Extras,
-) error {
-	if !conversation.Started {
-		if err := Ask(ctx, menu, backend, conversation, request, extras); err != nil || !conversation.Started {
-			return err
-		}
-	}
-
-	return backend.Chat(ctx, conversation) //nolint:wrapcheck // A backend's error says what failed already.
-}
-
 // Ask shows on menu what request holds and asks whether to send it to
 // backend, with extras to add; once the user says to, it sends it, the
-// answer shown as it arrives. A request the user does not send is no
-// error; Ctrl-C or the end of the input at the question is ui.ErrAborted.
+// answer shown as it arrives. It reports whether backend answered it, so
+// that conversation has it. A request the user does not send is no error;
+// Ctrl-C or the end of the input at the question is ui.ErrAborted.
 func Ask(ctx context.Context, menu ui.Menu, backend Backend, conversation *Conversation, request Request,
 	extras Extras,
-) error {
+) (bool, error) {
 	request, send, err := Confirm(ctx, menu, backend.Name(), request, extras)
 	if err != nil || !send {
-		return err
+		return false, err
 	}
 
 	menu.Printer.Info("The answer of " + backend.Name() + ":")
 
-	return backend.Explain(ctx, conversation, request) //nolint:wrapcheck // A backend's error says what failed already.
+	err = backend.Explain(ctx, conversation, request)
+	if err != nil {
+		return false, err //nolint:wrapcheck // A backend's error says what failed already.
+	}
+
+	return true, nil
 }
 
 // withNewline returns text ending with exactly one newline.

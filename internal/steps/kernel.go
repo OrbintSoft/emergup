@@ -68,7 +68,10 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 		sourcesStep{config: cfg.Kernel.Steps.Sources, running: running},
 		selectStep{config: cfg.Kernel.Steps.Select, upgrade: upgrade, assistant: options.Assistant},
 		backupStep{config: cfg.Kernel.Steps.Backup, upgrade: upgrade},
-		configureStep{config: cfg.Kernel.Steps.Configure, upgrade: upgrade, runDir: options.RunDir},
+		configureStep{
+			config: cfg.Kernel.Steps.Configure, upgrade: upgrade, runDir: options.RunDir, assistant: options.Assistant,
+			limits: options.Limits,
+		},
 		buildStep{config: cfg.Kernel.Steps.Build, upgrade: upgrade},
 		modulesStep{config: cfg.Kernel.Steps.Modules, upgrade: upgrade},
 		installStep{

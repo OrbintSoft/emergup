@@ -22,6 +22,9 @@ type Extras struct {
 	Packages func(ctx context.Context) (Part, error)
 	// Info gives emerge --info.
 	Info func(ctx context.Context) (Part, error)
+	// Hardware gives the hardware of the system, which only some questions
+	// offer to add.
+	Hardware func(ctx context.Context) (Part, error)
 }
 
 // extra is a part the user can add, with the action that adds it.
@@ -34,8 +37,9 @@ type extra struct {
 
 // Confirm writes on menu what request holds, a line for each part with its
 // size, emergup's instructions among them, and asks whether to send it to
-// the backend named backend: y sends it, v shows all of it first, p and i
-// add the installed packages and emerge --info, n sends nothing. It returns
+// the backend named backend: y sends it, v shows all of it first, p, i and
+// h add the installed packages, emerge --info and the hardware, n sends
+// nothing. It returns
 // the request to send, with the parts added, and whether to send it; Ctrl-C
 // or the end of the input is ui.ErrAborted.
 func Confirm(ctx context.Context, menu ui.Menu, backend string, request Request, extras Extras) (Request, bool, error) {
@@ -97,6 +101,12 @@ func addableExtras(extras Extras) []extra {
 	if extras.Info != nil {
 		addable = append(addable, extra{
 			action: ui.Action{Key: 'i', Name: "add emerge --info"}, what: "emerge --info", give: extras.Info,
+		})
+	}
+
+	if extras.Hardware != nil {
+		addable = append(addable, extra{
+			action: ui.Action{Key: 'h', Name: "add the hardware"}, what: "the hardware", give: extras.Hardware,
 		})
 	}
 

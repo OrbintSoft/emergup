@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
@@ -53,11 +54,14 @@ var (
 // do with it. Its commands run in the tree, as root; the differences, and
 // the options with their help, are shown as the invoking user, from files
 // in runDir: a copy of the running kernel's configuration, and the listing
-// of the options.
+// of the options. The AI actions of its question are assistant's, nil for
+// none, and an investigation may do what limits say.
 type configureStep struct {
-	config  config.KernelConfigure
-	upgrade *kernelUpgrade
-	runDir  string
+	config    config.KernelConfigure
+	upgrade   *kernelUpgrade
+	runDir    string
+	assistant *ai.Assistant
+	limits    ai.Limits
 }
 
 // Name implements pipeline.Step.
@@ -187,26 +191,28 @@ func (c *configuring) ask(ctx context.Context) pipeline.Outcome {
 		changes := compareConfigs(running, parseConfig(data))
 		c.env.Printer.Info(changes.summary())
 
-		if outcome, done := c.question(ctx, changes); done {
+		if outcome, done := c.question(ctx, changes, data); done {
 			return outcome
 		}
 	}
 }
 
-// question asks what to do with the configuration made, whose options
-// changes counts, and does it: it returns the step's outcome and true once
-// the user builds with it or ends the run, and false after the
-// configuration tool, which changes it.
-func (c *configuring) question(ctx context.Context, changes optionChanges) (pipeline.Outcome, bool) {
+// question asks what to do with made, the configuration made, whose
+// options changes counts, and does it: it returns the step's outcome and
+// true once the user builds with it or ends the run, and false after the
+// configuration tool, which changes it. With the AI on, the question also
+// offers its AI actions about the options.
+func (c *configuring) question(ctx context.Context, changes optionChanges, made []byte) (pipeline.Outcome, bool) {
 	actions := []ui.Action{buildWithIt, showOptions, viewConfig}
 	if graphicalSession(c.env) && len(c.step.config.VisualDiffCommand) > 0 {
 		actions = append(actions, viewInWindow)
 	}
 
 	actions = append(actions, openTool, listFiles, abortRun)
+	helps := c.helps(changes, made)
 
 	for {
-		action, err := c.env.Menu.Ask(ctx, "Build with this configuration?", actions...)
+		action, err := ai.Offer(ctx, c.env.Printer, c.env.Menu.Ask, "Build with this configuration?", actions, helps)
 
 		switch {
 		case err != nil:

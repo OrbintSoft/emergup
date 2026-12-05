@@ -80,8 +80,10 @@ type kernelRun struct {
 	writes map[string][2]string
 	// onPath are the programs on the invoking user's PATH.
 	onPath []string
-	// backend, when set, is the AI backend of the run's assistant.
+	// backend, when set, is the AI backend of the run's assistant, and
+	// limits what its investigations may do.
 	backend ai.Backend
+	limits  ai.Limits
 }
 
 // kernelRunDir is the run directory of a kernelRun.
@@ -183,7 +185,9 @@ func (r *kernelRun) env() pipeline.Env {
 func (r *kernelRun) steps(t *testing.T) []pipeline.Step {
 	t.Helper()
 
-	all, err := steps.Kernel(t.Context(), r.env(), r.cfg, steps.Options{RunDir: kernelRunDir, Assistant: r.assistant()})
+	all, err := steps.Kernel(t.Context(), r.env(), r.cfg, steps.Options{
+		RunDir: kernelRunDir, Assistant: r.assistant(), Limits: r.limits,
+	})
 	require.NoError(t, err)
 
 	return all

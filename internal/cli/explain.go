@@ -208,5 +208,7 @@ func aiExtras(run runner.Runner, root fs.FS) ai.Extras {
 			return ai.Packages(installed), err
 		},
 		Info: func(ctx context.Context) (ai.Part, error) { return ai.Info(ctx, run) },
+		// The questions that offer the hardware add it themselves.
+		Hardware: nil,
 	}
 }
