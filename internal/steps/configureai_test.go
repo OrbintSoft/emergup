@@ -22,7 +22,7 @@ import (
 // The question of configure with the AI on, its AI actions, and what the
 // hardware queries of the tests write.
 const (
-	buildAIQuestion = "==> Build with this configuration? [B/o/v/t/l/a/e/?] "
+	buildAIQuestion = "==> Build with this configuration? [B/o/v/t/l/a/e/d/?] "
 	explainOptions  = "explain the options of " + newestTree
 	pciDevices      = "00:02.0 VGA compatible controller: Intel Corporation UHD Graphics 620\n" +
 		"\tKernel driver in use: i915\n"
@@ -328,7 +328,7 @@ func TestConfigureInvestigatesTheOptionsReadingBothTrees(t *testing.T) {
 			assert.Equal(t, ai.InvestigateKernelOptions().Instructions, backend.requests[0].Instructions)
 
 			out := run.out.String()
-			assert.Contains(t, out, "==> Build with this configuration? [B/o/v/t/l/a/e/i/?] investigate the options of ")
+			assert.Contains(t, out, "==> Build with this configuration? [B/o/v/t/l/a/e/i/d/?] investigate the options of ")
 			assert.Contains(t, out, "    read the run directories and their failure reports, and the files of "+
 				strings.Join(append([]string{investigatedDir}, tt.trees...), ", ")+"\n")
 			assert.Contains(t, out, "==> The diagnosis of agent:\n    CONFIG_NEW_A=y is right for this system.\n")
@@ -400,7 +400,7 @@ func TestConfiguresAIActionsGoOnInTheConversationOfTheUpgrade(t *testing.T) {
 	require.Len(t, backend.conversations, 3, "select's explanation, configure's material, then the chat")
 	assert.Equal(t, backend.conversations[0], backend.conversations[1])
 	assert.Equal(t, backend.conversations[0], backend.conversations[2])
-	assert.Contains(t, run.out.String(), "==> Build with this configuration? [B/o/v/t/l/a/e/c/?] chat about the "+
+	assert.Contains(t, run.out.String(), "==> Build with this configuration? [B/o/v/t/l/a/e/c/d/?] chat about the "+
 		"options of "+newestTree+"\n==> To send to talking:\n", "configure's material sent first")
 }
 

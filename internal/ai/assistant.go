@@ -41,13 +41,17 @@ type Offers struct {
 	// Merging offers d, which asks for a configuration file merged with its
 	// update; a question sets it or Proposing, not both.
 	Merging *Merging
+	// Setting offers d, which asks for values of the options of a kernel
+	// configuration; a question sets one d alone.
+	Setting *Setting
 }
 
 // Helps returns the AI actions of one question about subject, such as "the
 // failure", whose request gives what to send: e explains it, i
 // investigates it when offers say so and the backend investigates, c chats
-// about it when the backend chats, and d asks for commands to run when
-// offers say so. They share a new conversation, so that a chat goes on from
+// about it when the backend chats, and d, when offers say so, asks for
+// commands to run, a merged file or values of options. They share a new
+// conversation, so that a chat goes on from
 // an explanation. A request is gathered only when an action sends it. A
 // nil assistant has no AI action.
 func (a *Assistant) Helps(subject string, request func(ctx context.Context) Request, offers Offers) []Help {
@@ -104,6 +108,10 @@ func (a *Assistant) HelpsIn(conversation *Conversation, subject string, request 
 		helps = append(helps, a.merge(offers.Merging, conversation, sent))
 	}
 
+	if offers.Setting != nil {
+		helps = append(helps, a.set(offers.Setting, conversation, sent))
+	}
+
 	return helps
 }
 
@@ -151,6 +159,47 @@ func (a *Assistant) complete(ctx context.Context, request Request) Request {
 	request.Parts = append(slices.Clip(request.Parts), profile)
 
 	return request
+}
+
+// answerOf asks on assistant's menu whether to send request, ended with
+// the profile of the system, with assistant's extras; once the user says
+// to, it sends it in conversation, saying that it waits for what, such as
+// "the commands", and returns the answer as parse reads it, and true. Once
+// the AI has answered, sent says that the conversation has the question's
+// material. An answer that parse cannot read is shown as it came, and is
+// the error; a request the user does not send returns false, and no error.
+//
+//nolint:ireturn // T is the concrete type that parse returns, which its caller reads.
+func answerOf[T any](ctx context.Context, assistant *Assistant, request Request, what string,
+	conversation *Conversation, sent *bool, parse func(answer string) (T, error),
+) (T, bool, error) {
+	var none T
+
+	name := assistant.Backend.Name()
+
+	request, send, err := Confirm(ctx, assistant.Menu, name, assistant.complete(ctx, request), assistant.Extras)
+	if err != nil || !send {
+		return none, false, err
+	}
+
+	assistant.Menu.Printer.Info("Waiting for " + what + " of " + name + ".")
+
+	answer, err := assistant.Backend.Answer(ctx, conversation, request)
+	if err != nil {
+		return none, false, err //nolint:wrapcheck // A backend's error says what failed already.
+	}
+
+	*sent = true
+
+	read, err := parse(answer)
+	if err != nil {
+		assistant.Menu.Printer.Info("The answer of " + name + ":")
+		rows(assistant.Menu.Printer, answer)
+
+		return none, false, err
+	}
+
+	return read, true, nil
 }
 
 // Asker asks a question with actions, as ui.Menu's Ask and Choose do.

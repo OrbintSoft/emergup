@@ -574,7 +574,7 @@ func TestKernelExplainsTheOptionsOfTheNewConfiguration(t *testing.T) {
 	_, stdout, stderr := sess.run(t, commandKernel)
 	assert.Empty(t, stderr)
 
-	question := "==> Build with this configuration? [B/o/v/t/l/a/e/?] "
+	question := "==> Build with this configuration? [B/o/v/t/l/a/e/d/?] "
 	assert.Contains(t, stdout, question+"explain the options of linux-6.12.8-gentoo\n==> To send to ask-ai:\n")
 	assert.Contains(t, stdout, "==> Send them to ask-ai? [Y/v/p/i/h/n/?] send them\n==> The answer of ask-ai:\n"+
 		question+"abort the run\n", "the hardware besides the packages and emerge --info")

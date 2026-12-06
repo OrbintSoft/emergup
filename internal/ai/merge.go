@@ -66,47 +66,33 @@ func (a *Assistant) merge(merging *Merging, conversation *Conversation, sent *bo
 	return Help{
 		Action: ui.Action{Key: 'd', Name: merging.Name},
 		Do: func(ctx context.Context) error {
-			name := a.Backend.Name()
-
-			request, send, err := Confirm(ctx, a.Menu, name, a.complete(ctx, merging.Request(ctx)), a.Extras)
-			if err != nil || !send {
-				return err
-			}
-
-			a.Menu.Printer.Info("Waiting for the merge of " + name + ".")
-
-			answer, err := a.Backend.Answer(ctx, conversation, request)
-			if err != nil {
-				return err //nolint:wrapcheck // A backend's error says what failed already.
-			}
-
-			*sent = true
-
-			merge, err := ParseMerge(answer)
-			if err != nil {
-				a.Menu.Printer.Info("The answer of " + name + ":")
-				rows(a.Menu.Printer, answer)
-
+			merge, answered, err := answerOf(ctx, a, merging.Request(ctx), "the merge", conversation, sent, ParseMerge)
+			if err != nil || !answered {
 				return err
 			}
 
 			if notes := strings.TrimSpace(merge.Notes); notes != "" {
-				a.Menu.Printer.Info("How " + name + " merged them:")
+				a.Menu.Printer.Info("How " + a.Backend.Name() + " merged them:")
 				rows(a.Menu.Printer, notes)
 			}
 
-			answered, err := merging.Install(ctx, merge.File)
-
-			switch {
-			case err != nil:
-				return err
-			case answered:
-				return ErrAnswered
-			}
-
-			return nil
+			return answeredBy(merging.Install(ctx, merge.File))
 		},
 	}
+}
+
+// answeredBy returns the error of a d action from what the code it handed
+// the answer to reports, answered and err: err, or ErrAnswered when that
+// answered the question.
+func answeredBy(answered bool, err error) error {
+	switch {
+	case err != nil:
+		return err
+	case answered:
+		return ErrAnswered
+	}
+
+	return nil
 }
 
 // ParseMerge returns the merge answer holds: one JSON object, alone or in

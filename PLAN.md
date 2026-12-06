@@ -1852,11 +1852,29 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         same material, as `select` run again after a failure, chats
         without sending it again; after `t` the material differs, and is
         sent.
-- [ ] **11.7c** `configure`'s `d` (AI-16): the values the AI proposes,
+- [x] **11.7c** `configure`'s `d` (AI-16): the values the AI proposes,
       shown as the differences they make to `.config` with
-      `diff-command`, applied as root with one answer (`scripts/config`),
-      then `command` again, saying which did not hold; then the row and
-      the question again.
+      `diff-command`, applied as root with one answer, saying which do
+      not hold; then the row and the question again. Settled with the
+      maintainer on 2026-12-05, a PR of its own stacked on #113's:
+      - the values are set on a copy of `.config` in the run directory,
+        with the tree's `scripts/config` as the invoking user, then
+        `command` runs on the copy as root, emergup adding
+        `KCONFIG_CONFIG=<copy>`, as it does to `help-command`: before the
+        user confirms, the differences show what would be built, the
+        options that the values select among them, and the values that
+        would not hold are said;
+      - found while writing it: kconfig writes a configuration to a new
+        file that it renames, leaving a backup, so that the copy would
+        become root's, with root's umask; emergup also adds
+        `KCONFIG_OVERWRITECONFIG=1`, which writes it in place, the
+        invoking user's;
+      - once confirmed, root installs the copy in place of `.config`;
+        `scripts/config`, a shell script that hands the AI's values to
+        `sed`, never runs as root.
+      - The kernel trees of the integration tests have stand-ins of
+        `scripts/config` and of `olddefconfig`, which honours
+        `KCONFIG_CONFIG` and `KCONFIG_OVERWRITECONFIG` as kconfig does.
 - [ ] **11.7d** The failed steps of the upgrade, in its conversation, and
       of the revert, one at each question (AI-16): an investigation reads
       both trees besides `[ai.investigation]`'s directories.

@@ -5,6 +5,7 @@
 package integration_test
 
 import (
+	"path"
 	"strings"
 	"testing"
 
@@ -81,7 +82,7 @@ func TestAI15_SelectExplainsWhatIsNewInTheNewestTree(t *testing.T) {
 // configure's question when the AI can explain the options, and the
 // question before a request of configure, which offers the hardware.
 const (
-	aiBuildQuestion  = "==> Build with this configuration? [B/o/v/t/l/a/e/?] "
+	aiBuildQuestion  = "==> Build with this configuration? [B/o/v/t/l/a/e/d/?] "
 	hardwarePrompt   = "==> Send them to emergup-test-ai? [Y/v/p/i/h/n/?] "
 	sentWithHardware = "==> Send them to emergup-test-ai? [Y/v/p/i/n/?] "
 )
@@ -136,4 +137,58 @@ func TestAI16_ConfigureExplainsTheOptionsWithTheHardware(t *testing.T) {
 		"\n## The system (emerge --version)\n\nPortage 3.", "\n## The hardware\n\n$ lsmod\nModule ")
 	assert.Contains(t, made, "CONFIG_EMERGUP_NEW=y\n", "olddefconfig gave the new option its default")
 	assert.Contains(t, ctr.runLog(tester, got.stdout), "Z lsmod\n", "as the invoking user, after the time")
+}
+
+// AI-16: with the command backend, d at configure's question asks the AI
+// for values, which emergup shows; it sets them on a copy of the
+// configuration in the run directory with the tree's scripts/config, as
+// the invoking user, runs olddefconfig on the copy as root, which writes
+// it in place, the user's still, says the value that does not hold, and
+// shows the differences; once confirmed, it installs the copy as the
+// tree's configuration, as root, and the options are counted again.
+func TestAI16_ConfigureAppliesTheValuesTheAIProposes(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("kernel-alone")
+	ctr.withNewerSources()
+	ctr.withRunningConfig()
+	ctr.root("emerge", "--quiet", "--oneshot", "=emergup-test/kernel-sources-6.12.8")
+	withTheAI(ctr)
+	withPreparedAnswer(ctr, "testdata/ai-script/values.json", "values.json")
+
+	// Enter at select; s at backup; d at configure's question, Enter at
+	// the question before sending, y at the question of the values, then a.
+	got := ctr.emergupInput("\ns\nd\n\ny\na\n", commandKernel)
+	assert.Equal(t, 130, got.code, "the run stopped at the question, with the output:\n%s%s", got.stdout, got.stderr)
+
+	proposed := path.Dir(logPath(t, got.stdout)) + "/config-linux-6.12.8-emergup-proposed"
+	assertInOrder(t, got.stdout,
+		aiBuildQuestion+"propose values\n==> To send to emergup-test-ai:\n",
+		hardwarePrompt+"send them\n==> Waiting for the values of emergup-test-ai.\n",
+		"==> The values of emergup-test-ai:\n    1. CONFIG_EMERGUP_NEW is not set\n"+
+			"       Nothing on this system uses it.\n",
+		"==> The notes of emergup-test-ai:\n    Check the firmware of the tests too.\n",
+		"==> The values that would not hold:\n    CONFIG_EMERGUP_UNMET=y: it would not be set\n",
+		"-CONFIG_EMERGUP_NEW=y\n+# CONFIG_EMERGUP_NEW is not set\n+CONFIG_EMERGUP_NAME=\"desk\"\n",
+		"==> Apply these values to "+newConfig+"? [Y/n/?] apply them\n",
+		" against the running kernel's configuration\n"+aiBuildQuestion+"abort the run\n")
+
+	made := ctr.exec(root, "", "cat", newConfig).stdout
+	assert.True(t, strings.HasSuffix(made, "\n# CONFIG_EMERGUP_NEW is not set\nCONFIG_EMERGUP_NAME=\"desk\"\n"), made)
+	assert.NotContains(t, made, "CONFIG_EMERGUP_UNMET", "olddefconfig dropped it")
+	assert.Equal(t, "644 root\n", ctr.exec(root, "", "stat", "--format=%a %U", newConfig).stdout)
+
+	assert.Equal(t, "tester\n", ctr.exec(root, "", "stat", "--format=%U", proposed).stdout,
+		"olddefconfig wrote the copy in place")
+	assert.False(t, ctr.exists(proposed+".old"), "and kept no backup")
+
+	log := ctr.runLog(tester, got.stdout)
+	assert.Contains(t, log, "Z "+path.Dir(newConfig)+"/scripts/config --file "+proposed+
+		" --disable CONFIG_EMERGUP_NEW --enable CONFIG_EMERGUP_UNMET --set-str CONFIG_EMERGUP_NAME desk\n",
+		"as the invoking user")
+	assert.Contains(t, log, "sudo make olddefconfig KCONFIG_CONFIG="+proposed+" KCONFIG_OVERWRITECONFIG=1\n")
+
+	assert.Contains(t, ctr.requestSent(), "propose the values you suggested or found there")
 }

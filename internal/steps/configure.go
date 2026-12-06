@@ -200,8 +200,8 @@ func (c *configuring) ask(ctx context.Context) pipeline.Outcome {
 // question asks what to do with made, the configuration made, whose
 // options changes counts, and does it: it returns the step's outcome and
 // true once the user builds with it or ends the run, and false after the
-// configuration tool, which changes it. With the AI on, the question also
-// offers its AI actions about the options.
+// configuration tool, or values an AI proposed, change it. With the AI on,
+// the question also offers its AI actions about the options.
 func (c *configuring) question(ctx context.Context, changes optionChanges, made []byte) (pipeline.Outcome, bool) {
 	actions := []ui.Action{buildWithIt, showOptions, viewConfig}
 	if graphicalSession(c.env) && len(c.step.config.VisualDiffCommand) > 0 {
@@ -222,6 +222,9 @@ func (c *configuring) question(ctx context.Context, changes optionChanges, made 
 		case action == openTool:
 			c.openTool(ctx)
 
+			return pipeline.Success(), false
+		case slices.ContainsFunc(helps, func(help ai.Help) bool { return help.Action == action }):
+			// An AI action that answers the question applied values.
 			return pipeline.Success(), false
 		case action == buildWithIt:
 			return c.built(changes), true
@@ -275,15 +278,19 @@ func (c *configuring) built(changes optionChanges) pipeline.Outcome {
 }
 
 // view shows the differences between the running kernel's configuration
-// and the one made with command, as the invoking user, attached to the
-// terminal. A diff that fails is said, and the question comes back all the
-// same; its status 1, differences found, is no failure.
+// and the one made with command, as diff does.
 func (c *configuring) view(ctx context.Context, command []string) {
-	if !c.copyRunning(ctx) {
-		return
+	if c.copyRunning(ctx) {
+		c.diff(ctx, command, c.copied, path.Join(c.tree.path(), dotConfig))
 	}
+}
 
-	args := slices.Concat(command, []string{c.copied, path.Join(c.tree.path(), dotConfig)})
+// diff shows the differences between the configurations old and made with
+// command, as the invoking user, attached to the terminal. A diff that
+// fails is said, and the question comes back all the same; its status 1,
+// differences found, is no failure.
+func (c *configuring) diff(ctx context.Context, command []string, old, made string) {
+	args := slices.Concat(command, []string{old, made})
 
 	result, err := c.env.Runner.Run(ctx, runner.Command{
 		Args: args, Mode: runner.Terminal, Root: false, Env: nil, Watch: nil, Into: nil, Stdin: nil, Dir: "",

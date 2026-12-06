@@ -21,7 +21,7 @@ const notKnown = "not known"
 func (s selectStep) helps(env pipeline.Env, newest kernelTree) []ai.Help {
 	return s.assistant.HelpsIn(s.upgrade.conversation, "what is new in "+newest.name,
 		func(ctx context.Context) ai.Request { return ai.ExplainKernel(s.material(ctx, env, newest)...) },
-		ai.Offers{Proposing: nil, Investigating: nil, Merging: nil})
+		ai.Offers{Proposing: nil, Investigating: nil, Merging: nil, Setting: nil})
 }
 
 // material returns what an explanation of what is new in newest is about:

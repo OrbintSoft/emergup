@@ -364,7 +364,7 @@ func TestKRN5_ConfigureAsksWhatToDoWithTheConfiguration(t *testing.T) {
 		"==> linux-6.12.8-emergup already has a configuration, from an earlier attempt: keep it? [Y/r/a/?] keep it\n",
 		"==> 2 new options, ", "view the differences\n", "+CONFIG_EMERGUP_KEPT=y\n",
 		"open the configuration tool\n", "==> 3 new options, ",
-		"list the files of the tree\n    .config  Makefile\n", "build with it\n")
+		"list the files of the tree\n    .config  .config.old  Makefile  scripts/\n", "build with it\n")
 	assert.Equal(t, "CONFIG_EMERGUP_KEPT=y\nCONFIG_EMERGUP_NEW=y\nCONFIG_EMERGUP_TOOL=y\n",
 		ctr.exec(root, "", "cat", newConfig).stdout, "the configuration kept, then the tool's option")
 

@@ -1,0 +1,6 @@
+{"values": [
+  {"option": "CONFIG_EMERGUP_NEW", "value": "n", "why": "Nothing on this system uses it."},
+  {"option": "CONFIG_EMERGUP_UNMET", "value": "y", "why": "The tests ask for it."},
+  {"option": "CONFIG_EMERGUP_NAME", "value": "\"desk\"", "why": "It names the kernel."}
+ ],
+ "notes": "Check the firmware of the tests too."}

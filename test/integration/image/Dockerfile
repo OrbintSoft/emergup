@@ -35,9 +35,10 @@ RUN chmod 0440 /etc/sudoers.d/tester \
 # executable in the repository, and COPY keeps its mode.
 COPY emergup-test-input.sh /usr/local/bin/emergup-test-input
 
-# The stand-in of make helpnewconfig in the kernel trees of the tests, which
-# their Makefile runs.
+# The stand-ins of make helpnewconfig and make olddefconfig in the kernel
+# trees of the tests, which their Makefile runs.
 COPY emergup-test-helpnewconfig.sh /usr/local/bin/emergup-test-helpnewconfig
+COPY emergup-test-olddefconfig.sh /usr/local/bin/emergup-test-olddefconfig
 
 # The system boots with GRUB: a stand-in of grub-mkconfig, and the
 # configuration it makes, as the bootloader step of emergup kernel expects

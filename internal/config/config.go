@@ -79,7 +79,9 @@ type KernelBackup struct {
 
 // KernelConfigure makes the configuration of the tree to build from the
 // running kernel's: Command, such as make olddefconfig, runs in the tree,
-// as root, and so does Tool, a configuration tool on the terminal.
+// as root, and so does Tool, a configuration tool on the terminal. On the
+// copy of the configuration that values an AI proposed are set on, emergup
+// adds KCONFIG_CONFIG=<copy> and KCONFIG_OVERWRITECONFIG=1 after Command.
 // HelpCommand, such as make helpnewconfig, writes the help of the options
 // a configuration has no value for, as root in a tree: emergup adds
 // KCONFIG_CONFIG=<file> after it. DiffCommand shows the differences from

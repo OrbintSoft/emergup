@@ -67,14 +67,17 @@ var (
 //go:embed explain-kernel.txt
 var explainKernel string
 
-// explainKernelOptions and investigateKernelOptions are what emergup asks
-// of the AI about the options of the configuration that an upgrade makes
-// for the new kernel.
+// explainKernelOptions, investigateKernelOptions and proposeKernelOptions
+// are what emergup asks of the AI about the options of the configuration
+// that an upgrade makes for the new kernel: an explanation, an
+// investigation, and the values they need.
 var (
 	//go:embed explain-kernel-options.txt
 	explainKernelOptions string
 	//go:embed investigate-kernel-options.txt
 	investigateKernelOptions string
+	//go:embed propose-kernel-options.txt
+	proposeKernelOptions string
 )
 
 // Part is one part of a request: what it is, and its text.
@@ -184,6 +187,13 @@ func ExplainKernelOptions(parts ...Part) Request {
 // parts of ExplainKernelOptions.
 func InvestigateKernelOptions(parts ...Part) Request {
 	return Request{Instructions: investigateKernelOptions, Parts: parts}
+}
+
+// ProposeKernelOptions returns the request for the values that the
+// options of the configuration made for the new kernel need, from the
+// parts of ExplainKernelOptions.
+func ProposeKernelOptions(parts ...Part) Request {
+	return Request{Instructions: proposeKernelOptions, Parts: parts}
 }
 
 // Backend answers requests.
