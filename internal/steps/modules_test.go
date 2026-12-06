@@ -27,6 +27,7 @@ const (
 	modulesNotFound = "could not find the packages with modules for "
 	modulesTarget   = "modules_install"
 	moduleRebuild   = "@module-rebuild"
+	pretendInstall  = "would run in the chosen tree, as root: make modules_install"
 )
 
 // The commands of the modules step of modulesRun.
@@ -186,12 +187,15 @@ func TestModulesChecksTheSamePackagesWhenRunAgain(t *testing.T) {
 
 	outcome, commands := modulesInstalled(t, run,
 		[]runnertest.Answer{owning(runningModules, nvidiaDrivers+"-580.95-r1"), exited(0), exited(1)},
-		[]runnertest.Answer{exited(0), exited(0), owning(newModules, nvidiaDrivers+"-580.95-r1")},
+		[]runnertest.Answer{exited(0), owning(newModules, nvidiaDrivers+"-580.95-r1")},
 	)
 	assert.Equal(t, pipeline.Success(), outcome)
 	assert.Equal(t, []runner.Command{
-		runningOwners, installModules, rebuildModules, installModules, rebuildModules, newOwners,
+		runningOwners, installModules, rebuildModules, rebuildModules, newOwners,
 	}, commands, "the packages found once: the rebuild may have taken theirs from the running kernel")
+	assert.True(t, strings.HasPrefix(run.out.String(), "==> an earlier attempt installed the new kernel's modules: "+
+		"make modules_install does not run again, as it removes those under /lib/modules/"+newRelease+"/kernel\n"),
+		run.out.String())
 }
 
 func TestModulesTakesItsCommands(t *testing.T) {
@@ -302,7 +306,7 @@ func TestModulesPretend(t *testing.T) {
 			"with external modules",
 			[]runnertest.Answer{owning(runningModules, nvidiaDrivers+"-580.95-r1")},
 			[]string{
-				"would run in the chosen tree, as root: make modules_install",
+				pretendInstall,
 				"then would rebuild the external modules of " + nvidiaDrivers + " for the new kernel, as root: " +
 					"emerge --oneshot --usepkg=n @module-rebuild, and check that each has modules for it",
 			},
@@ -312,7 +316,7 @@ func TestModulesPretend(t *testing.T) {
 			"without them",
 			[]runnertest.Answer{noOwners()},
 			[]string{
-				"would run in the chosen tree, as root: make modules_install",
+				pretendInstall,
 				"no package has modules for the running kernel, 6.12.5-gentoo: nothing to rebuild",
 			},
 			"",

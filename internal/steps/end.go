@@ -15,7 +15,8 @@ import (
 // install or a step after it failed, when the bootloader's files are put
 // back and the old kernel boots, it tells to reboot, as emergup never
 // does, and how to go back, then what the modules step left without a
-// package, and that a bootloader step skipped checked nothing.
+// package, the modules that no package installed that it found built for
+// the new kernel, and that a bootloader step skipped checked nothing.
 func (s installStep) endNotes(report pipeline.Report) []pipeline.Note {
 	installed, running := s.upgrade.installed, s.upgrade.running.release
 	goBack := "boot the old one, " + running + ", and run emergup kernel revert"
@@ -31,9 +32,14 @@ func (s installStep) endNotes(report pipeline.Report) []pipeline.Note {
 
 	rows := []string{"if it does not boot, " + goBack}
 
-	if stepStatus(report, modulesName) == pipeline.Succeeded && len(s.upgrade.modules) > 0 {
-		rows = append(rows, "the external modules of "+running+", of "+strings.Join(s.upgrade.modules, ", ")+
+	if stepStatus(report, modulesName) == pipeline.Succeeded && len(s.upgrade.modules.packages) > 0 {
+		rows = append(rows, "the external modules of "+running+", of "+strings.Join(s.upgrade.modules.packages, ", ")+
 			", stay in "+path.Join(modulesDir, running)+" without a package: the revert makes them Portage's again")
+	}
+
+	if stepStatus(report, modulesName) == pipeline.Succeeded && len(s.upgrade.modules.unpackaged) > 0 {
+		rows = append(rows, "the modules that no package installed, "+
+			strings.Join(moduleNames(s.upgrade.modules.unpackaged), ", ")+", are built for the new kernel too")
 	}
 
 	if stepStatus(report, bootloaderName) == pipeline.Skipped {

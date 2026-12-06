@@ -92,8 +92,9 @@ func wantKernel() Kernel {
 			},
 			Build: KernelBuild{Step: Step{Enabled: true, Command: []string{makeProgram}}, PortageMakeopts: true},
 			Modules: KernelModules{
-				Step:           Step{Enabled: true, Command: []string{makeProgram, modulesInstall}},
-				RebuildCommand: []string{emerge, optionOneshot, "--usepkg=n", moduleRebuild},
+				Step:                     Step{Enabled: true, Command: []string{makeProgram, modulesInstall}},
+				RebuildCommand:           []string{emerge, optionOneshot, "--usepkg=n", moduleRebuild},
+				UnpackagedRebuildCommand: []string{},
 			},
 			Install: KernelInstall{
 				Step: Step{Enabled: true, Command: []string{makeProgram, "install"}}, ListedDirs: Entries{bootDir},

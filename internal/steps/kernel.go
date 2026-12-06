@@ -42,7 +42,9 @@ var versionEnd = regexp.MustCompile(`-[0-9]+(\.[0-9]+)*[a-z]?(_(alpha|beta|pre|r
 // section. It fails on a distribution kernel (ErrDistributionKernel), on
 // a bootloader step that cannot run (ErrBootloaderNotSetUp), on an
 // initramfs that nothing would make (ErrInitramfsNotSetUp), and when it
-// cannot find the running kernel's release or ask Portage about its tree.
+// cannot find the running kernel's release, ask Portage about its tree, or
+// find the packages of its modules when nothing would rebuild those that
+// no package installed. It says those, when there are any.
 func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Options) ([]pipeline.Step, error) {
 	running, err := findRunningKernel(ctx, env)
 	if err != nil {
@@ -60,8 +62,15 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 	var chosen kernelTree
 
 	upgrade := &kernelUpgrade{
-		running: running, tree: chosen, backup: "", record: nil, modules: nil, modulesFound: false, saved: false,
+		running: running, tree: chosen, backup: "", record: nil,
+		modules: externalModules{packages: nil, unpackaged: nil, note: ""}, modulesFound: false,
+		modulesInstalled: false, packagesRebuilt: false, saved: false,
 		bootloaderSaved: nil, installed: "", initramfs: "", conversation: ai.NewConversation(),
+	}
+
+	modules := modulesStep{config: cfg.Kernel.Steps.Modules, upgrade: upgrade}
+	if err := modules.sayNothingRebuilds(ctx, env); err != nil {
+		return nil, err
 	}
 
 	return []pipeline.Step{
@@ -73,7 +82,7 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 			limits: options.Limits,
 		},
 		buildStep{config: cfg.Kernel.Steps.Build, upgrade: upgrade},
-		modulesStep{config: cfg.Kernel.Steps.Modules, upgrade: upgrade},
+		modules,
 		installStep{
 			config: cfg.Kernel.Steps.Install, backup: cfg.Kernel.Steps.Backup, bootloader: cfg.Kernel.Steps.Bootloader,
 			upgrade: upgrade,
@@ -100,10 +109,14 @@ type kernelUpgrade struct {
 	// backup made it.
 	backup string
 	record *upgradeRecordFile
-	// modules are the packages with modules for the running kernel, by
-	// category and name, once modulesFound.
-	modules      []string
-	modulesFound bool
+	// modules are the running kernel's external modules, once
+	// modulesFound; modulesInstalled and packagesRebuilt say that an
+	// earlier attempt of the modules step installed the new kernel's
+	// modules, and rebuilt those of the packages.
+	modules          externalModules
+	modulesFound     bool
+	modulesInstalled bool
+	packagesRebuilt  bool
 	// saved says that install has saved into the backup, before the
 	// install, the listing of the files under the directories where the
 	// kernel is installed and the bootloader's files, and bootloaderSaved

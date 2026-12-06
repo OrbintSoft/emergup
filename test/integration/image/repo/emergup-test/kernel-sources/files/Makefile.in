@@ -12,8 +12,10 @@ NAME = emergup test
 
 # The targets that emergup kernel runs in the tree, as root, instead of the
 # kernel's. The default one, the build, writes the release of the tree's
-# kernel where the kernel's build writes it; modules_install makes the
-# directory of the release's modules, with an empty modules.dep; install
+# kernel where the kernel's build writes it; modules_install, as the
+# kernel's, removes the kernel/ directory of the release's modules, then
+# puts there a module of the tree's own, which modules.order lists, and
+# an empty modules.dep; install
 # puts a kernel image and a System.map of the release in /boot. Of the
 # configuration targets, olddefconfig gives the configuration the new
 # option of the tests, once, and menuconfig, the configuration tool, sets
@@ -29,7 +31,10 @@ all:
 	echo '$(KERNELRELEASE)' >include/config/kernel.release
 
 modules_install:
-	mkdir -p /lib/modules/$(KERNELRELEASE)
+	rm -fr /lib/modules/$(KERNELRELEASE)/kernel
+	mkdir -p /lib/modules/$(KERNELRELEASE)/kernel/fs
+	echo 'the module of the kernel $(KERNELRELEASE)' >/lib/modules/$(KERNELRELEASE)/kernel/fs/emergup.ko
+	echo 'kernel/fs/emergup.ko' >/lib/modules/$(KERNELRELEASE)/modules.order
 	touch /lib/modules/$(KERNELRELEASE)/modules.dep
 
 install:

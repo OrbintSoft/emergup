@@ -78,6 +78,14 @@ func selectRunOwning(t *testing.T, owned string, keys ...rune) *kernelRun {
 	t.Helper()
 
 	run := newKernelRun(t, keys...)
+	withTrees(run, owned)
+
+	return run
+}
+
+// withTrees gives run the trees of a selectRun, and its runner the answer
+// owned to the query of the trees.
+func withTrees(run *kernelRun, owned string) {
 	run.root["usr/src/linux"] = &fstest.MapFile{Data: []byte("linux-6.12.5-gentoo"), Mode: fs.ModeSymlink}
 	run.root["usr/src/linux-5.15-broken/README"] = &fstest.MapFile{Data: []byte("Linux kernel\n")}
 	run.root["usr/src/linux-6.11.2-old/Makefile"] = makefile(6, 11, 2, "")
@@ -87,8 +95,6 @@ func selectRunOwning(t *testing.T, owned string, keys ...rune) *kernelRun {
 	run.root["usr/src/drivers-1.0/Makefile"] = &fstest.MapFile{Data: []byte("all:\n")}
 	run.root["usr/src/linux-6.13.tar.xz"] = &fstest.MapFile{Data: []byte("an archive")}
 	run.runner.Script(printed(owned))
-
-	return run
 }
 
 // eselectRun returns a selectRun whose select builds the tree of eselect

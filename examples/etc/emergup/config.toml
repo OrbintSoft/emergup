@@ -420,9 +420,21 @@
 # has modules for the new kernel. --oneshot keeps the set out of the world
 # sets; --usepkg=n keeps a binary package, built for another kernel, from
 # being installed.
+#
+# The running kernel's modules that no package installed, such as those of
+# a vendor's installer, of DKMS or built by hand, are rebuilt as root with
+# the unpackaged rebuild command, unset by default, emergup putting the new
+# kernel's release in place of {release}; without it, when DKMS is
+# installed, with dkms autoinstall -k <release>. Then each of them must
+# have a module of the same name for the new kernel, or the step fails
+# before the kernel is installed. NVIDIA's driver installed with its .run,
+# for one, keeps the installer of its version around:
+# ["sh", "/root/NVIDIA-Linux-x86_64-580.95.05.run", "--silent",
+#  "--kernel-modules-only", "--kernel-name={release}"]
 #enabled = true
 #command = ["make", "modules_install"]
 #rebuild-command = ["emerge", "--oneshot", "--usepkg=n", "@module-rebuild"]
+#unpackaged-rebuild-command = []
 
 [kernel.steps.install]
 # Installs the new kernel, the command run in its tree as root: make

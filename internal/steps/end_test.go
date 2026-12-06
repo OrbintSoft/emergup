@@ -3,7 +3,9 @@
 package steps_test
 
 import (
+	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -113,6 +115,48 @@ func TestTheEndNamesTheExternalModulesLeftWithoutAPackage(t *testing.T) {
 	assert.Equal(t, rebootNote(), ended(t, failed, rebuilt, installedFine(),
 		stepsEnded(pipeline.RunFailed, map[string]pipeline.Status{modulesName: pipeline.Failed})),
 		"the rebuild failed, passed over")
+}
+
+// unpackagedInstallRun returns an installRun with the modules of an
+// unpackagedRun, none of them a package's, whose new kernel has wl.ko and
+// whose unpackaged-rebuild-command builds the nvidia modules for it.
+func unpackagedInstallRun(t *testing.T) *kernelRun {
+	t.Helper()
+
+	run := installRun(t)
+	unpackaged := unpackagedRun(t)
+
+	for file, data := range unpackaged.root {
+		if strings.HasPrefix(file, "lib/modules/") {
+			run.root[file] = data
+		}
+	}
+
+	run.root["lib/modules/"+newRelease+"/extra/wl.ko"] = &fstest.MapFile{Data: []byte("module\n")}
+	run.cfg.Kernel.Steps.Modules.UnpackagedRebuildCommand = []string{"sh", driverRun, kernelNameArg}
+	withNewNvidia(run, driverRebuild)
+
+	return run
+}
+
+func TestTheEndNamesTheModulesNoPackageInstalledBuiltForTheNewKernel(t *testing.T) {
+	t.Parallel()
+
+	run := unpackagedInstallRun(t)
+
+	assert.Equal(t, rebootNote("the modules that no package installed, nvidia, nvidia-drm, wl, are built for the "+
+		"new kernel too"), ended(t, run, []runnertest.Answer{noOwners(), exited(0), exited(0)}, installedFine(),
+		stepsEnded(pipeline.RunFinished, nil)), "and no package has modules")
+}
+
+func TestTheEndDoesNotNameTheModulesNoPackageInstalledWhenTheirStepFailed(t *testing.T) {
+	t.Parallel()
+
+	run := unpackagedInstallRun(t)
+
+	assert.Equal(t, rebootNote(), ended(t, run, []runnertest.Answer{noOwners(), exited(0), exited(0)}, installedFine(),
+		stepsEnded(pipeline.RunFailed, map[string]pipeline.Status{modulesName: pipeline.Failed})),
+		"an earlier attempt failed, passed over")
 }
 
 func TestTheEndSaysThatABootloaderSkippedCheckedNothing(t *testing.T) {

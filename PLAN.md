@@ -1861,6 +1861,75 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
       of the revert, one at each question (AI-16): an investigation reads
       both trees besides `[ai.investigation]`'s directories.
 - [ ] **11.7e** The hint of `emergup run` (KRN-15).
+- [x] **11.8** The modules that no package installed (KRN-17, KRN-7),
+      found in the maintainer's upgrade of 2026-12-05, to do before 11.7d:
+      a GPU driver installed with its vendor's installer (NVIDIA's `.run`)
+      had modules for the running kernel that no package owns, so
+      `modules` found nothing to rebuild and said so; the new kernel
+      booted without them, and the desktop did not start. Settled with
+      the maintainer on 2026-12-06, generic, for any such module:
+      - `modules` finds the running kernel's modules that are not the
+        kernel's own (not in `/lib/modules/<release>/modules.order`, the
+        compression suffix aside) and that no package owns, such as those
+        of a vendor's installer, of DKMS or built by hand, once in a run;
+      - after `command` and the packages' rebuild,
+        `unpackaged-rebuild-command`, with `{release}`, empty by default,
+        runs as root when there are such modules; with none, DKMS's,
+        `dkms autoinstall -k {release}`, when DKMS is installed, as dracut
+        is for the initramfs. The example shows NVIDIA's installer
+        (`--kernel-modules-only --kernel-name={release}`);
+      - then each of them must have a module of the same name for the new
+        release, or the step fails naming them, before `install`, with a
+        hint on how to rebuild them; the user decides: `r` once rebuilt,
+        `s` to go on without them;
+      - the start says them in a line, with the setting, when nothing
+        would rebuild them (no command, no DKMS), and goes on;
+        `--pretend` names them and what would run; the end (KRN-11)
+        names those rebuilt.
+      - Checked on the maintainer's system: a merged-`/usr` system
+        (`/lib -> usr/lib`) still records the packages' modules under
+        `/lib/modules`, where `linux-mod-r1` installs them, so the owners
+        query of the packages stays as it is.
+      - Found while writing it: the kernel's `make modules_install`
+        removes `/lib/modules/<release>/kernel` first
+        (`scripts/Makefile.modinst`), where NVIDIA's installer puts its
+        modules, so that `r` after rebuilding them by hand would remove
+        them again. Run again, `modules` now goes on from what failed:
+        the install of the modules and the packages' rebuild, once they
+        succeeded in the run, do not run again, and it says so (KRN-7).
+- [ ] **11.9** The changes to the boot menu (KRN-9), found in the same
+      upgrade: its `grub-mkconfig` was the first since GRUB 2.16, whose
+      `31_efi_bootnext` added an "(EFI BootNext)" entry for each of the
+      firmware's boot entries, which looked like duplicates, unnoticed
+      until the reboot. After `command`, `bootloader` says the entries
+      added and removed against the copy of the check files that
+      `install` saved (KRN-8): for GRUB, the titles of `menuentry` and
+      `submenu`, read as root, only the titles shown, since the file can
+      hold a password hash. To settle: the other bootloaders, such as
+      systemd-boot's `title` lines, or GRUB alone.
+- [ ] **11.10** The kernels' `.old` files (KRN-8, KRN-10), found in the
+      same upgrade: `make install` (`installkernel`) renames the files of
+      a release installed again to `<file>.old` (`vmlinuz-<release>.old`,
+      `System.map-`, `config-`), which GRUB lists as kernels of their own,
+      each with its recovery entry. To settle: `install` says, from its
+      listing before it, that it left the earlier build of the release as
+      `.old`; `clean` lists the `.old` files of the kept kernels too, for
+      the cleaner; emergup removes none of them itself, as now.
+- [ ] **11.11** The modules of NVIDIA's `.run` rebuilt by emergup itself
+      (KRN-18), after 11.8, a PR of its own; the maintainer reviews this
+      item again at the end of the plan, before it starts. Settled on
+      2026-12-06 as a first design: when the modules that no package
+      installed (KRN-17) are NVIDIA's, `nvidia-installer` is installed and
+      no `unpackaged-rebuild-command` is set, emergup reads the driver's
+      version and type (`modinfo`: its version; its licence, `NVIDIA`
+      for the proprietary modules, the open ones otherwise), takes
+      `NVIDIA-Linux-<arch>-<version>.run` from a configured directory or
+      else downloads it, as the invoking user, from
+      `download.nvidia.com/XFree86/Linux-<arch>/<version>/` (the base
+      configurable), checked against NVIDIA's `.sha256sum` and kept in
+      emergup's cache; then, after a question of its own (`--yes`
+      answers it), runs it as root with `--silent --kernel-modules-only
+      --kernel-name=<release> --kernel-module-type=<type>`.
 
 ## Phase 12 — Documentation, packaging, release  `[~]`
 

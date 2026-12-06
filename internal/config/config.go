@@ -108,10 +108,16 @@ type KernelBuild struct {
 // make modules_install, runs in its tree, as root. RebuildCommand, such as
 // emerge @module-rebuild, rebuilds as root the external modules of the
 // packages that have modules for the running kernel, when there are any.
+// UnpackagedRebuildCommand, unset by default, rebuilds as root the running
+// kernel's modules that no package installed, when there are any; without
+// it, DKMS's does when DKMS is installed. emergup replaces
+// PlaceholderRelease with the new kernel's release in each of its
+// arguments.
 type KernelModules struct {
 	Step
 
-	RebuildCommand []string `toml:"rebuild-command"`
+	RebuildCommand           []string `toml:"rebuild-command"`
+	UnpackagedRebuildCommand []string `toml:"unpackaged-rebuild-command"`
 }
 
 // KernelInstall installs the kernel built: Command, such as make install,
@@ -606,8 +612,9 @@ func defaultKernel() Kernel {
 			},
 			Build: KernelBuild{Step: Step{Enabled: true, Command: []string{makeTool}}, PortageMakeopts: true},
 			Modules: KernelModules{
-				Step:           Step{Enabled: true, Command: []string{makeTool, "modules_install"}},
-				RebuildCommand: []string{emerge, oneshot, "--usepkg=n", "@module-rebuild"},
+				Step:                     Step{Enabled: true, Command: []string{makeTool, "modules_install"}},
+				RebuildCommand:           []string{emerge, oneshot, "--usepkg=n", "@module-rebuild"},
+				UnpackagedRebuildCommand: []string{},
 			},
 			Install: KernelInstall{
 				Step:       Step{Enabled: true, Command: []string{makeTool, "install"}},

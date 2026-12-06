@@ -81,6 +81,21 @@ func TestKernelStepNamesAreItsStepsInOrder(t *testing.T) {
 	}, KernelStepNames())
 }
 
+func TestLoadReadsTheCommandThatRebuildsTheModulesNoPackageInstalled(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load(t.Context(), fstest.MapFS{
+		MainFile: file("[kernel.steps.modules]\n" +
+			"unpackaged-rebuild-command = [\"sh\", \"/srv/driver.run\", \"--kernel-name={release}\"]\n"),
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"sh", "/srv/driver.run", "--kernel-name=" + PlaceholderRelease},
+		cfg.Kernel.Steps.Modules.UnpackagedRebuildCommand)
+	assert.Equal(t, []string{emerge, optionOneshot, "--usepkg=n", moduleRebuild},
+		cfg.Kernel.Steps.Modules.RebuildCommand, "the packages' rebuild left as it is")
+}
+
 func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 	t.Parallel()
 
@@ -125,7 +140,7 @@ func TestLoadReadsTheKernelStepsAFileSets(t *testing.T) {
 		Build: KernelBuild{Step: Step{Enabled: true, Command: []string{makeProgram, "-j4"}}, PortageMakeopts: false},
 		Modules: KernelModules{
 			Step:           Step{Enabled: true, Command: []string{makeProgram, modulesInstall}},
-			RebuildCommand: []string{emerge, optionOneshot, moduleRebuild},
+			RebuildCommand: []string{emerge, optionOneshot, moduleRebuild}, UnpackagedRebuildCommand: []string{},
 		},
 		Install: KernelInstall{
 			Step:       Step{Enabled: true, Command: []string{makeProgram, "zinstall"}},
@@ -272,6 +287,10 @@ func TestLoadReportsWhereEachKernelProblemIs(t *testing.T) {
 		{
 			"empty rebuild command", "[kernel.steps.modules]\nrebuild-command = [\"\"]\n",
 			2, 1, "kernel.steps.modules.rebuild-command", emptyProgram,
+		},
+		{
+			"empty unpackaged rebuild program", "[kernel.steps.modules]\nunpackaged-rebuild-command = [\"\", \"-k\"]\n",
+			2, 1, "kernel.steps.modules.unpackaged-rebuild-command", emptyProgram,
 		},
 		{
 			"empty install command", "[kernel.steps.install]\ncommand = []\n",

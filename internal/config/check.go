@@ -149,6 +149,12 @@ func kernelRules() []valueRule {
 		commandRule("kernel.steps.modules.rebuild-command",
 			func(cfg *Config) []string { return cfg.Kernel.Steps.Modules.RebuildCommand }),
 		{
+			key: "kernel.steps.modules.unpackaged-rebuild-command",
+			check: func(cfg *Config) error {
+				return checkTableCommand(cfg.Kernel.Steps.Modules.UnpackagedRebuildCommand)
+			},
+		},
+		{
 			key: "kernel.steps.configure.visual-diff-command",
 			check: func(cfg *Config) error {
 				return checkTableCommand(cfg.Kernel.Steps.Configure.VisualDiffCommand)
