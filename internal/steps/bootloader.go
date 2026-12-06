@@ -26,15 +26,21 @@ var ErrBootloaderNotSetUp = errors.New("set up [kernel.steps.bootloader] for the
 	"or turn the step off")
 
 // bootloaderStep updates the bootloader's configuration for the kernel
-// installed, its command run as root, when one is configured; then one of
-// the check files, or of the files under a check directory, must name the
-// new release, as filesNaming finds it, and, when the new kernel has one,
-// its initramfs. The files are searched as root, since grub.cfg can hold
-// GRUB's password hash and an EFI system partition may be root's alone:
-// only their names are shown and logged.
+// installed, its command run as root, when one is configured; then it
+// compares GRUB's menu with the one install saved, and asks when entries
+// that are not a kernel's changed; then one of the check files, or of the
+// files under a check directory, must name the new release, as
+// filesNaming finds it, and, when the new kernel has one, its initramfs,
+// and one must name the running release, so that the old kernel stays
+// bootable. The files are searched as root, since grub.cfg can hold GRUB's
+// password hash and an EFI system partition may be root's alone: only
+// their names, and the titles of GRUB's entries, are shown and logged.
 type bootloaderStep struct {
 	config  config.KernelBootloader
 	upgrade *kernelUpgrade
+	// compares says that install saves the bootloader's files, with which
+	// the step compares GRUB's menu.
+	compares bool
 }
 
 // Name implements pipeline.Step.
@@ -58,14 +64,25 @@ func (s bootloaderStep) Enabled() bool { return s.config.Enabled }
 
 // Pretend implements pipeline.Step. It runs nothing.
 func (s bootloaderStep) Pretend(context.Context, pipeline.Env) ([]string, error) {
-	check := "would check, as root, that one of " + strings.Join(s.config.CheckFiles, ", ") +
-		" names the new kernel's release, and its initramfs when it has one"
+	var lines []string
 
-	if len(s.config.Command) == 0 {
-		return []string{check}, nil
+	if len(s.config.Command) > 0 {
+		lines = append(lines, "would run, as root: "+runner.CommandLine(s.config.Command))
 	}
 
-	return []string{"would run, as root: " + runner.CommandLine(s.config.Command), "then " + check}, nil
+	if s.compares {
+		lines = append(lines, "would compare, as root, the titles of the entries of GRUB's menu with those of the "+
+			"copy install saves, and ask when entries that are not a kernel's changed")
+	}
+
+	lines = append(lines, "would check, as root, that one of "+strings.Join(s.config.CheckFiles, ", ")+
+		" names the new kernel's release, and its initramfs when it has one, and the running kernel's release")
+
+	for index := 1; index < len(lines); index++ {
+		lines[index] = "then " + lines[index]
+	}
+
+	return lines, nil
 }
 
 // Run implements pipeline.Step.
@@ -80,11 +97,25 @@ func (s bootloaderStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outc
 		return pipeline.Fail(err.Error())
 	}
 
-	if outcome := runBootloaderCommand(ctx, env, s.config.Command); outcome.Status != pipeline.Succeeded {
-		return outcome
-	}
+	for {
+		if outcome := runBootloaderCommand(ctx, env, s.config.Command); outcome.Status != pipeline.Succeeded {
+			return outcome
+		}
 
-	return s.check(ctx, env, release)
+		files, outcome := presentCheckFiles(env.Root, s.config.CheckFiles)
+		if outcome.Status != pipeline.Succeeded {
+			return outcome
+		}
+
+		again, outcome := s.compareMenu(ctx, env, files, release)
+		if outcome.Status != pipeline.Succeeded {
+			return outcome
+		}
+
+		if !again {
+			return s.check(ctx, env, release, files)
+		}
+	}
 }
 
 // runBootloaderCommand runs command, which updates the bootloader's
@@ -110,15 +141,11 @@ func presentCheckFiles(root fs.FS, checkFiles []string) ([]string, pipeline.Outc
 	return files, pipeline.Success()
 }
 
-// check checks that one of the check files that are there names the new
-// kernel, of release, and, when it has one, its initramfs, in the same
-// file.
-func (s bootloaderStep) check(ctx context.Context, env pipeline.Env, release string) pipeline.Outcome {
-	files, outcome := presentCheckFiles(env.Root, s.config.CheckFiles)
-	if outcome.Status != pipeline.Succeeded {
-		return outcome
-	}
-
+// check checks that one of files, the check files that are there, names
+// the new kernel, of release, and, when it has one, its initramfs, in the
+// same file; and that one names the running kernel.
+func (s bootloaderStep) check(ctx context.Context, env pipeline.Env, release string, files []string,
+) pipeline.Outcome {
 	naming, err := filesNaming(ctx, env.Runner, release, files)
 	if err != nil {
 		return pipeline.Fail(err.Error())
@@ -148,7 +175,20 @@ func (s bootloaderStep) check(ctx context.Context, env pipeline.Env, release str
 		kernel += ", and its initramfs, " + image
 	}
 
+	running := s.upgrade.running.release
+
+	namingRunning, err := filesNaming(ctx, env.Runner, running, files)
+	if err != nil {
+		return pipeline.Fail(err.Error())
+	}
+
+	if len(namingRunning) == 0 {
+		return pipeline.Fail("no check file names the running kernel, " + running + ": " + strings.Join(files, ", "))
+	}
+
 	env.Printer.Info("the bootloader's configuration names " + kernel + ": " + strings.Join(naming, ", "))
+	env.Printer.Info("the bootloader's configuration names the running kernel too, " + running + ": " +
+		strings.Join(namingRunning, ", "))
 
 	return pipeline.Success()
 }

@@ -36,8 +36,9 @@ const (
 const skipStep = "s\n"
 
 // runKernel makes release the running kernel, built from the tree at tree:
-// uname -r says release, and the modules of release link to the tree, as
-// make modules_install links them.
+// uname -r says release, the modules of release link to the tree, as make
+// modules_install links them, its image is in /boot, and GRUB's menu boots
+// it, as the image's grub-mkconfig writes the menu.
 func (c *container) runKernel(release, tree string) {
 	c.t.Helper()
 
@@ -50,6 +51,8 @@ func (c *container) runKernel(release, tree string) {
 
 	c.root("mkdir", "-p", "/lib/modules/"+release)
 	c.root("ln", "-s", tree, "/lib/modules/"+release+"/build")
+	c.installText("the kernel "+release+"\n", "/boot/vmlinuz-"+release)
+	c.root("grub-mkconfig", "-o", grubConfig)
 }
 
 // bootConfig is the configuration of the running kernel in /boot, which
@@ -59,6 +62,10 @@ const (
 	bootConfig    = "/boot/config-" + kernelRelease
 	runningConfig = "CONFIG_EMERGUP_TEST=y\n"
 )
+
+// runningImage is the running kernel's image in /boot, as runKernel puts
+// it there.
+const runningImage = "/boot/vmlinuz-" + kernelRelease
 
 // withRunningConfig writes runningConfig into bootConfig, the running
 // kernel's configuration when the kernel of the host has none in
@@ -555,7 +562,7 @@ func TestKRN8_InstallListsTheFilesUnderBootThenInstallsTheKernel(t *testing.T) {
 
 	assert.Equal(t, "600 root\n", ctr.exec(root, "", "stat", "--format=%a %U", listing).stdout,
 		"only root can read it")
-	assert.Equal(t, sortedLines("/boot\n"+bootConfig+"\n/boot/grub\n"+grubConfig+"\n"),
+	assert.Equal(t, sortedLines("/boot\n"+bootConfig+"\n/boot/grub\n"+grubConfig+"\n"+runningImage+"\n"),
 		sortedLines(ctr.exec(root, "", "cat", listing).stdout), "the files before the install")
 	assert.Equal(t, "700 root\n600 root\n",
 		ctr.exec(root, "", "stat", "--format=%a %U", saved, saved+grubConfig).stdout, "only root can read them")
@@ -698,7 +705,8 @@ func TestKRN8_WithoutBackupInstallMakesTheDirectoryOfItsListing(t *testing.T) {
 
 	assert.Equal(t, "700 root\n600 root\n", ctr.exec(root, "", "stat", "--format=%a %U", dir, listing).stdout,
 		"only root can read them")
-	assert.Equal(t, sortedLines("/boot\n"+bootConfig+"\n/boot/grub\n"+grubConfig+"\n/efi\n/efi/loader.conf\n"),
+	assert.Equal(t,
+		sortedLines("/boot\n"+bootConfig+"\n/boot/grub\n"+grubConfig+"\n"+runningImage+"\n/efi\n/efi/loader.conf\n"),
 		sortedLines(ctr.exec(root, "", "cat", listing).stdout))
 	assert.False(t, ctr.exists(dir+"/upgrade.toml"), "no record")
 	assert.True(t, ctr.exists("/boot/vmlinuz-"+newRelease), "the kernel installed")
@@ -758,6 +766,54 @@ func TestKRN9_BootloaderUpdatesGrubsConfigurationForTheNewKernel(t *testing.T) {
 	assert.NotContains(t, got.stdout, grubHash)
 	assert.NotContains(t, log, grubHash, "GRUB's configuration never through emergup")
 	assert.Contains(t, ctr.exec(root, "", "cat", grubConfig).stdout, "linux /vmlinuz-"+newRelease+"\n")
+}
+
+// KRN-9: after the command, bootloader compares GRUB's menu with the copy
+// install saved, read as root with grep --only-matching: it says the
+// kernels' entries added, and asks of an entry that is not a kernel's,
+// gone, which --yes keeps; then it finds the new kernel and the running
+// one. The end of the run says the changes again. Only the titles reach
+// the terminal and the log, never the password hash.
+func TestKRN9_BootloaderComparesGrubsMenuWithTheOneBeforeTheInstall(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("kernel-alone")
+	ctr.withNewerSources()
+	ctr.withRunningConfig()
+	ctr.installText(ctr.exec(root, "", "cat", grubConfig).stdout+
+		"menuentry 'Emergup'\\''s rescue disk' --class rescue {\n}\n", grubConfig)
+
+	pretended := ctr.emergup(commandKernel, "--pretend")
+	require.Equal(t, 0, pretended.code, "the exit status, with the output:\n%s%s", pretended.stdout, pretended.stderr)
+	assert.Contains(t, pretended.stdout, "    then would compare, as root, the titles of the entries of GRUB's menu "+
+		"with those of the copy install saves, and ask when entries that are not a kernel's changed\n")
+
+	got := ctr.emergup(commandKernel, "--yes")
+	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assert.Contains(t, got.stdout, "==> [9/10] bootloader: update the bootloader's configuration\n"+
+		"==> Run this step? [Y/s/a/?] run the step (--yes)\n"+
+		"==> the kernels' entries of GRUB's menu changed since the install:\n"+
+		"    added    Gentoo GNU/Linux, with Linux "+newRelease+"\n"+
+		"==> entries of GRUB's menu that are not a kernel's changed since the install:\n"+
+		"    removed  Emergup's rescue disk\n"+
+		"==> they come from the scripts of /etc/grub.d, which the settings of /etc/default/grub turn on and off\n"+
+		"==> Keep GRUB's menu with these entries? [Y/r/f/?] keep the menu as it is (--yes)\n"+
+		"==> the bootloader's configuration names the new kernel, "+newRelease+": "+grubConfig+"\n"+
+		"==> the bootloader's configuration names the running kernel too, "+kernelRelease+": "+grubConfig+"\n")
+	assert.Contains(t, got.stdout, "==> reboot to boot the new kernel, "+newRelease+": emergup never reboots\n"+
+		"    if it does not boot, boot the old one, "+kernelRelease+", and run emergup kernel revert\n"+
+		"    the kernels' entries of GRUB's menu changed since the install: added \"Gentoo GNU/Linux, with Linux "+
+		newRelease+"\"\n"+
+		"    entries of GRUB's menu that are not a kernel's changed since the install, and were kept: "+
+		"removed \"Emergup's rescue disk\"\n")
+
+	log := ctr.runLog(tester, got.stdout)
+	assert.Contains(t, log, "sudo grep --recursive --no-filename --only-matching --binary-files=without-match "+
+		"--extended-regexp ")
+	assert.NotContains(t, got.stdout, grubHash)
+	assert.NotContains(t, log, grubHash, "only the titles and the kernels' files leave root")
 }
 
 // KRN-9: when the new kernel has an initramfs, the file that names the new
