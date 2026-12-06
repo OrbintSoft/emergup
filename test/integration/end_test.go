@@ -19,8 +19,9 @@ const rebootInto = "==> reboot to boot the new kernel, " + newRelease + ": emerg
 
 // KRN-11: once the new kernel is installed and no step failed after, the
 // summary at the end of the run, and the log, say to reboot into the new
-// kernel and how to go back, and that the running kernel's external
-// modules, rebuilt for the new one, stay without a package, as they do.
+// kernel and how to go back, that the running kernel's external modules,
+// rebuilt for the new one, stay without a package, as they do, and the
+// entry GRUB's menu has for the new kernel.
 func TestKRN11_TheEndSaysToRebootAndHowToGoBack(t *testing.T) {
 	t.Parallel()
 
@@ -31,7 +32,9 @@ func TestKRN11_TheEndSaysToRebootAndHowToGoBack(t *testing.T) {
 	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
 
 	end := rebootInto + "    the external modules of " + kernelRelease + ", of emergup-test/kernel-module, stay in " +
-		"/lib/modules/" + kernelRelease + " without a package: the revert makes them Portage's again\n"
+		"/lib/modules/" + kernelRelease + " without a package: the revert makes them Portage's again\n" +
+		"    the kernels' entries of GRUB's menu changed since the install: added \"Gentoo GNU/Linux, with Linux " +
+		newRelease + "\"\n"
 	assertInOrder(t, got.stdout, "==> Summary\n", end+"==> The run finished in ")
 	assert.Contains(t, ctr.runLog(tester, got.stdout), end)
 	assert.Equal(t, 1, ctr.exec(tester, "", "portageq", "owners", "/", "/lib/modules/"+kernelRelease+testModule).code,

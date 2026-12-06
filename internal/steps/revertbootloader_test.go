@@ -186,7 +186,7 @@ func revertBootloaderFailures() []revertBootloaderFailure {
 			[]runner.Command{makeGrubConfig, namingUndone},
 		},
 		{
-			"when grep does not start",
+			grepDoesNotStart,
 			[]runnertest.Answer{exited(0), {Err: errCannotStart}},
 			errCannotStart.Error(),
 			[]runner.Command{makeGrubConfig, namingUndone},

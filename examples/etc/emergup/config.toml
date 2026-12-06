@@ -472,11 +472,19 @@
 # Updates the bootloader's configuration for the new kernel, the command
 # run as root, then checks that one of the check files, or of the files
 # under a directory listed there, names the new kernel's release and its
-# initramfs, when it has one. The default is GRUB's, as the handbook sets
-# it up; the files are searched as root, and only their names are shown
-# and logged. An empty command only checks. When the run starts, before
-# anything is built, the command must be installed and one of the check
-# files there; otherwise set this step up, or turn it off.
+# initramfs, when it has one, and that one names the running kernel's, so
+# that the old kernel stays bootable. The default is GRUB's, as the
+# handbook sets it up; the files are searched as root, and only their
+# names are shown and logged. Before the check, the entries of GRUB's menu
+# are compared with those it had before the install, by their titles
+# alone: when entries that are not a kernel's changed, such as those
+# GRUB's scripts in /etc/grub.d add for the firmware's boot entries or for
+# other systems, the step names them and asks whether to keep the menu, to
+# run the command again once /etc/default/grub is changed, or to fail, so
+# that the menu of before is put back. An empty command only checks. When
+# the run starts, before anything is built, the command must be installed
+# and one of the check files there; otherwise set this step up, or turn
+# it off.
 #enabled = true
 #command = ["grub-mkconfig", "-o", "/boot/grub/grub.cfg"]
 #check-files = ["/boot/grub/grub.cfg"]

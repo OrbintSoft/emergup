@@ -66,6 +66,7 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 		modules: externalModules{packages: nil, unpackaged: nil, note: ""}, modulesFound: false,
 		modulesInstalled: false, packagesRebuilt: false, saved: false,
 		bootloaderSaved: nil, installed: "", initramfs: "", conversation: ai.NewConversation(),
+		menu: menuChanges{kernelsAdded: nil, kernelsRemoved: nil, othersAdded: nil, othersRemoved: nil},
 	}
 
 	modules := modulesStep{config: cfg.Kernel.Steps.Modules, upgrade: upgrade}
@@ -88,7 +89,9 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 			upgrade: upgrade,
 		},
 		initramfsStep{config: cfg.Kernel.Steps.Initramfs, upgrade: upgrade},
-		bootloaderStep{config: cfg.Kernel.Steps.Bootloader, upgrade: upgrade},
+		bootloaderStep{
+			config: cfg.Kernel.Steps.Bootloader, upgrade: upgrade, compares: cfg.Kernel.Steps.Install.Enabled,
+		},
 		cleanStep{config: cfg.Kernel.Steps.Clean, listed: cfg.Kernel.Steps.Install.ListedDirs, upgrade: upgrade},
 	}, nil
 }
@@ -132,6 +135,9 @@ type kernelUpgrade struct {
 	// conversation is the one the AI actions of the upgrade's questions
 	// share, so that each goes on from what was said before.
 	conversation *ai.Conversation
+	// menu is how GRUB's menu changed since install saved it, once the
+	// bootloader step compared it, for the end of the run.
+	menu menuChanges
 }
 
 // runningKernel is the kernel emergup runs on.

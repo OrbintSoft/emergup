@@ -68,12 +68,19 @@ const sbinGrubMkconfig = "usr/sbin/grub-mkconfig"
 // searches by default.
 const grubConfig = "/boot/grub/grub.cfg"
 
+// grepProgram searches the bootloader's files, and recursiveFlag makes it
+// search the files under a directory.
+const (
+	grepProgram   = "grep"
+	recursiveFlag = "--recursive"
+)
+
 // namingAsRoot returns the command line that lists, as root, the files of
 // GRUB's configuration that name the release whose regular expression is
 // release, and namingKind its kind, for portage.
 func namingAsRoot(release string) []string {
 	return []string{
-		sudo, "grep", "--recursive", "--files-with-matches", "--extended-regexp", "--regexp=" + releaseAlone(release),
+		sudo, grepProgram, recursiveFlag, "--files-with-matches", "--extended-regexp", "--regexp=" + releaseAlone(release),
 		"--", grubConfig,
 	}
 }
@@ -90,11 +97,27 @@ func releaseAlone(release string) string {
 	return "(^|[^[:alnum:].])" + release + "($|[^[:alnum:]_+-])"
 }
 
+// menuAsRoot returns the command line that reads, as root, GRUB's menu in
+// file: the titles of its entries and the kernels it boots alone, as
+// grubMenu matches them.
+func menuAsRoot(file string) []string {
+	return []string{
+		sudo, grepProgram, recursiveFlag, "--no-filename", "--only-matching", "--binary-files=without-match",
+		"--extended-regexp", "--regexp=" + grubMenu, "--", file,
+	}
+}
+
+// grubMenu is the regular expression of grep that matches, in GRUB's
+// configuration, the start of an entry up to its title, and of a line that
+// boots a kernel up to the kernel's file.
+const grubMenu = `^[[:space:]]*((menuentry|submenu)[[:space:]]+('([^']|'\\'')*'|"([^"\\]|\\.)*"|` +
+	`[^[:space:]{;'"]+)|linux(16|efi)?[[:space:]]+[^[:space:]]+)`
+
 // grepAsRoot returns the command line that lists, as root, the files of
 // GRUB's configuration that hold text.
 func grepAsRoot(text string) []string {
 	return []string{
-		sudo, "grep", "--recursive", "--files-with-matches", "--fixed-strings", "--regexp=" + text, "--", grubConfig,
+		sudo, grepProgram, recursiveFlag, "--files-with-matches", "--fixed-strings", "--regexp=" + text, "--", grubConfig,
 	}
 }
 
@@ -197,8 +220,10 @@ const kernelPretended = "    hook backup (before the run): /usr/local/bin/backup
 	"the new kernel would need none\n" +
 	"==> [9/10] bootloader: update the bootloader's configuration\n" +
 	"    would run, as root: grub-mkconfig -o /boot/grub/grub.cfg\n" +
+	"    then would compare, as root, the titles of the entries of GRUB's menu with those of the copy " +
+	"install saves, and ask when entries that are not a kernel's changed\n" +
 	"    then would check, as root, that one of /boot/grub/grub.cfg names the new kernel's release, " +
-	"and its initramfs when it has one\n" +
+	"and its initramfs when it has one, and the running kernel's release\n" +
 	"==> [10/10] clean: clean up the older kernels\n" +
 	"    would keep 3 kernels: the new one, the running one, 6.12.5-gentoo, and the newest older one\n" +
 	"    would keep their trees in the world set, as root: emerge --noreplace <package>:<slot>..., " +
@@ -387,6 +412,7 @@ func TestKernelUpgradesUnderYes(t *testing.T) {
 	sess.runner.outputs[kindOwners] = kernelPackage + ": " + kernelTree + "\n" +
 		"sys-kernel/gentoo-sources-6.12.8: /usr/src/linux-6.12.8-gentoo\n"
 	sess.runner.outputs[namingKind(`6\.12\.8-gentoo`)] = grubConfig + "\n"
+	sess.runner.outputs[namingKind(`6\.12\.5-gentoo`)] = grubConfig + "\n"
 	sess.runner.outputs["sudo grep"] = grubConfig + "\n"
 	sess.keys.silent = true
 
@@ -421,7 +447,8 @@ func TestKernelUpgradesUnderYes(t *testing.T) {
 	assert.Contains(t, stdout, "==> [9/10] bootloader: update the bootloader's configuration\n"+
 		"==> Run this step? [Y/s/a/?] run the step (--yes)\n"+
 		"==> the bootloader's configuration names the new kernel, 6.12.8-gentoo, and its initramfs, "+
-		"initramfs-6.12.8-gentoo.img: "+grubConfig+"\n")
+		"initramfs-6.12.8-gentoo.img: "+grubConfig+"\n"+
+		"==> the bootloader's configuration names the running kernel too, "+kernelRelease+": "+grubConfig+"\n")
 	assert.Contains(t, stdout, "==> [10/10] clean: clean up the older kernels\n"+
 		"==> Run this step? [Y/s/a/?] run the step (--yes)\n"+
 		"==> the trees kept in the world set: sys-kernel/gentoo-sources:6.12.8, sys-kernel/gentoo-sources:6.12.5\n"+
@@ -470,8 +497,11 @@ func upgradeElevated(backup string) [][]string {
 		{sudo, "cp", "--archive", "--parents", "--", grubConfig, backup + "/bootloader"},
 		{sudo, makeProgram, "install"},
 		{sudo, "grub-mkconfig", "-o", grubConfig},
+		menuAsRoot(backup + "/bootloader" + grubConfig),
+		menuAsRoot(grubConfig),
 		namingAsRoot(`6\.12\.8-gentoo`),
 		grepAsRoot("initramfs-6.12.8-gentoo.img"),
+		namingAsRoot(`6\.12\.5-gentoo`),
 		{sudo, "emerge", "--noreplace", "sys-kernel/gentoo-sources:6.12.8", "sys-kernel/gentoo-sources:6.12.5"},
 	}
 }

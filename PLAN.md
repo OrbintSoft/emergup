@@ -1915,16 +1915,44 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         them again. Run again, `modules` now goes on from what failed:
         the install of the modules and the packages' rebuild, once they
         succeeded in the run, do not run again, and it says so (KRN-7).
-- [ ] **11.9** The changes to the boot menu (KRN-9), found in the same
-      upgrade: its `grub-mkconfig` was the first since GRUB 2.16, whose
-      `31_efi_bootnext` added an "(EFI BootNext)" entry for each of the
-      firmware's boot entries, which looked like duplicates, unnoticed
-      until the reboot. After `command`, `bootloader` says the entries
-      added and removed against the copy of the check files that
-      `install` saved (KRN-8): for GRUB, the titles of `menuentry` and
-      `submenu`, read as root, only the titles shown, since the file can
-      hold a password hash. To settle: the other bootloaders, such as
-      systemd-boot's `title` lines, or GRUB alone.
+- [x] **11.9** The changes to the boot menu (KRN-9), found in the same
+      upgrade: its `grub-mkconfig` was the first since upgrades of GRUB,
+      to 2.16, and of os-prober. GRUB's new `31_efi_bootnext` added an
+      "(EFI BootNext)" entry for each of the firmware's boot entries, and
+      os-prober found Windows' boot files on a second disk, so that
+      Windows was in the menu several times, unnoticed until the reboot. The
+      maintainer, 2026-12-06: the old and the new kernel must stay
+      bootable, and the entries that are not a kernel's must not change.
+      emergup cannot keep them as they were while `grub-mkconfig` writes
+      the whole menu from `/etc/grub.d`, so it finds the changes and asks.
+      Settled with the maintainer on 2026-12-06:
+      - after `command`, `bootloader` compares the titles of GRUB's
+        `menuentry` and `submenu` in the check files with those of the
+        copy that `install` saved (KRN-8), read as root with `grep
+        --only-matching`, so that nothing else leaves root (the file can
+        hold a password hash); a title counts each time it is there, so
+        that a duplicate is an entry added. GRUB alone, as KRN-9 has it
+        the bootloader supported and tested: another bootloader's files
+        have no such titles, and nothing is said;
+      - an entry is a kernel's when its title names a release installed
+        (the `.old` builds too, which stay: 11.10), or that of a kernel
+        the menu boots before or after the command, by its `linux` lines,
+        so that a kernel a cleaner removed is one too; the changes to the
+        kernels' entries are said;
+      - when entries that are not a kernel's were added or removed, the
+        step names them, says where they come from and how to turn them
+        off in `/etc/default/grub` (`(EFI BootNext)`:
+        `GRUB_DISABLE_BOOTNEXT=true`; os-prober's `(on <device>)`:
+        `GRUB_OS_PROBER_SKIP_LIST` or `GRUB_DISABLE_OS_PROBER=true`),
+        and asks: run the command again once the configuration is
+        changed, keep the menu as it is, or fail, so that the old menu is
+        put back at the end (KRN-12); under `--yes` it keeps it and the
+        end says so as a warning;
+      - the check also wants the running kernel named, besides the new
+        one, so that the old kernel stays bootable;
+      - a failure to read the titles is said, and the step goes on to the
+        check; the end of the run (KRN-11) names the changes again, next
+        to the reboot.
 - [ ] **11.10** The kernels' `.old` files (KRN-8, KRN-10), found in the
       same upgrade: `make install` (`installkernel`) renames the files of
       a release installed again to `<file>.old` (`vmlinuz-<release>.old`,
@@ -1933,6 +1961,20 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
       listing before it, that it left the earlier build of the release as
       `.old`; `clean` lists the `.old` files of the kept kernels too, for
       the cleaner; emergup removes none of them itself, as now.
+      The maintainer, 2026-12-06: the `.old` builds stay, and their
+      entries with them.
+- [ ] **11.12** The kernels the boot menu keeps (KRN-10, KRN-9). The
+      maintainer, 2026-12-06: after an upgrade the old kernel can always
+      be booted if the new one does not boot; `keep` says how many
+      kernels the menu keeps, so that with 5 one can upgrade 5 times
+      before the oldest entry goes. Found in the upgrade of 2026-12-05:
+      `clean` counted among the kernels kept a tree that was never built,
+      with no kernel of it in `/boot`; without
+      a cleaner nothing leaves `/boot`, so the menu keeps every kernel;
+      with one, the menu still lists the kernels it removed until
+      `grub-mkconfig` runs again. To settle: the kernels kept counted
+      among those built and installed; the bootloader's command run again
+      after the cleaner, and the menu checked to name the kept ones.
 - [ ] **11.11** The modules of NVIDIA's `.run` rebuilt by emergup itself
       (KRN-18), after 11.8, a PR of its own; the maintainer reviews this
       item again at the end of the plan, before it starts. Settled on
