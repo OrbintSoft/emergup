@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The modules step of `emergup kernel` rebuilds the modules that no package
+# installed with the stand-in of a vendor's installer.
+
+[kernel.steps.modules]
+unpackaged-rebuild-command = ["/usr/local/bin/emergup-test-vendor-installer", "--kernel-name={release}"]

@@ -16,7 +16,9 @@ import (
 
 // modulesStep installs the modules of the kernel built, then rebuilds for
 // it the external modules of the packages that have modules for the
-// running kernel, and checks that each of them has modules for it.
+// running kernel, and checks that each of them has modules for it; then
+// it rebuilds the running kernel's modules that no package installed, and
+// checks that the new kernel has a module of the same name for each.
 type modulesStep struct {
 	config  config.KernelModules
 	upgrade *kernelUpgrade
@@ -39,22 +41,37 @@ func (s modulesStep) Enabled() bool { return s.config.Enabled }
 func (s modulesStep) Pretend(ctx context.Context, env pipeline.Env) ([]string, error) {
 	running := s.upgrade.running.release
 
-	packages, err := packagesWithModules(ctx, env, running)
+	found, err := findExternalModules(ctx, env, running)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", runningModulesUnknown, err)
 	}
 
 	lines := []string{"would run in the chosen tree, as root: " + runner.CommandLine(s.config.Command)}
-	if len(packages) == 0 {
+	if found.note != "" {
+		lines = append(lines, found.note)
+	}
+
+	if found.none() {
 		return append(lines, noExternalModules(running)), nil
 	}
 
-	return append(lines, "then would rebuild the external modules of "+strings.Join(packages, ", ")+
-		" for the new kernel, as root: "+runner.CommandLine(s.config.RebuildCommand)+
-		", and check that each has modules for it"), nil
+	if len(found.packages) > 0 {
+		lines = append(lines, "then would rebuild the external modules of "+strings.Join(found.packages, ", ")+
+			" for the new kernel, as root: "+runner.CommandLine(s.config.RebuildCommand)+
+			", and check that each has modules for it")
+	}
+
+	if len(found.unpackaged) > 0 {
+		lines = append(lines, s.pretendUnpackaged(env, found.unpackaged))
+	}
+
+	return lines, nil
 }
 
-// Run implements pipeline.Step.
+// Run implements pipeline.Step. Run again, it goes on from what failed:
+// what an earlier attempt of the run did does not run again, since make
+// modules_install removes the modules under the new release's kernel/,
+// where a vendor's installer may have rebuilt its own.
 func (s modulesStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome {
 	tree := s.upgrade.tree
 	if tree.name == "" {
@@ -66,26 +83,86 @@ func (s modulesStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome
 		return pipeline.Fail(err.Error())
 	}
 
-	packages, err := s.upgrade.externalModules(ctx, env)
+	found, err := s.upgrade.externalModules(ctx, env)
 	if err != nil {
 		return pipeline.Fail(err.Error())
+	}
+
+	if outcome := s.install(ctx, env, tree, release); outcome.Status != pipeline.Succeeded {
+		return outcome
+	}
+
+	if found.none() {
+		env.Printer.Info(noExternalModules(s.upgrade.running.release))
+
+		return pipeline.Success()
+	}
+
+	if len(found.packages) > 0 {
+		if outcome := s.rebuildPackages(ctx, env, found.packages, release); outcome.Status != pipeline.Succeeded {
+			return outcome
+		}
+	}
+
+	if len(found.unpackaged) == 0 {
+		return pipeline.Success()
+	}
+
+	return s.rebuildUnpackaged(ctx, env, found.unpackaged, release)
+}
+
+// pretendUnpackaged returns what the step would do with the modules of
+// files, which no package installed.
+func (s modulesStep) pretendUnpackaged(env pipeline.Env, files []string) string {
+	names := strings.Join(moduleNames(files), ", ")
+	check := "check that the new kernel has a module of the same name for each"
+
+	command, how := s.unpackagedCommand(env)
+	if how == rebuildNone {
+		return "then would " + check + " of the modules that no package installed, " + names +
+			": nothing would rebuild them, with no " + unpackagedSetting + " and DKMS not installed"
+	}
+
+	return "then, for the modules that no package installed, " + names + ", would run, as root, with the new " +
+		"kernel's release in place of " + config.PlaceholderRelease + ": " + runner.CommandLine(command) +
+		", and " + check
+}
+
+// install installs the modules of the kernel of release, built in tree,
+// with the step's command, as root, unless an earlier attempt did.
+func (s modulesStep) install(ctx context.Context, env pipeline.Env, tree kernelTree, release string) pipeline.Outcome {
+	if s.upgrade.modulesInstalled {
+		env.Printer.Info("an earlier attempt installed the new kernel's modules: " +
+			runner.CommandLine(s.config.Command) + " does not run again, as it removes those under " +
+			path.Join(modulesDir, release, "kernel"))
+
+		return pipeline.Success()
 	}
 
 	outcome := runCommand(ctx, env, runner.Command{
 		Args: s.config.Command, Mode: runner.Stream, Root: true, Env: nil, Watch: nil, Into: nil, Stdin: nil,
 		Dir: tree.path(),
 	}, path.Base(s.config.Command[0]))
-	if outcome.Status != pipeline.Succeeded {
-		return outcome
-	}
+	s.upgrade.modulesInstalled = outcome.Status == pipeline.Succeeded
 
-	if len(packages) == 0 {
-		env.Printer.Info(noExternalModules(s.upgrade.running.release))
+	return outcome
+}
+
+// rebuildPackages rebuilds for the kernel of release the external modules
+// of packages, as rebuildModules does, unless an earlier attempt did.
+func (s modulesStep) rebuildPackages(ctx context.Context, env pipeline.Env, packages []string, release string,
+) pipeline.Outcome {
+	if s.upgrade.packagesRebuilt {
+		env.Printer.Info("an earlier attempt built the external modules of " + strings.Join(packages, ", ") +
+			" for " + release)
 
 		return pipeline.Success()
 	}
 
-	return rebuildModules(ctx, env, s.config.RebuildCommand, packages, release)
+	outcome := rebuildModules(ctx, env, s.config.RebuildCommand, packages, release)
+	s.upgrade.packagesRebuilt = outcome.Status == pipeline.Succeeded
+
+	return outcome
 }
 
 // rebuildModules rebuilds the external modules of packages for the kernel
@@ -123,23 +200,27 @@ func rebuildModules(ctx context.Context, env pipeline.Env, command, packages []s
 	return pipeline.Success()
 }
 
-// externalModules returns the packages, by category and name, that have
-// modules for the running kernel, found once for the upgrade: once their
-// modules are rebuilt for the new kernel, Portage has taken those of the
-// running kernel away.
-func (u *kernelUpgrade) externalModules(ctx context.Context, env pipeline.Env) ([]string, error) {
+// externalModules returns the external modules of the running kernel,
+// found once for the upgrade, saying the note that comes with them: once
+// their modules are rebuilt for the new kernel, Portage has taken those of
+// the running kernel away from the packages.
+func (u *kernelUpgrade) externalModules(ctx context.Context, env pipeline.Env) (externalModules, error) {
 	if u.modulesFound {
 		return u.modules, nil
 	}
 
-	packages, err := packagesWithModules(ctx, env, u.running.release)
+	found, err := findExternalModules(ctx, env, u.running.release)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", runningModulesUnknown, err)
+		return externalModules{}, fmt.Errorf("%s: %w", runningModulesUnknown, err)
 	}
 
-	u.modules, u.modulesFound = packages, true
+	if found.note != "" {
+		env.Printer.Info(found.note)
+	}
 
-	return packages, nil
+	u.modules, u.modulesFound = found, true
+
+	return found, nil
 }
 
 // runningModulesUnknown says that the packages with modules for the
