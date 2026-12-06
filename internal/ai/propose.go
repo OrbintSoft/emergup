@@ -35,31 +35,13 @@ func (a *Assistant) propose(proposing *Proposing, conversation *Conversation, se
 	return Help{
 		Action: ui.Action{Key: 'd', Name: proposing.Name},
 		Do: func(ctx context.Context) error {
-			name := a.Backend.Name()
-
-			request, send, err := Confirm(ctx, a.Menu, name, a.complete(ctx, proposing.Request(ctx)), a.Extras)
-			if err != nil || !send {
+			proposal, answered, err := answerOf(ctx, a, proposing.Request(ctx), "the commands", conversation, sent,
+				ParseProposal)
+			if err != nil || !answered {
 				return err
 			}
 
-			a.Menu.Printer.Info("Waiting for the commands of " + name + ".")
-
-			answer, err := a.Backend.Answer(ctx, conversation, request)
-			if err != nil {
-				return err //nolint:wrapcheck // A backend's error says what failed already.
-			}
-
-			*sent = true
-
-			proposal, err := ParseProposal(answer)
-			if err != nil {
-				a.Menu.Printer.Info("The answer of " + name + ":")
-				rows(a.Menu.Printer, answer)
-
-				return err
-			}
-
-			return RunProposal(ctx, a.Menu, proposing.Runner, name, proposal)
+			return RunProposal(ctx, a.Menu, proposing.Runner, a.Backend.Name(), proposal)
 		},
 	}
 }
@@ -115,18 +97,30 @@ func showProposal(printer ui.Printer, backend string, proposal Proposal) {
 		printer.Info("The commands of " + backend + ":")
 
 		for index, command := range proposal.Commands {
-			number := strconv.Itoa(index+1) + ". "
-			printer.Row(ui.KindPlain, number+asRoot(command)+runner.CommandLine(command.Args))
-
-			for line := range strings.Lines(strings.TrimSpace(command.Why)) {
-				printer.Row(ui.KindPlain, strings.Repeat(" ", len(number))+strings.TrimSuffix(line, "\n"))
-			}
+			item(printer, index, asRoot(command)+runner.CommandLine(command.Args), command.Why)
 		}
 	}
 
-	if strings.TrimSpace(proposal.Notes) != "" {
+	notes(printer, backend, proposal.Notes)
+}
+
+// item writes with printer the item of a list at index, numbered from 1,
+// what it is, then why, under it.
+func item(printer ui.Printer, index int, what, why string) {
+	number := strconv.Itoa(index+1) + ". "
+	printer.Row(ui.KindPlain, number+what)
+
+	for line := range strings.Lines(strings.TrimSpace(why)) {
+		printer.Row(ui.KindPlain, strings.Repeat(" ", len(number))+strings.TrimSuffix(line, "\n"))
+	}
+}
+
+// notes writes with printer the notes that backend, the AI named so, adds
+// to what it proposes, unless there are none.
+func notes(printer ui.Printer, backend, text string) {
+	if strings.TrimSpace(text) != "" {
 		printer.Info("The notes of " + backend + ":")
-		rows(printer, proposal.Notes)
+		rows(printer, text)
 	}
 }
 

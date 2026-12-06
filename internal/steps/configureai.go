@@ -20,10 +20,11 @@ import (
 const optionsTitle = "The options that are new, removed or changed, with their help"
 
 // helps returns the AI actions of the question about made, the
-// configuration made, whose options changes counts: they explain its options,
-// investigate them reading both trees, and chat about them, in the
-// conversation of the upgrade; the user may add the hardware to what they
-// send. What they send is gathered once, when one of them first sends it.
+// configuration made, whose options changes counts: they explain its
+// options, investigate them reading both trees, chat about them, and
+// propose values for them, which are applied to made, in the conversation
+// of the upgrade; the user may add the hardware to what they send. What
+// they send is gathered once, when one of them first sends it.
 func (c *configuring) helps(changes optionChanges, made []byte) []ai.Help {
 	if c.step.assistant == nil {
 		return nil
@@ -52,6 +53,7 @@ func (c *configuring) helps(changes optionChanges, made []byte) []ai.Help {
 				Runner:  c.env.Runner,
 			},
 			Merging: nil,
+			Setting: c.setting(made, material),
 		})
 }
 

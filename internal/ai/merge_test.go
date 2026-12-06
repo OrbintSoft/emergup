@@ -169,8 +169,8 @@ func TestParseMerge(t *testing.T) {
 		{"without notes", `{"file": "a\n"}`, ai.Merge{File: "a\n", Notes: ""}, ""},
 		{"an empty file", `{"file": "", "notes": "Nothing is left."}`, ai.Merge{File: "", Notes: "Nothing is left."}, ""},
 		{"without a file", `{"notes": "x"}`, ai.Merge{}, "it has no file"},
-		{"a field of its own", `{"file": "a", "commands": []}`, ai.Merge{}, "unknown field"},
-		{"two objects", aMerge + aMerge, ai.Merge{}, "something follows the object"},
+		{"a field of its own", `{"file": "a", "commands": []}`, ai.Merge{}, unknownField},
+		{"two objects", aMerge + aMerge, ai.Merge{}, followed},
 		{
 			"conflict markers left", `{"file": "a\n<<<<<<< x\nb\n=======\nc\n>>>>>>> y\n"}`,
 			ai.Merge{},

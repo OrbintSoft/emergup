@@ -5,7 +5,8 @@
 # it reads on its standard input to /tmp/emergup-test-ai-request, after a
 # first line naming the user it runs as, and answers with two fixed lines;
 # a request for commands it answers with the proposal of the tests instead,
-# and a request for a merged configuration file with the merge of the
+# a request for a merged configuration file with the merge of the tests,
+# and a request for values of kernel options with the values of the
 # tests, when a test has installed them.
 
 set -euo pipefail
@@ -19,6 +20,13 @@ merge=/usr/local/share/emergup-test/merge.json
 
 if [[ -e "$merge" ]] && grep -q '^{"file": "the whole merged file' /tmp/emergup-test-ai-request; then
 	cat "$merge"
+	exit 0
+fi
+
+values=/usr/local/share/emergup-test/values.json
+
+if [[ -e "$values" ]] && grep -q '^{"values": \[{"option": "CONFIG_NAME"' /tmp/emergup-test-ai-request; then
+	cat "$values"
 	exit 0
 fi
 

@@ -75,7 +75,7 @@ func (p pretended) helps(pretend []string, shown string) []ai.Help {
 	}
 
 	return p.assistant.Helps("what emerge would do", func(context.Context) ai.Request { return p.explain(parts...) },
-		ai.Offers{Proposing: nil, Investigating: nil, Merging: nil})
+		ai.Offers{Proposing: nil, Investigating: nil, Merging: nil, Setting: nil})
 }
 
 // lines says what run would run, without running the pretend, which takes

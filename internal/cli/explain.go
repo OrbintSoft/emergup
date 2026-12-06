@@ -103,6 +103,7 @@ func (f *failureReport) helps(assistant *ai.Assistant, investigation config.Inve
 				Runner: fix,
 			},
 			Merging: nil,
+			Setting: nil,
 		})
 	}
 }

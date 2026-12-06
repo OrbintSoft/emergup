@@ -15,10 +15,12 @@ NAME = emergup test
 # kernel where the kernel's build writes it; modules_install makes the
 # directory of the release's modules, with an empty modules.dep; install
 # puts a kernel image and a System.map of the release in /boot. Of the
-# configuration targets, olddefconfig gives the configuration the new
-# option of the tests, once, and menuconfig, the configuration tool, sets
-# another without asking; helpnewconfig writes the help of the options of
-# the tree's own configuration that KCONFIG_CONFIG has no value for.
+# configuration targets, olddefconfig gives KCONFIG_CONFIG the new option
+# of the tests, once, as its stand-in does, and menuconfig, the
+# configuration tool, sets another without asking; helpnewconfig writes
+# the help of the options of the tree's own configuration that
+# KCONFIG_CONFIG has no value for. KCONFIG_OVERWRITECONFIG, given to make,
+# reaches the stand-in of olddefconfig, as it reaches the kernel's.
 .PHONY: all modules_install install olddefconfig menuconfig helpnewconfig
 
 KCONFIG_CONFIG ?= .config
@@ -37,7 +39,7 @@ install:
 	touch /boot/System.map-$(KERNELRELEASE)
 
 olddefconfig:
-	grep -q '^CONFIG_EMERGUP_NEW=' .config || echo 'CONFIG_EMERGUP_NEW=y' >>.config
+	@/usr/local/bin/emergup-test-olddefconfig $(KCONFIG_CONFIG)
 
 menuconfig:
 	echo 'CONFIG_EMERGUP_TOOL=y' >>.config

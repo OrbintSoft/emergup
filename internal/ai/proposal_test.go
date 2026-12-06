@@ -14,6 +14,13 @@ import (
 // noCommandsListed is why an object without commands is no proposal.
 const noCommandsListed = "it lists no commands"
 
+// Why an answer is no proposal, merge or values: a field none has, and
+// something after the object.
+const (
+	unknownField = "unknown field"
+	followed     = "something follows the object"
+)
+
 // aProposal is the answer of an AI that proposes two commands, and notes.
 const aProposal = `{"commands": [
   {"command": ["eselect", "profile", "set", "default/linux/amd64/23.0"], "root": true,
@@ -80,7 +87,7 @@ func TestAnAnswerThatIsNoProposalSaysWhy(t *testing.T) {
 		{"prose before the object", "Here they are: " + aProposal, "invalid character 'H'"},
 		{"an unclosed fence", "```json\n" + aProposal, "invalid character '`'"},
 		{"a fence of another kind", "```bash\n" + aProposal + "\n```", "invalid character '`'"},
-		{"two objects", aProposal + aProposal, "something follows the object"},
+		{"two objects", aProposal + aProposal, followed},
 		{"a list", "[" + aProposal + "]", "cannot unmarshal array"},
 		{"an unknown field", `{"commands": [], "run": true}`, `unknown field "run"`},
 		{"a diagnosis", `{"diagnosis": "It dies.", "commands": []}`, `unknown field "diagnosis"`},

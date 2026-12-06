@@ -80,6 +80,7 @@ func (s *settler) helpsFor(file fileToSettle) []ai.Help {
 				return s.installMergeOfAI(ctx, file, merged)
 			},
 		},
+		Setting: nil,
 	})
 }
 

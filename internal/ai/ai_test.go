@@ -140,7 +140,13 @@ func TestTheRequestsAboutTheOptionsOfANewKernelHaveTheirInstructions(t *testing.
 	assert.Contains(t, flat(investigate.Instructions), "No command may change the kernel's configuration")
 	assert.Equal(t, []ai.Part{options}, investigate.Parts)
 
-	for _, request := range []ai.Request{explain, investigate} {
+	propose := ai.ProposeKernelOptions(options)
+	assert.Contains(t, propose.Instructions, `{"values": [{"option": "CONFIG_NAME", "value": "y",`)
+	assert.Contains(t, flat(propose.Instructions), "propose the values you suggested or found there")
+	assert.Contains(t, flat(propose.Instructions), "applies them only once the user confirms them")
+	assert.Equal(t, []ai.Part{options}, propose.Parts)
+
+	for _, request := range []ai.Request{explain, investigate, propose} {
 		assert.Contains(t, flat(request.Instructions),
 			"the options set in the running configuration and in the new one")
 		assert.Contains(t, flat(request.Instructions), "the hardware too, when the user added it")
