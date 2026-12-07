@@ -364,7 +364,8 @@ func TestInstallPretend(t *testing.T) {
 		installLine   = "would run in the chosen tree, as root: make install"
 		saveLine      = "would save, as root, the bootloader's files of " + grubConfig + " that are there into "
 		withoutRecord = upgradeBackup + ", without the record of the upgrade: backup is turned off"
-		putBackLater  = "; if it or a later step fails, would put them back at the end of the run"
+		putBackLater  = "; if it fails, would put them back at the end of the run, and, if initramfs, bootloader " +
+			"or clean fails, would ask whether to: --yes would after initramfs or bootloader, not after clean"
 	)
 
 	tests := []struct {

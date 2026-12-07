@@ -234,6 +234,39 @@ func TestCleanLeavesTheBootloaderAsItIsWhenItRemovedNoKernel(t *testing.T) {
 	assert.True(t, strings.HasSuffix(run.out.String(), "you chose to keep them\n"), run.out.String())
 }
 
+func TestCleanLeavesTheBootloaderAsItIsWhenNoRemovalRan(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name     string
+		cleaner  []string
+		answers  []runnertest.Answer
+		outcome  pipeline.Outcome
+		commands []runner.Command
+	}{
+		{
+			"aborted at the removal's question", nil, cleanedFine()[:7], pipeline.Abort("you aborted the run"),
+			append(cleanedSources(), leftOwners()),
+		},
+		{
+			"aborted at the cleaner's question",
+			[]string{ecleanKernel, numOption, config.PlaceholderKeep},
+			cleanedFine()[:6], pipeline.Abort("you aborted the run"), cleanedSources(),
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			run := menuCleanRun(t, 'y', 'a')
+			run.cfg.Kernel.Steps.Clean.Cleaner = tt.cleaner
+
+			outcome, commands := menuCleaned(t, run, tt.answers...)
+			assert.Equal(t, tt.outcome, outcome)
+			assert.Equal(t, tt.commands, commands, "grub-mkconfig does not run again")
+		})
+	}
+}
+
 func TestCleanUpdatesTheBootloaderOnceTheCleanerRemovedKernels(t *testing.T) {
 	t.Parallel()
 
@@ -282,6 +315,105 @@ func TestCleanUpdatesTheBootloaderOnceTheCleanerRemovedKernels(t *testing.T) {
 	}
 }
 
+// failedRemoval is a removal of the kernels not kept that fails: by the
+// cleaner, when set, or by emergup's rm, which removes removes, the
+// commands after it answered with answers; and what clean then runs and
+// says, and why it fails.
+type failedRemoval struct {
+	name     string
+	cleaner  []string
+	removes  string
+	answers  []runnertest.Answer
+	commands []runner.Command
+	said     string
+	why      string
+}
+
+// failedRemovals are the removals of TestCleanUpdatesTheBootloaderOnceARemovalFailed.
+func failedRemovals() []failedRemoval {
+	const rmFailed = "rm exited with status 1"
+
+	olderGone := relativeTo(modulesOf(olderRelease))
+	menuWithoutOlder := topEntries + newEntry + secondEntry + runningEntry + oldestEntry + firmwareEntry
+	withoutOlder := "==> the kernels' entries of GRUB's menu changed once the kernels not kept were removed:\n" +
+		"    removed  Gentoo GNU/Linux, with Linux 6.12.3-gentoo\n"
+	namesKept := "==> the bootloader's configuration names the kernels kept, 6.12.8-gentoo, 6.12.5-gentoo, "
+
+	return []failedRemoval{
+		{
+			"the kernels whose modules emergup's rm removed", nil, olderGone,
+			[]runnertest.Answer{
+				exited(1), printed(menuOfAll), exited(0), printed(menuWithoutOlder),
+				printed(grubListed), printed(grubListed), printed(grubListed), exited(1),
+			},
+			slices.Concat(cleanedAll(), []runner.Command{
+				grepMenu(grubConfig), makeGrubConfig, grepMenu(grubConfig), grepNaming(newReleaseAlone, grubConfig),
+				grepNaming(runningReleaseAlone, grubConfig), grepNaming(secondAlone, grubConfig),
+				grepNaming(olderAlone, grubConfig),
+			}),
+			withoutOlder + namesKept + "6.12.7-gentoo, and none of those removed: " + grubConfig + "\n",
+			rmFailed,
+		},
+		{
+			"no kernel, as rm removed no modules", nil, "",
+			[]runnertest.Answer{
+				exited(1), printed(menuOfAll), exited(0), printed(menuOfAll),
+				printed(grubListed), printed(grubListed), printed(grubListed),
+			},
+			slices.Concat(cleanedAll(), []runner.Command{
+				grepMenu(grubConfig), makeGrubConfig, grepMenu(grubConfig), grepNaming(newReleaseAlone, grubConfig),
+				grepNaming(runningReleaseAlone, grubConfig), grepNaming(secondAlone, grubConfig),
+			}),
+			kernelsAsked + "remove them\n==> GRUB's menu has the entries it had before the kernels not kept were " +
+				"removed\n" + namesKept + "6.12.7-gentoo: " + grubConfig + "\n",
+			rmFailed,
+		},
+		{
+			"the kernels whose modules the cleaner removed",
+			[]string{ecleanKernel, numOption, config.PlaceholderKeep},
+			olderGone,
+			[]runnertest.Answer{
+				exited(2), printed(menuOfAll), exited(0), printed(menuWithoutOlder),
+				printed(grubListed), printed(grubListed), exited(1),
+			},
+			slices.Concat(cleanedSources(), []runner.Command{
+				elevated(ecleanKernel, numOption, "3"), grepMenu(grubConfig), makeGrubConfig, grepMenu(grubConfig),
+				grepNaming(newReleaseAlone, grubConfig), grepNaming(runningReleaseAlone, grubConfig),
+				grepNaming(olderAlone, grubConfig),
+			}),
+			withoutOlder + namesKept + "and none of those removed: " + grubConfig + "\n",
+			"eclean-kernel exited with status 2",
+		},
+	}
+}
+
+func TestCleanUpdatesTheBootloaderOnceARemovalFailed(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range failedRemovals() {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			run := menuCleanRun(t, 'y', 'y')
+			run.cfg.Kernel.Steps.Clean.Cleaner = tt.cleaner
+
+			removal, cleaning := strings.Join(removedLeft().Args, " "), cleanedFine()[:7]
+			if len(tt.cleaner) > 0 {
+				removal, cleaning = "eclean-kernel --num 3", cleanedFine()[:6]
+			}
+
+			if tt.removes != "" {
+				run.removes = map[string]string{removal: tt.removes}
+			}
+
+			outcome, commands := menuCleaned(t, run, slices.Concat(cleaning, tt.answers)...)
+			assert.Equal(t, pipeline.Fail(tt.why), outcome, "the step still fails")
+			assert.Equal(t, tt.commands, commands)
+			assert.True(t, strings.HasSuffix(run.out.String(), tt.said), run.out.String())
+		})
+	}
+}
+
 func TestCleanPretendSaysHowItWouldUpdateTheBootloader(t *testing.T) {
 	t.Parallel()
 
@@ -293,15 +425,15 @@ func TestCleanPretendSaysHowItWouldUpdateTheBootloader(t *testing.T) {
 		{
 			withACommand,
 			[]string{grubMkconfig, "-o", grubConfig},
-			"then, once kernels are removed, would run again, as root: grub-mkconfig -o " + grubConfig + ", say how " +
-				"GRUB's menu changed, and check, as root, that one of " + grubConfig + " names the kernels kept and " +
-				"none of those removed",
+			"then, once kernels are removed or a removal failed, would run again, as root: grub-mkconfig -o " +
+				grubConfig + ", say how GRUB's menu changed, and check, as root, that one of " + grubConfig +
+				" names the kernels kept and none of those removed",
 		},
 		{
 			withoutACommand,
 			[]string{},
-			"then, once kernels are removed, would check, as root, that one of " + grubConfig + " names the kernels " +
-				"kept and none of those removed",
+			"then, once kernels are removed or a removal failed, would check, as root, that one of " + grubConfig +
+				" names the kernels kept and none of those removed",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

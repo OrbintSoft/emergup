@@ -612,6 +612,39 @@ func TestKRN8_InstallSaysTheEarlierBuildOfTheReleaseItKeptAsOld(t *testing.T) {
 		"GRUB's menu lists the earlier build too")
 }
 
+// KRN-12: without --yes, once initramfs failed, here as its dracut fails,
+// and the run ended at its question, the user may leave GRUB's
+// configuration as the install made it, such as to make the initramfs by
+// hand: nothing is put back, and the end says where the saved files are,
+// and how to go back if the new kernel does not boot.
+func TestKRN12_GrubsConfigurationIsLeftAsItIsWhenTheUserSaysSo(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("kernel-alone")
+	ctr.dropIns("kernel-installkernel-grub")
+	ctr.withNewerSources()
+	ctr.withRunningConfig()
+	ctr.installText("the initramfs of "+kernelRelease+"\n", initramfsOf("/boot", kernelRelease))
+	ctr.withFailingDracut()
+
+	got := ctr.emergupInput(strings.Repeat("\n", 8)+"a\ns\n", commandKernel)
+	require.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assertInOrder(t, got.stdout, "==> initramfs failed after ", ": dracut exited with status 1\n",
+		"end the run\n",
+		"==> initramfs failed once the new kernel was installed: the bootloader's files saved before the install, "+
+			grubConfig+", can be put back, so that the old kernel, "+kernelRelease+", boots\n",
+		"==> Put them back? [Y/s/?] leave the configuration as it is\n",
+		"==> the bootloader's files saved before the install are not put back: the bootloader may boot the new "+
+			"kernel, which initramfs failed for; they are in "+ctr.upgradeBackup()+"/bootloader\n",
+		"==> if the new kernel, "+newRelease+", does not boot, boot the old one, "+kernelRelease+", and run emergup "+
+			"kernel revert\n")
+	assert.NotContains(t, got.stdout, "are put back")
+	assert.Contains(t, ctr.exec(root, "", "cat", grubConfig).stdout, "linux /vmlinuz-"+newRelease+"\n",
+		"GRUB's configuration as the install made it")
+}
+
 // initramfsOf returns the initramfs, in dir, of the kernel of release.
 func initramfsOf(dir, release string) string {
 	return dir + "/initramfs-" + release + ".img"
@@ -1056,6 +1089,50 @@ func (c *container) withOlderKernels() {
 	c.root("grub-mkconfig", "-o", grubConfig)
 }
 
+// KRN-12, KRN-10, KRN-11: a clean that fails under --yes, here as its
+// cleaner fails once it removed the kernel 6.12.3, leaves GRUB's
+// configuration, which bootloader checked for the new kernel: clean runs
+// grub-mkconfig again for the kernel the cleaner removed, the usual answer
+// leaves the configuration as it is, and the end says to reboot into the
+// new kernel, and what clean left.
+func TestKRN12_ACleanThatFailsLeavesTheMenuOfTheNewKernel(t *testing.T) {
+	t.Parallel()
+
+	const cleaner = "/usr/local/sbin/emergup-test-cleaner"
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("kernel-alone")
+	ctr.dropIns("kernel-keep-two")
+	ctr.dropIns("kernel-cleaner-failing")
+	ctr.withOlderKernels()
+	ctr.withRunningConfig()
+	ctr.install("testdata/cleaner-failing/cleaner.sh", cleaner)
+	ctr.root("chmod", "0755", cleaner)
+
+	got := ctr.emergup(commandKernel, "--yes")
+	require.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assertInOrder(t, got.stdout, "==> Run the cleaner? [Y/s/a/?] run it (--yes)\n",
+		"==> the kernels' entries of GRUB's menu changed once the kernels not kept were removed:\n"+
+			"    removed  Gentoo GNU/Linux, with Linux "+olderRelease+"\n",
+		"==> the bootloader's configuration names the kernels kept, "+newRelease+", "+kernelRelease+
+			", and none of those removed: "+grubConfig+"\n",
+		"==> clean failed after ", ": emergup-test-cleaner exited with status 1\n",
+		"==> clean failed once the new kernel was installed: the bootloader's files saved before the install, "+
+			grubConfig+", can be put back, so that the old kernel, "+kernelRelease+", boots\n",
+		"==> Put them back? [S/y/?] leave the configuration as it is (--yes)\n",
+		rebootInto, "    the kernels not kept were removed: "+olderRelease+"\n",
+		"    clean failed: what it did not take out of the world set or remove stays installed, which the clean of "+
+			"the next upgrade takes care of\n")
+	assert.NotContains(t, got.stdout, "are put back")
+	assert.Contains(t, ctr.runLog(tester, got.stdout), "sudo grub-mkconfig -o "+grubConfig+"\n")
+
+	menu := ctr.exec(root, "", "cat", grubConfig).stdout
+	assert.Contains(t, menu, "with Linux "+newRelease+"'", "the menu boots the new kernel")
+	assert.Contains(t, menu, "with Linux "+kernelRelease+"'")
+	assert.NotContains(t, menu, olderRelease, "and no longer the kernel the cleaner removed")
+}
+
 // installedSources reports whether the kernel sources of version are
 // installed.
 func (c *container) installedSources(version string) bool {
@@ -1236,8 +1313,9 @@ func TestKRN10_CleanDoesNotRunAfterAFailureFromInstallOn(t *testing.T) {
 	ctr.withFailingDracut()
 
 	// Enter at select, backup, configure, build, modules, install and
-	// initramfs, which fails; s passes it over; Enter at bootloader.
-	got := ctr.emergupInput(strings.Repeat("\n", 7)+"s\n\n", commandKernel)
+	// initramfs, which fails; s passes it over; Enter at bootloader, and
+	// at whether to put the bootloader's files back.
+	got := ctr.emergupInput(strings.Repeat("\n", 7)+"s\n\n\n", commandKernel)
 	require.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
 	assertInOrder(t, got.stdout, "==> initramfs failed after ", "==> bootloader succeeded",
 		"==> [10/10] clean: clean up the older kernels\n"+

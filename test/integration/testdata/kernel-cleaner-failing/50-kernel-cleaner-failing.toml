@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# `emergup kernel` cleans with the stand-in of a cleaner that removes the
+# modules and the image of the kernel 6.12.3, then fails.
+[kernel.steps.clean]
+cleaner = [
+  "/usr/local/sbin/emergup-test-cleaner",
+  "/lib/modules/6.12.3-emergup",
+  "/boot/vmlinuz-6.12.3-emergup",
+]
