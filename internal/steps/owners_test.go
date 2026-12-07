@@ -84,15 +84,17 @@ func TestWithoutQfileTheExternalModulesAreAskedOfPortageqSayingSoFirst(t *testin
 func TestWithoutQfileTheTreesCleanKeepsAreAskedOfPortageqSayingSoFirst(t *testing.T) {
 	t.Parallel()
 
-	run := cleanRun(t, 'y')
+	run := cleanRun(t, 'y', 'y')
 	withoutQfile(run, treesOwned)
 
 	answers := cleanedFine()
-	answers[len(answers)-1] = printed(asPortageq(secondOwned))
+	answers[1] = printed(asPortageq(secondOwned))
 
 	_, commands := cleaned(t, run, nil, answers...)
-	assert.Contains(t, commands, portageqOwners(olderTree, secondTreeDir))
-	assert.Contains(t, run.out.String(), "==> looking for the packages of the kernels' trees"+slowly)
+	assert.Contains(t, commands, portageqOwners(secondTreeDir))
+	assert.Contains(t, commands, portageqOwners(modulesOf(olderRelease), modulesOf(oldestRelease), olderTree))
+	assert.Contains(t, run.out.String(), "==> looking for the packages of the trees of the kernels kept"+slowly)
+	assert.Contains(t, run.out.String(), "==> looking for the packages of the kernels not kept"+slowly)
 }
 
 func TestWithoutQfileTheOwnerOfAConfigurationFileIsAskedOfPortageqSayingSoFirst(t *testing.T) {

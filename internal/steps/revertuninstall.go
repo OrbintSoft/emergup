@@ -91,7 +91,7 @@ func (s revertUninstallStep) Run(ctx context.Context, env pipeline.Env) pipeline
 		return pipeline.Success()
 	}
 
-	outcome, goOn := confirm(ctx, env, "Remove them?", removeThem, ui.Action{Key: 's', Name: "keep them"},
+	outcome, goOn := confirm(ctx, env, "Remove them?", removeThem, keepThem,
 		"the kernel undone stays installed: you chose to keep it", nil)
 	if !goOn {
 		return outcome
@@ -119,12 +119,7 @@ func (s revertUninstallStep) undoneModules(ctx context.Context, env pipeline.Env
 	}
 
 	if len(owners) > 0 {
-		own := "owns"
-		if len(owners) > 1 {
-			own = "own"
-		}
-
-		env.Printer.Notice(strings.Join(owners, ", ") + " still " + own + " files in " + dir + ", which stay: " +
+		env.Printer.Notice(stillOwn(owners) + " files in " + dir + ", which stay: " +
 			"rebuild their modules for the running kernel with modules first")
 
 		return nil, pipeline.Success()
@@ -225,6 +220,16 @@ func listedPaths(listing []byte) []string {
 // isInOneOf reports whether file is one of dirs or is in one of them.
 func isInOneOf(file string, dirs []string) bool {
 	return slices.ContainsFunc(dirs, func(dir string) bool { return isUnder(file, dir) })
+}
+
+// stillOwn says that packages still own something: "a still owns", "a, b
+// still own".
+func stillOwn(packages []string) string {
+	if len(packages) > 1 {
+		return strings.Join(packages, ", ") + " still own"
+	}
+
+	return strings.Join(packages, ", ") + " still owns"
 }
 
 // pathRows writes each of paths in a row of its own.

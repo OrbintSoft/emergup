@@ -119,7 +119,7 @@ func (s bootloaderStep) compareMenu(ctx context.Context, env pipeline.Env, files
 		return false, pipeline.Success()
 	}
 
-	sayMenuChanges(env, changes)
+	sayMenuChanges(env, changes, "since the install", "before the install")
 
 	if changes.others() {
 		return s.askMenu(ctx, env, changes)
@@ -156,6 +156,14 @@ func (s bootloaderStep) menuChanges(ctx context.Context, env pipeline.Env, files
 	}
 
 	releases := slices.Concat(installedReleases(env.Root), []string{release}, before.releases, after.releases)
+
+	return compareMenus(before, after, releases), len(before.titles)+len(after.titles) > 0, nil
+}
+
+// compareMenus returns how GRUB's menu changed, from before to after, an
+// entry being a kernel's when its title names, as filesNaming has it, one
+// of releases.
+func compareMenus(before, after grubMenu, releases []string) menuChanges {
 	kernels := func(title string) bool {
 		return slices.ContainsFunc(releases, func(release string) bool { return namesRelease(title, release) })
 	}
@@ -178,7 +186,7 @@ func (s bootloaderStep) menuChanges(ctx context.Context, env pipeline.Env, files
 		}
 	}
 
-	return changes, len(before.titles)+len(after.titles) > 0, nil
+	return changes
 }
 
 // askMenu asks, once entries that are not a kernel's changed, whether to
@@ -215,18 +223,19 @@ func (s bootloaderStep) askMenu(ctx context.Context, env pipeline.Env, changes m
 	return false, pipeline.Success()
 }
 
-// sayMenuChanges says how GRUB's menu changed: the kernels' entries, then
-// the others', with the settings of GRUB that turn them off; or that it
-// did not.
-func sayMenuChanges(env pipeline.Env, changes menuChanges) {
+// sayMenuChanges says how GRUB's menu changed since, as "since the
+// install", what it is compared with: the kernels' entries, then the
+// others', with the settings of GRUB that turn them off; or that it did
+// not, the entries being those it had before.
+func sayMenuChanges(env pipeline.Env, changes menuChanges, since, before string) {
 	if !changes.kernels() && !changes.others() {
-		env.Printer.Info("GRUB's menu has the entries it had before the install")
+		env.Printer.Info("GRUB's menu has the entries it had " + before)
 
 		return
 	}
 
 	if changes.kernels() {
-		env.Printer.Info("the kernels' entries of GRUB's menu changed since the install:")
+		env.Printer.Info("the kernels' entries of GRUB's menu changed " + since + ":")
 		sayTitles(env, changes.kernelsAdded, changes.kernelsRemoved)
 	}
 
@@ -234,7 +243,7 @@ func sayMenuChanges(env pipeline.Env, changes menuChanges) {
 		return
 	}
 
-	env.Printer.Info("entries of GRUB's menu that are not a kernel's changed since the install:")
+	env.Printer.Info("entries of GRUB's menu that are not a kernel's changed " + since + ":")
 	sayTitles(env, changes.othersAdded, changes.othersRemoved)
 	env.Printer.Info("they come from the scripts of /etc/grub.d, which the settings of /etc/default/grub turn on and off")
 

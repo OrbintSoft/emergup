@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+	"unicode"
 
 	"github.com/OrbintSoft/emergup/internal/ai"
 	"github.com/OrbintSoft/emergup/internal/config"
@@ -39,18 +41,22 @@ const (
 // says.
 const placeholderSlots = "<package>:<slot>..."
 
-// cleanStep cleans up after the upgrade, keeping Keep kernels: the new
-// one, the running one, then the newest older ones. In the world set it
-// keeps the slots of their sources, and takes out those of the other trees
-// older than the new kernel, which a depclean then removes. What Portage
-// does not own of the kernels not kept, the cleaner removes, or else
-// emergup lists it.
+// cleanStep cleans up after the upgrade, keeping Keep kernels of those
+// installed, with their modules in /lib/modules: the new one, the running
+// one, then the newest older ones. In the world set it keeps the slots of
+// their sources, and takes out those of the other trees older than the new
+// kernel, built or not, which a depclean then removes. What Portage does
+// not own of the kernels not kept, the cleaner removes, or else emergup
+// lists it.
 type cleanStep struct {
 	config config.KernelClean
 	// listed are the directories where the kernels are installed, in
 	// which the files of the kernels not kept are found.
-	listed  config.Entries
-	upgrade *kernelUpgrade
+	listed config.Entries
+	// bootloader is the bootloader step's configuration, run again once
+	// kernels are removed.
+	bootloader config.KernelBootloader
+	upgrade    *kernelUpgrade
 }
 
 // installedSlot is a tree of the kernels' sources installed: its package,
@@ -63,6 +69,24 @@ type installedSlot struct {
 
 // atom returns the atom of the slot: "sys-kernel/gentoo-sources:6.12.5".
 func (i installedSlot) atom() string { return packageName(i.pkg) + ":" + i.slot }
+
+// kernelChoice is how clean sorts the kernels installed, by their
+// releases, but the new one and the running one, which it always keeps:
+// the older ones it keeps, newest first, those it does not keep, and those
+// not older than the new kernel, which it leaves as they are.
+type kernelChoice struct {
+	kept, notKept, newer []string
+}
+
+// installedKernel is a kernel installed: its release, the version that
+// starts the release, whether it starts with one, and when its modules'
+// directory last changed.
+type installedKernel struct {
+	release   string
+	version   packageVersion
+	versioned bool
+	changed   time.Time
+}
 
 // sourcesSlots are the installed trees of the packages of the new kernel's
 // and the running kernel's sources, newest first, as clean sorts them.
@@ -103,7 +127,7 @@ func (s cleanStep) Pretend(_ context.Context, env pipeline.Env) ([]string, error
 	lines := []string{
 		s.keeping(),
 		"would keep their trees in the world set, as root: " + strings.Join(s.emerge(keepOption, placeholder), " ") +
-			", and take out those of the other trees older than the new kernel: " +
+			", and take out those of the other trees older than the new kernel, built or not: " +
 			strings.Join(s.emerge(takeOutOption, placeholder), " "),
 		"then would show what " + strings.Join(s.depclean(env, true, placeholder), " ") +
 			" would remove, and ask; once confirmed, as root: " + strings.Join(s.depclean(env, false, placeholder), " "),
@@ -113,7 +137,12 @@ func (s cleanStep) Pretend(_ context.Context, env pipeline.Env) ([]string, error
 		lines = append(lines, "then would ask whether to run, as root: "+runner.CommandLine(s.cleaner()))
 	} else {
 		lines = append(lines, "then would list what is left of the kernels not kept, in "+
-			strings.Join(append([]string{modulesDir}, s.listed...), ", ")+" and their trees, and remove none of it")
+			strings.Join(append([]string{modulesDir}, s.listed...), ", ")+" and their trees, but what a package "+
+			"owns, and ask; once confirmed, as root: rm --recursive --one-file-system -- <file>...")
+	}
+
+	if s.bootloader.Enabled {
+		lines = append(lines, s.updating())
 	}
 
 	return append(lines, "would not run once install or a later step failed"), nil
@@ -131,7 +160,14 @@ func (s cleanStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome {
 		return pipeline.Fail(err.Error())
 	}
 
-	slots, err := s.slots(ctx, env)
+	s.upgrade.removed, s.upgrade.bootloaderLeft = nil, ""
+
+	choice, err := s.chooseKernels(env.Root, release)
+	if err != nil {
+		return pipeline.Fail(err.Error())
+	}
+
+	slots, err := s.slots(ctx, env, choice)
 	if err != nil {
 		return pipeline.Fail(err.Error())
 	}
@@ -141,15 +177,40 @@ func (s cleanStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome {
 	}
 
 	if len(s.config.Cleaner) > 0 {
-		return s.runCleaner(ctx, env)
+		installed := installedReleases(env.Root)
+
+		outcome := s.runCleaner(ctx, env)
+		if outcome.Status == pipeline.Succeeded {
+			s.updateBootloader(ctx, env, s.keptReleases(release, nil), goneReleases(installed, env))
+		}
+
+		return outcome
 	}
 
-	return s.listLeftovers(ctx, env, slots, release)
+	removed, outcome := s.removeLeftovers(ctx, env, choice)
+	if outcome.Status == pipeline.Succeeded {
+		s.updateBootloader(ctx, env, s.keptReleases(release, choice.kept), removed)
+	}
+
+	return outcome
+}
+
+// updating says how clean would update the bootloader's configuration
+// once kernels are removed.
+func (s cleanStep) updating() string {
+	update := "then, once kernels are removed, would "
+	if len(s.bootloader.Command) > 0 {
+		update += "run again, as root: " + runner.CommandLine(s.bootloader.Command) + ", say how GRUB's menu " +
+			"changed, and "
+	}
+
+	return update + "check, as root, that one of " + strings.Join(s.bootloader.CheckFiles, ", ") +
+		" names the kernels kept and none of those removed"
 }
 
 // keeping says how many kernels clean would keep, and which.
 func (s cleanStep) keeping() string {
-	kept := fmt.Sprintf("would keep %d kernels: the new one", s.config.Keep)
+	kept := fmt.Sprintf("would keep %d of the kernels installed in %s: the new one", s.config.Keep, modulesDir)
 	running := "the running one, " + s.upgrade.running.release
 
 	switch older := s.config.Keep - keptAlways; older {
@@ -162,10 +223,100 @@ func (s cleanStep) keeping() string {
 	}
 }
 
+// chooseKernels sorts the kernels installed on root, whose modules are in
+// /lib/modules, but the new one, of release, and the running one: those
+// not older than the new kernel, by the versions that start their
+// releases, are left as they are; of the older ones, sorted by those
+// versions, then by when their modules' directories last changed, newest
+// first, it keeps as many as clean keeps beside the new and the running
+// one.
+func (s cleanStep) chooseKernels(root fs.FS, release string) (kernelChoice, error) {
+	kernels, err := s.otherKernels(root, release)
+	if err != nil {
+		return kernelChoice{}, err
+	}
+
+	newVersion, newVersioned := parseVersion(releaseVersion(release))
+
+	var (
+		choice kernelChoice
+		older  []installedKernel
+	)
+
+	for _, kernel := range kernels {
+		if kernel.versioned && newVersioned && compareVersions(kernel.version, newVersion) > 0 {
+			choice.newer = append(choice.newer, kernel.release)
+		} else {
+			older = append(older, kernel)
+		}
+	}
+
+	slices.SortStableFunc(older, newestKernelFirst)
+
+	for index, kernel := range older {
+		if index < s.config.Keep-keptAlways {
+			choice.kept = append(choice.kept, kernel.release)
+		} else {
+			choice.notKept = append(choice.notKept, kernel.release)
+		}
+	}
+
+	return choice, nil
+}
+
+// otherKernels returns the kernels installed on root, whose modules are
+// in /lib/modules, but the new one, of release, and the running one.
+func (s cleanStep) otherKernels(root fs.FS, release string) ([]installedKernel, error) {
+	entries, err := fs.ReadDir(root, relative(modulesDir))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("could not list the kernels' modules: %w", err)
+	}
+
+	var kernels []installedKernel
+
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() || name == release || name == s.upgrade.running.release {
+			continue
+		}
+
+		version, versioned := parseVersion(releaseVersion(name))
+		kernel := installedKernel{release: name, version: version, versioned: versioned, changed: time.Time{}}
+
+		// A directory whose information cannot be read sorts as the
+		// oldest of its version.
+		if info, err := entry.Info(); err == nil {
+			kernel.changed = info.ModTime()
+		}
+
+		kernels = append(kernels, kernel)
+	}
+
+	return kernels, nil
+}
+
+// newestKernelFirst orders two kernels newest first: by the versions that
+// start their releases, a release without one last, then by when their
+// modules' directories last changed.
+func newestKernelFirst(left, right installedKernel) int {
+	switch {
+	case left.versioned != right.versioned && left.versioned:
+		return -1
+	case left.versioned != right.versioned:
+		return 1
+	case left.versioned:
+		if order := compareVersions(right.version, left.version); order != 0 {
+			return order
+		}
+	}
+
+	return right.changed.Compare(left.changed)
+}
+
 // slots returns the installed trees of the packages of the new kernel's
 // and the running kernel's sources, sorted, by their slots as Portage
-// recorded them.
-func (s cleanStep) slots(ctx context.Context, env pipeline.Env) (sourcesSlots, error) {
+// recorded them, those of the kernels of choice kept among them.
+func (s cleanStep) slots(ctx context.Context, env pipeline.Env, choice kernelChoice) (sourcesSlots, error) {
 	var sorted sourcesSlots
 
 	for _, pkg := range []string{s.upgrade.tree.pkg, s.upgrade.running.pkg} {
@@ -183,25 +334,62 @@ func (s cleanStep) slots(ctx context.Context, env pipeline.Env) (sourcesSlots, e
 		return sourcesSlots{}, err
 	}
 
-	return s.sortSlots(sorted, installed), nil
+	kept := []string{s.upgrade.tree.pkg, s.upgrade.running.pkg}
+
+	// With a single tree installed, there is nothing to keep, nor to ask.
+	if len(installed) >= keptAlways {
+		owners, err := s.keptOwners(ctx, env, choice)
+		if err != nil {
+			return sourcesSlots{}, err
+		}
+
+		kept = append(kept, owners...)
+	}
+
+	return s.sortSlots(sorted, installed, kept), nil
+}
+
+// keptOwners returns the installed packages, with their versions, that own
+// the trees of the older kernels of choice kept, as their build links name
+// them, built or gone.
+func (cleanStep) keptOwners(ctx context.Context, env pipeline.Env, choice kernelChoice) ([]string, error) {
+	var trees []string
+
+	for _, release := range choice.kept {
+		if tree, _ := builtFrom(env.Root, release); tree != "" {
+			trees = append(trees, tree)
+		}
+	}
+
+	if len(trees) == 0 {
+		return nil, nil
+	}
+
+	owners, err := ownersOf(ctx, env, "the packages of the trees of the kernels kept", trees...)
+	if err != nil {
+		return nil, fmt.Errorf("could not find the packages of the trees of the kernels kept: %w", err)
+	}
+
+	packages := make([]string, 0, len(owners))
+	for _, owner := range owners {
+		packages = append(packages, owner.pkg)
+	}
+
+	return packages, nil
 }
 
 // sortSlots sorts installed, the trees of the packages of sorted, newest
-// first, into sorted, which it returns: the new kernel's and the running
-// kernel's are kept, then the newest older ones until clean keeps as many
-// kernels as it is set to; the other older ones are taken out.
-func (s cleanStep) sortSlots(sorted sourcesSlots, installed []installedSlot) sourcesSlots {
-	older := s.config.Keep - keptAlways
-
+// first, into sorted, which it returns: those of the packages kept, the
+// new kernel's and the running kernel's, and those of the older kernels
+// kept, are kept; those not older than the new kernel are left as they
+// are; the other ones are taken out.
+func (s cleanStep) sortSlots(sorted sourcesSlots, installed []installedSlot, kept []string) sourcesSlots {
 	for _, each := range installed {
 		switch {
-		case each.pkg == s.upgrade.tree.pkg, each.pkg == s.upgrade.running.pkg:
+		case slices.Contains(kept, each.pkg):
 			sorted.kept = append(sorted.kept, each)
 		case compareVersions(each.version, s.upgrade.tree.version) >= 0:
 			sorted.newer = append(sorted.newer, each)
-		case older > 0:
-			sorted.kept = append(sorted.kept, each)
-			older--
 		default:
 			sorted.takenOut = append(sorted.takenOut, each)
 		}
@@ -305,7 +493,7 @@ func (s cleanStep) removeTakenOut(ctx context.Context, env pipeline.Env, takenOu
 		nothingDone: "the depclean would remove none of the trees taken out of the world set",
 		question:    "Remove these kernel sources?",
 		goOn:        removeThem,
-		skip:        ui.Action{Key: 's', Name: "keep them"},
+		skip:        keepThem,
 		skipped: "the trees taken out of the world set stay installed: you chose to keep them, and the next " +
 			"depclean removes them",
 		assistant: nil,
@@ -392,71 +580,96 @@ type leftover struct {
 	files   []string
 }
 
-// listLeftovers lists what is left of the kernels not kept: those of
-// /lib/modules but the running one and the new one, release, whose trees
-// no package kept, or newer than the new kernel, owns.
-func (s cleanStep) listLeftovers(ctx context.Context, env pipeline.Env, slots sourcesSlots, release string,
-) pipeline.Outcome {
-	leftovers, err := s.leftovers(ctx, env, slots, release)
+// removeLeftovers lists what is left of the kernels of choice not kept,
+// and asks, then removes it as root. It returns the releases it removed,
+// none when it removed nothing.
+func (s cleanStep) removeLeftovers(ctx context.Context, env pipeline.Env, choice kernelChoice,
+) ([]string, pipeline.Outcome) {
+	leftovers, err := s.leftovers(ctx, env, choice)
 	if err != nil {
-		return pipeline.Fail(err.Error())
+		return nil, pipeline.Fail(err.Error())
 	}
+
+	if len(leftovers) > 0 {
+		env.Printer.Info("what is left of the kernels not kept, to remove as root:")
+	}
+
+	var releases, files []string
+
+	for _, each := range leftovers {
+		env.Printer.Row(ui.KindPlain, each.release+": "+strings.Join(each.files, ", "))
+
+		releases = append(releases, each.release)
+		files = append(files, each.files...)
+	}
+
+	s.sayUnread(env)
 
 	if len(leftovers) == 0 {
 		env.Printer.Info("nothing is left of the kernels not kept")
-	} else {
-		env.Printer.Info("what is left of the kernels not kept, for a cleaner set in [kernel.steps.clean] to " +
-			"remove: emergup removes none of it")
 
-		for _, each := range leftovers {
-			env.Printer.Row(ui.KindPlain, each.release+": "+strings.Join(each.files, ", "))
-		}
+		return nil, pipeline.Success()
 	}
 
-	for _, dir := range s.listed {
-		if _, err := fs.ReadDir(env.Root, relative(dir)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			env.Printer.Info(fmt.Sprintf("could not look in %s for the kernels not kept: %v", dir, err))
+	outcome, goOn := confirm(ctx, env, "Remove these kernels?", removeThem, keepThem,
+		"the kernels not kept stay installed: you chose to keep them", nil)
+	if !goOn {
+		if outcome.Status == pipeline.Skipped {
+			env.Printer.Info(outcome.Reason)
+
+			return nil, pipeline.Success()
 		}
+
+		return nil, outcome
 	}
 
-	return pipeline.Success()
+	removed := runElevated(ctx, env, slices.Concat([]string{"rm", recursiveOption, "--one-file-system", "--"}, files),
+		"rm")
+	if removed.Status != pipeline.Succeeded {
+		return nil, removed
+	}
+
+	env.Printer.Info("the kernels not kept are removed: " + strings.Join(releases, ", "))
+
+	return releases, removed
 }
 
-// leftovers returns what is left of the kernels not kept, by release.
-func (s cleanStep) leftovers(ctx context.Context, env pipeline.Env, slots sourcesSlots, release string,
-) ([]leftover, error) {
-	releases, err := s.otherReleases(env.Root, release)
+// leftovers returns what is left of the kernels of choice not kept,
+// newest first: their modules, their files in the listed directories, and
+// their trees, when they are still there and no package owns them; a file
+// once, with the first kernel that has it, as two kernels can be built
+// from a tree. A kernel whose modules a package still owns stays, which
+// it says.
+func (s cleanStep) leftovers(ctx context.Context, env pipeline.Env, choice kernelChoice) ([]leftover, error) {
+	if len(choice.notKept) == 0 {
+		return nil, nil
+	}
+
+	trees, owning, err := s.notKeptOwners(ctx, env, choice.notKept)
 	if err != nil {
 		return nil, err
 	}
 
-	trees := map[string]string{}
+	var (
+		leftovers []leftover
+		taken     []string
+	)
 
-	var left []string
+	for _, name := range choice.notKept {
+		dir := path.Join(modulesDir, name)
+		if packages := owning[dir]; len(packages) > 0 {
+			env.Printer.Notice(stillOwn(packages) + " files in " + dir + ": the kernel " + name + " stays")
 
-	for _, name := range releases {
-		if tree := s.leftTree(env.Root, name); tree != "" {
-			trees[name] = tree
-			left = append(left, tree)
-		}
-	}
-
-	kept, err := keptTrees(ctx, env, slots, left)
-	if err != nil {
-		return nil, err
-	}
-
-	leftovers := make([]leftover, 0, len(releases))
-
-	for _, name := range releases {
-		tree := trees[name]
-		if slices.Contains(kept, tree) {
 			continue
 		}
 
-		files := append([]string{path.Join(modulesDir, name)}, s.installedFiles(env.Root, name)...)
-		if tree != "" {
-			files = append(files, tree)
+		var files []string
+
+		for _, file := range slices.Concat([]string{dir}, s.installedFiles(env.Root, name), []string{trees[name]}) {
+			if file != "" && len(owning[file]) == 0 && !slices.Contains(taken, file) {
+				files = append(files, file)
+				taken = append(taken, file)
+			}
 		}
 
 		leftovers = append(leftovers, leftover{release: name, files: files})
@@ -465,23 +678,54 @@ func (s cleanStep) leftovers(ctx context.Context, env pipeline.Env, slots source
 	return leftovers, nil
 }
 
-// otherReleases returns the releases whose modules are in /lib/modules on
-// root, but the running kernel's and the new kernel's, release.
-func (s cleanStep) otherReleases(root fs.FS, release string) ([]string, error) {
-	entries, err := fs.ReadDir(root, relative(modulesDir))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("could not list the kernels' modules: %w", err)
+// notKeptOwners returns the trees of the kernels of releases, not kept,
+// that are still there, by release, and, by file, the packages that own
+// their modules and those trees, asked of in one query, each once.
+func (s cleanStep) notKeptOwners(ctx context.Context, env pipeline.Env, releases []string) (
+	map[string]string, map[string][]string, error,
+) {
+	asked := make([]string, 0, len(releases))
+	for _, name := range releases {
+		asked = append(asked, path.Join(modulesDir, name))
 	}
 
-	var releases []string
+	trees := map[string]string{}
 
-	for _, entry := range entries {
-		if name := entry.Name(); entry.IsDir() && name != release && name != s.upgrade.running.release {
-			releases = append(releases, name)
+	for _, name := range releases {
+		tree := s.leftTree(env.Root, name)
+		if tree != "" {
+			trees[name] = tree
+		}
+
+		if tree != "" && !slices.Contains(asked, tree) {
+			asked = append(asked, tree)
 		}
 	}
 
-	return releases, nil
+	owners, err := ownersOf(ctx, env, "the packages of the kernels not kept", asked...)
+	if err != nil {
+		return nil, nil, fmt.Errorf("could not find the packages of the kernels not kept: %w", err)
+	}
+
+	owning := map[string][]string{}
+
+	for _, owner := range owners {
+		for _, file := range owner.files {
+			owning[file] = append(owning[file], packageName(owner.pkg))
+		}
+	}
+
+	return trees, owning, nil
+}
+
+// sayUnread says which of the listed directories could not be read, in
+// which no file of the kernels not kept was found.
+func (s cleanStep) sayUnread(env pipeline.Env) {
+	for _, dir := range s.listed {
+		if _, err := fs.ReadDir(env.Root, relative(dir)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			env.Printer.Info(fmt.Sprintf("could not look in %s for the kernels not kept: %v", dir, err))
+		}
+	}
 }
 
 // leftTree returns the tree of the kernel of release, as its build link
@@ -497,31 +741,6 @@ func (cleanStep) leftTree(root fs.FS, release string) string {
 	}
 
 	return tree
-}
-
-// keptTrees returns those of trees that a package kept, or newer than the
-// new kernel, owns.
-func keptTrees(ctx context.Context, env pipeline.Env, slots sourcesSlots, trees []string) ([]string, error) {
-	if len(trees) == 0 {
-		return nil, nil
-	}
-
-	owners, err := ownersOf(ctx, env, "the packages of the kernels' trees", trees...)
-	if err != nil {
-		return nil, fmt.Errorf("could not find the packages of the kernels' trees: %w", err)
-	}
-
-	kept := slices.Concat(slots.kept, slots.newer)
-
-	var owned []string
-
-	for _, owner := range owners {
-		if slices.ContainsFunc(kept, func(each installedSlot) bool { return each.pkg == owner.pkg }) {
-			owned = append(owned, owner.files...)
-		}
-	}
-
-	return owned, nil
 }
 
 // installedFiles returns the files of the kernel of release in the listed
@@ -547,9 +766,16 @@ func (s cleanStep) installedFiles(root fs.FS, release string) []string {
 }
 
 // holdsRelease reports whether the file name holds the kernel release
-// after a dash, at its end or before a dot, as vmlinuz-<release> and
-// initramfs-<release>.img do; not a longer release that starts with it,
-// such as <release>-r1.
+// after a dash, at its end or before a dot and what is not a digit, as
+// vmlinuz-<release>, initramfs-<release>.img and vmlinuz-<release>.old
+// do; not a longer release that starts with it, such as <release>-r1 or,
+// for a release 6.12, 6.12.3.
 func holdsRelease(name, release string) bool {
-	return strings.HasSuffix(name, "-"+release) || strings.Contains(name, "-"+release+".")
+	if strings.HasSuffix(name, "-"+release) {
+		return true
+	}
+
+	_, after, found := strings.Cut(name, "-"+release+".")
+
+	return found && after != "" && !unicode.IsDigit(rune(after[0]))
 }

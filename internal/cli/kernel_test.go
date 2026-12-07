@@ -225,15 +225,19 @@ const kernelPretended = "    hook backup (before the run): /usr/local/bin/backup
 	"    then would check, as root, that one of /boot/grub/grub.cfg names the new kernel's release, " +
 	"and its initramfs when it has one, and the running kernel's release\n" +
 	"==> [10/10] clean: clean up the older kernels\n" +
-	"    would keep 3 kernels: the new one, the running one, 6.12.5-gentoo, and the newest older one\n" +
+	"    would keep 3 of the kernels installed in /lib/modules: the new one, the running one, 6.12.5-gentoo, " +
+	"and the newest older one\n" +
 	"    would keep their trees in the world set, as root: emerge --noreplace <package>:<slot>..., " +
-	"and take out those of the other trees older than the new kernel: emerge --deselect " +
+	"and take out those of the other trees older than the new kernel, built or not: emerge --deselect " +
 	"<package>:<slot>...\n" +
 	"    then would show what emerge --depclean --deselect=n --pretend --color=n <package>:<slot>... " +
 	"would remove, and ask; once confirmed, as root: emerge --depclean --deselect=n --color=n " +
 	"<package>:<slot>...\n" +
 	"    then would list what is left of the kernels not kept, in /lib/modules, /boot and their trees, " +
-	"and remove none of it\n" +
+	"but what a package owns, and ask; once confirmed, as root: rm --recursive --one-file-system -- <file>...\n" +
+	"    then, once kernels are removed, would run again, as root: grub-mkconfig -o /boot/grub/grub.cfg, say " +
+	"how GRUB's menu changed, and check, as root, that one of /boot/grub/grub.cfg names the kernels kept and " +
+	"none of those removed\n" +
 	"    would not run once install or a later step failed\n" +
 	"    hook notify (after the run): /usr/local/bin/notify kernel\n"
 
