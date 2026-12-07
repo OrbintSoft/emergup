@@ -10,26 +10,27 @@ import (
 )
 
 // endNotes returns what the end of the run tells of the new kernel, as
-// report says how the run went. Once install has installed it, a run that
-// stopped tells how to go back if it does not boot; otherwise, unless
-// install or a step after it failed, when the bootloader's files are put
-// back and the old kernel boots, it tells to reboot, as emergup never
+// report says how the run went, failed being the first step to fail from
+// install on, and fate what became of the bootloader's configuration.
+// Once install has installed it, a configuration left as a failure or a
+// stop left it tells how to go back if the new kernel does not boot; one
+// put back, so that the old kernel boots, tells nothing; one kept, which
+// no failure or only clean's left, tells to reboot, as emergup never
 // does, and how to go back, then what the modules step left without a
 // package, the modules that no package installed that it found built for
 // the new kernel, how GRUB's menu changed since the install, the kernels
 // that clean removed, and why the bootloader's configuration may still
-// name them, and that a bootloader step skipped checked nothing.
-func (s installStep) endNotes(report pipeline.Report) []pipeline.Note {
+// name them, that a bootloader step skipped checked nothing, and what a
+// clean that failed left.
+func (s installStep) endNotes(report pipeline.Report, failed string, fate bootloaderFate) []pipeline.Note {
 	installed, running := s.upgrade.installed, s.upgrade.running.release
 	goBack := "boot the old one, " + running + ", and run emergup kernel revert"
 
 	switch {
-	case installed == "":
+	case installed == "", fate == configurationPutBack:
 		return nil
-	case report.Result == pipeline.RunStopped:
+	case fate == configurationLeft:
 		return []pipeline.Note{{Text: "if the new kernel, " + installed + ", does not boot, " + goBack, Rows: nil}}
-	case failedFrom(report, s.Name()) != "":
-		return nil
 	}
 
 	rows := []string{"if it does not boot, " + goBack}
@@ -49,6 +50,11 @@ func (s installStep) endNotes(report pipeline.Report) []pipeline.Note {
 
 	if stepStatus(report, bootloaderName) == pipeline.Skipped {
 		rows = append(rows, "bootloader was skipped: the bootloader's configuration was not checked for the new kernel")
+	}
+
+	if failed == cleanName {
+		rows = append(rows, "clean failed: what it did not take out of the world set or remove stays installed, "+
+			"which the clean of the next upgrade takes care of")
 	}
 
 	return []pipeline.Note{{Text: "reboot to boot the new kernel, " + installed + ": emergup never reboots", Rows: rows}}

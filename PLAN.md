@@ -2000,15 +2000,24 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         those removed; what goes wrong is said, at the end too, and does
         not fail the step, whose failure would put back the menu of before
         the install (KRN-12).
-- [ ] **11.13** A `clean` that fails does not put back the boot menu
-      (KRN-12, KRN-10). Every failure from `install` on puts back the
+- [x] **11.13** A failure after the install, and the boot menu (KRN-12,
+      KRN-10, KRN-11). Every failure from `install` on put back the
       bootloader's files saved before the install, so that the old kernel
-      boots; a `clean` that fails after `bootloader` succeeded, such as a
-      depclean or a cleaner that fails, puts back the menu without the new
-      kernel, though the new kernel was installed and checked. The
-      maintainer, 2026-12-07: plan it; the new kernel stays the one the
-      menu boots, and the end says what went wrong in `clean`. To settle:
-      how the report tells such a failure from one that must undo.
+      boots; a `clean` that failed after `bootloader` succeeded, such as a
+      depclean or a cleaner that failed, put back the menu without the new
+      kernel, though the new kernel was installed and checked. Settled
+      with the maintainer, 2026-12-07:
+      - `install` fails: the files are put back, as now;
+      - the first step to fail is `initramfs`, `bootloader` or `clean`:
+        emergup asks whether to put them back or keep the configuration
+        ("maybe one wants to make the initramfs by hand"); the usual
+        answer, and `--yes`, puts them back after `initramfs` and
+        `bootloader`, and keeps the configuration after `clean`;
+      - kept after `clean`, the end says to reboot, as for a run that
+        succeeded, and that what `clean` left stays for the next
+        upgrade's; kept after the others, it says how to go back;
+      - a removal or a cleaner that failed partway runs the bootloader's
+        command again and checks, as one that succeeded does.
 - [ ] **11.11** The modules of NVIDIA's `.run` rebuilt by emergup itself
       (KRN-18), after 11.8, a PR of its own; the maintainer reviews this
       item again at the end of the plan, before it starts. Settled on

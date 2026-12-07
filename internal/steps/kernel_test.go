@@ -76,9 +76,10 @@ type kernelRun struct {
 	out     bytes.Buffer
 	environ map[string]string
 	// writes is what a command, by its command line, writes into a file
-	// of root once it has run: the file, and what it writes; removes is
-	// the file or directory of root, with what is under it, that a
-	// command removes.
+	// of root once it has succeeded: the file, and what it writes; removes
+	// is the file or directory of root, with what is under it, that a
+	// command removes once it has run, even if it then fails, as an rm
+	// that removed some of its files does.
 	writes  map[string][2]string
 	removes map[string]string
 	// onPath are the programs on the invoking user's PATH.
@@ -93,8 +94,8 @@ type kernelRun struct {
 const kernelRunDir = "/home/tester/.local/state/emergup/runs/2026-11-24T10-12-00"
 
 // writingRunner runs commands with a fake runner, and then writes into
-// root what writes says each one writes, and removes from it what removes
-// says each one removes, as the command would.
+// root what writes says each one that succeeds writes, and removes from it
+// what removes says each one that ran removes, as the command would.
 type writingRunner struct {
 	fake    *runnertest.Fake
 	root    fstest.MapFS
@@ -105,13 +106,8 @@ type writingRunner struct {
 // Run implements runner.Runner.
 func (w writingRunner) Run(ctx context.Context, cmd runner.Command) (runner.Result, error) {
 	result, err := w.fake.Run(ctx, cmd)
-
-	if err != nil || result.ExitCode != 0 {
+	if err != nil {
 		return result, err //nolint:wrapcheck // the fake's own error
-	}
-
-	if written, isWriting := w.writes[strings.Join(cmd.Args, " ")]; isWriting {
-		w.root[written[0]] = &fstest.MapFile{Data: []byte(written[1])}
 	}
 
 	if removed, isRemoving := w.removes[strings.Join(cmd.Args, " ")]; isRemoving {
@@ -122,7 +118,11 @@ func (w writingRunner) Run(ctx context.Context, cmd runner.Command) (runner.Resu
 		}
 	}
 
-	return result, err //nolint:wrapcheck // the fake's own error
+	if written, isWriting := w.writes[strings.Join(cmd.Args, " ")]; isWriting && result.ExitCode == 0 {
+		w.root[written[0]] = &fstest.MapFile{Data: []byte(written[1])}
+	}
+
+	return result, nil
 }
 
 // newKernelRun returns a run on a system whose running kernel was built

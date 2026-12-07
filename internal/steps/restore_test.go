@@ -13,6 +13,7 @@ import (
 	"github.com/OrbintSoft/emergup/internal/pipeline"
 	"github.com/OrbintSoft/emergup/internal/runner"
 	"github.com/OrbintSoft/emergup/internal/runner/runnertest"
+	"github.com/OrbintSoft/emergup/internal/ui"
 )
 
 // What the install step says when it concludes, and its saved copies.
@@ -70,6 +71,17 @@ func concluded(t *testing.T, run *kernelRun, installing []runnertest.Answer, rep
 ) []runner.Command {
 	t.Helper()
 
+	commands, _ := concludedWith(t, run, installing, report, answers...)
+
+	return commands
+}
+
+// concludedWith is concluded, which returns the notes of the end too.
+func concludedWith(t *testing.T, run *kernelRun, installing []runnertest.Answer, report pipeline.Report,
+	answers ...runnertest.Answer,
+) ([]runner.Command, []pipeline.Note) {
+	t.Helper()
+
 	all := run.steps(t)
 	require.Equal(t, pipeline.Success(), stepNamed(t, all, selectName).Run(t.Context(), run.env()))
 
@@ -86,9 +98,9 @@ func concluded(t *testing.T, run *kernelRun, installing []runnertest.Answer, rep
 	run.runner.Script(answers...)
 	run.out.Reset()
 
-	concluding.Conclude(t.Context(), run.env(), report)
+	notes := concluding.Conclude(t.Context(), run.env(), report)
 
-	return plain(run.runner.Commands()[before:])
+	return plain(run.runner.Commands()[before:]), notes
 }
 
 // installedFine are the answers of an install that succeeds.
@@ -96,35 +108,185 @@ func installedFine() []runnertest.Answer {
 	return []runnertest.Answer{printed(bootListing)}
 }
 
-func TestInstallPutsTheBootloadersFilesBackWhenAStepFromItOnFailed(t *testing.T) {
+// installFailing are the answers of an install whose command fails, once
+// it saved the bootloader's files.
+func installFailing() []runnertest.Answer {
+	return []runnertest.Answer{printed(bootListing), exited(0), exited(0), exited(0), exited(2)}
+}
+
+// failedAt is the report of a kernel run whose step failed failed.
+func failedAt(failed string) pipeline.Report {
+	return stepsEnded(pipeline.RunFailed, map[string]pipeline.Status{failed: pipeline.Failed})
+}
+
+// failedSaying is what install says once failed, a step after it, failed:
+// what it may put back, before it asks.
+func failedSaying(failed string) string {
+	return "==> " + failed + " failed once the new kernel was installed: the bootloader's files saved before the " +
+		"install, " + grubConfig + ", can be put back, so that the old kernel, " + runningRelease + ", boots\n"
+}
+
+// What install asks once a step after it failed: whether to put the
+// bootloader's files back, as usual, or, once clean failed, to keep the
+// configuration.
+const (
+	putBackAsked   = "==> Put them back? [Y/s/?] "
+	keepAsked      = "==> Put them back? [S/y/?] "
+	putThemBack    = "put them back"
+	configKept     = "leave the configuration as it is"
+	notPutBackKept = "==> the bootloader's files saved before the install are not put back: the bootloader may " +
+		"boot the new kernel, which "
+	filesAreIn     = " failed for; they are in " + bootloaderDir + "\n"
+	cleanFailedRow = "clean failed: what it did not take out of the world set or remove stays installed, which " +
+		"the clean of the next upgrade takes care of"
+	ifItDoesNotBoot = "if the new kernel, " + newRelease + ", does not boot, boot the old one, " + runningRelease +
+		", and run emergup kernel revert"
+)
+
+func TestInstallPutsTheBootloadersFilesBackWhenItFailed(t *testing.T) {
+	t.Parallel()
+
+	run := installRun(t)
+
+	commands, notes := concludedWith(t, run, installFailing(), failedAt(installName), printed(grubIsAFile))
+	assert.Equal(t, []runner.Command{kindsOfGrub, grubBack}, commands, "a file copied back over, root to root")
+	assert.Equal(t, putBack+grubConfig+runAgain, run.out.String(), "without asking")
+	assert.Nil(t, notes)
+}
+
+func TestInstallAsksWhetherToPutTheBootloadersFilesBackWhenALaterStepFailed(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range []struct {
-		name       string
-		installing []runnertest.Answer
-		failed     string
+		failed string
+		key    rune
+		asked  string
 	}{
-		{"initramfs", installedFine(), initramfsName},
-		{"bootloader", installedFine(), bootloaderName},
+		{initramfsName, ui.KeyEnter, putBackAsked},
+		{bootloaderName, 'y', putBackAsked},
+		{cleanName, 'y', keepAsked},
+	} {
+		t.Run(tt.failed, func(t *testing.T) {
+			t.Parallel()
+
+			run := installRun(t)
+			run.keys.keys = append(run.keys.keys, tt.key)
+
+			commands, notes := concludedWith(t, run, installedFine(), failedAt(tt.failed), printed(grubIsAFile))
+			assert.Equal(t, []runner.Command{kindsOfGrub, grubBack}, commands)
+			assert.Equal(t, failedSaying(tt.failed)+tt.asked+putThemBack+"\n"+putBack+grubConfig+runAgain,
+				run.out.String())
+			assert.Nil(t, notes)
+		})
+	}
+}
+
+func TestInstallLeavesTheBootloadersConfigurationWhenAsked(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		failed string
+		key    rune
+		asked  string
+		said   string
+		notes  []pipeline.Note
+	}{
 		{
-			"install itself",
-			[]runnertest.Answer{printed(bootListing), exited(0), exited(0), exited(0), exited(2)},
-			installName,
+			initramfsName, 's', putBackAsked, notPutBackKept + initramfsName + filesAreIn,
+			[]pipeline.Note{{Text: ifItDoesNotBoot}},
+		},
+		{
+			bootloaderName, 's', putBackAsked, notPutBackKept + bootloaderName + filesAreIn,
+			[]pipeline.Note{{Text: ifItDoesNotBoot}},
+		},
+		{cleanName, ui.KeyEnter, keepAsked, "", rebootNote(cleanFailedRow)},
+	} {
+		t.Run(tt.failed, func(t *testing.T) {
+			t.Parallel()
+
+			run := installRun(t)
+			run.keys.keys = append(run.keys.keys, tt.key)
+
+			commands, notes := concludedWith(t, run, installedFine(), failedAt(tt.failed))
+			assert.Empty(t, commands)
+			assert.Equal(t, failedSaying(tt.failed)+tt.asked+configKept+"\n"+tt.said, run.out.String())
+			assert.Equal(t, tt.notes, notes)
+		})
+	}
+}
+
+func TestInstallTakesTheUsualAnswerUnderYes(t *testing.T) {
+	t.Parallel()
+
+	putting := installRun(t)
+	putting.yes = true
+
+	commands := concluded(t, putting, installedFine(), failedAt(initramfsName), printed(grubIsAFile))
+	assert.Equal(t, []runner.Command{kindsOfGrub, grubBack}, commands)
+	assert.Equal(t, failedSaying(initramfsName)+putBackAsked+putThemBack+" (--yes)\n"+putBack+grubConfig+runAgain,
+		putting.out.String())
+
+	keeping := installRun(t)
+	keeping.yes = true
+
+	commands, notes := concludedWith(t, keeping, installedFine(), failedAt(cleanName))
+	assert.Empty(t, commands)
+	assert.Equal(t, failedSaying(cleanName)+keepAsked+configKept+" (--yes)\n", keeping.out.String())
+	assert.Equal(t, rebootNote(cleanFailedRow), notes)
+}
+
+func TestInstallPutsNothingBackWhenItsQuestionIsNotAnswered(t *testing.T) {
+	t.Parallel()
+
+	run := installRun(t)
+
+	commands, notes := concludedWith(t, run, installedFine(), failedAt(bootloaderName))
+	assert.Empty(t, commands)
+	assert.Equal(t, failedSaying(bootloaderName)+putBackAsked+"\n"+
+		"==> the question went unanswered: the bootloader's files saved before the install are not put back, and "+
+		"the bootloader may boot the new kernel; they are in "+bootloaderDir+"\n", run.out.String())
+	assert.Equal(t, []pipeline.Note{{Text: ifItDoesNotBoot}}, notes)
+}
+
+func TestTheEndWithNothingSavedIsAsTheRunLeftTheConfiguration(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name   string
+		report pipeline.Report
+		notes  []pipeline.Note
+	}{
+		{"once initramfs failed, as if put back", failedAt(initramfsName), nil},
+		{
+			"once the run stopped",
+			stepsEnded(pipeline.RunStopped, map[string]pipeline.Status{initramfsName: pipeline.Stopped}),
+			[]pipeline.Note{{Text: ifItDoesNotBoot}},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			run := installRun(t)
+			run.cfg.Kernel.Steps.Bootloader.Enabled = false
 
-			commands := concluded(t, run, tt.installing,
-				stepsEnded(pipeline.RunFailed, map[string]pipeline.Status{tt.failed: pipeline.Failed}),
-				printed(grubIsAFile))
-			assert.Equal(t, []runner.Command{kindsOfGrub, grubBack}, commands,
-				"a file copied back over, root to root")
-			assert.Equal(t, putBack+grubConfig+runAgain, run.out.String())
+			commands, notes := concludedWith(t, run, installedFine(), tt.report)
+			assert.Empty(t, commands)
+			assert.Empty(t, run.out.String(), "nothing saved, nothing asked")
+			assert.Equal(t, tt.notes, notes)
 		})
 	}
+}
+
+func TestTheEndOfACleanThatFailedWithNothingSavedSaysToReboot(t *testing.T) {
+	t.Parallel()
+
+	run := installRun(t)
+	run.cfg.Kernel.Steps.Bootloader.Enabled = false
+
+	commands, notes := concludedWith(t, run, installedFine(), failedAt(cleanName))
+	assert.Empty(t, commands)
+	assert.Empty(t, run.out.String(), "nothing saved, nothing asked")
+	assert.Equal(t, rebootNote(cleanFailedRow), notes)
 }
 
 func TestInstallPutsADirectoryBackAsItWas(t *testing.T) {
@@ -134,9 +296,7 @@ func TestInstallPutsADirectoryBackAsItWas(t *testing.T) {
 	run.root[relativeTo(entriesDir)+"/gentoo.conf"] = &fstest.MapFile{Data: []byte("title Gentoo\n")}
 	run.cfg.Kernel.Steps.Bootloader.CheckFiles = config.Entries{grubConfig, entriesDir}
 
-	commands := concluded(t, run, installedFine(),
-		stepsEnded(pipeline.RunFailed, map[string]pipeline.Status{bootloaderName: pipeline.Failed}),
-		printed(grubIsAFile+"d "+savedEntries+"\n"))
+	commands := concluded(t, run, installFailing(), failedAt(installName), printed(grubIsAFile+"d "+savedEntries+"\n"))
 	assert.Equal(t, []runner.Command{
 		kindsOfSaved(savedGrubCopy, savedEntries), grubBack,
 		elevated("rm", "--recursive", "--force", "--", entriesDir),
@@ -238,11 +398,13 @@ func TestInstallSaysWhenItCannotPutTheFilesBack(t *testing.T) {
 
 			run := installRun(t)
 
-			commands := concluded(t, run, installedFine(),
-				stepsEnded(pipeline.RunFailed, map[string]pipeline.Status{initramfsName: pipeline.Failed}),
-				tt.answers...)
+			run.yes = true
+
+			commands, notes := concludedWith(t, run, installedFine(), failedAt(initramfsName), tt.answers...)
 			assert.Equal(t, tt.commands, commands)
-			assert.Equal(t, couldNot+tt.why+theyAreIn, run.out.String())
+			assert.Equal(t, failedSaying(initramfsName)+putBackAsked+putThemBack+" (--yes)\n"+couldNot+tt.why+theyAreIn,
+				run.out.String())
+			assert.Equal(t, []pipeline.Note{{Text: ifItDoesNotBoot}}, notes, "the bootloader may boot the new kernel")
 		})
 	}
 }
@@ -254,9 +416,8 @@ func TestInstallStopsPuttingBackAtTheFirstFailure(t *testing.T) {
 	run.root[relativeTo(entriesDir)+"/gentoo.conf"] = &fstest.MapFile{Data: []byte("title Gentoo\n")}
 	run.cfg.Kernel.Steps.Bootloader.CheckFiles = config.Entries{entriesDir, grubConfig}
 
-	commands := concluded(t, run, installedFine(),
-		stepsEnded(pipeline.RunFailed, map[string]pipeline.Status{initramfsName: pipeline.Failed}),
-		printed(grubIsAFile+"d "+savedEntries+"\n"), exited(1))
+	commands := concluded(t, run, installFailing(), failedAt(installName), printed(grubIsAFile+"d "+savedEntries+"\n"),
+		exited(1))
 	assert.Equal(t, []runner.Command{
 		kindsOfSaved(savedEntries, savedGrubCopy), elevated("rm", "--recursive", "--force", "--", entriesDir),
 	}, commands)

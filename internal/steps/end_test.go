@@ -177,8 +177,11 @@ func TestTheEndSaysNothingWithoutTheNewKernelInstalled(t *testing.T) {
 		answers    []runnertest.Answer
 	}{
 		{
-			"when a step after install failed, its files put back", installedFine(),
-			stepsEnded(pipeline.RunFailed, map[string]pipeline.Status{initramfsName: pipeline.Failed}),
+			"when a step after install failed, its files put back", installedFine(), failedAt(initramfsName),
+			[]runnertest.Answer{printed(grubIsAFile)},
+		},
+		{
+			"when clean failed, its files put back", installedFine(), failedAt(cleanName),
 			[]runnertest.Answer{printed(grubIsAFile)},
 		},
 		{
@@ -197,6 +200,7 @@ func TestTheEndSaysNothingWithoutTheNewKernelInstalled(t *testing.T) {
 			t.Parallel()
 
 			run := installRun(t)
+			run.keys.keys = append(run.keys.keys, 'y')
 			assert.Nil(t, ended(t, run, nil, tt.installing, tt.report, tt.answers...))
 		})
 	}

@@ -18,17 +18,19 @@ const (
 )
 
 // updateBootloader updates the bootloader's configuration once clean has
-// removed the kernels of removed, by release, when the bootloader step
-// updated it for the new kernel in the run: it runs the bootloader's
-// command again, as root, says how GRUB's menu changed, and checks that
-// the check files name each of kept, by release, and none of removed.
-// What goes wrong is said, and kept for the end of the run, and the step
-// goes on: its failure would put back the menu of before the install.
-func (s cleanStep) updateBootloader(ctx context.Context, env pipeline.Env, kept, removed []string) {
+// removed the kernels of removed, by release, or a removal failed, which
+// may have removed some of their files, when the bootloader step updated
+// it for the new kernel in the run: it runs the bootloader's command
+// again, as root, says how GRUB's menu changed, and checks that the check
+// files name each of kept, by release, and none of removed. What goes
+// wrong is said, and kept for the end of the run, and the step goes on:
+// its failure would ask whether to put back the menu of before the
+// install.
+func (s cleanStep) updateBootloader(ctx context.Context, env pipeline.Env, kept, removed []string, failed bool) {
 	s.upgrade.removed = removed
 
 	switch {
-	case len(removed) == 0, !s.bootloader.Enabled:
+	case len(removed) == 0 && !failed, !s.bootloader.Enabled:
 		return
 	case !s.upgrade.bootloaderUpdated:
 		s.leaveBootloader(env, bootloaderName+" did not update it for the new kernel")
@@ -113,12 +115,24 @@ func checkKernels(ctx context.Context, env pipeline.Env, files, kept, removed []
 		problems = append(problems, "the check files still name the kernels removed "+strings.Join(named, ", "))
 	}
 
-	if len(problems) == 0 {
-		env.Printer.Info("the bootloader's configuration names the kernels kept, " + strings.Join(kept, ", ") +
-			", and none of those removed: " + strings.Join(files, ", "))
+	if len(problems) > 0 {
+		return strings.Join(problems, "; ")
 	}
 
-	return strings.Join(problems, "; ")
+	sayNamed(env, files, kept, removed)
+
+	return ""
+}
+
+// sayNamed says that files name the kernels of kept, and none of those of
+// removed, when there are.
+func sayNamed(env pipeline.Env, files, kept, removed []string) {
+	names := "the bootloader's configuration names the kernels kept, " + strings.Join(kept, ", ")
+	if len(removed) > 0 {
+		names += ", and none of those removed"
+	}
+
+	env.Printer.Info(names + ": " + strings.Join(files, ", "))
 }
 
 // leaveBootloader says that the bootloader's configuration may still name

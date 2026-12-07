@@ -66,7 +66,8 @@ func (s installStep) Pretend(_ context.Context, env pipeline.Env) ([]string, err
 	if s.bootloader.Enabled {
 		lines = append(lines, "would save, as root, the bootloader's files of "+
 			strings.Join(s.bootloader.CheckFiles, ", ")+" that are there into "+into+
-			"; if it or a later step fails, would put them back at the end of the run")
+			"; if it fails, would put them back at the end of the run, and, if initramfs, bootloader or clean "+
+			"fails, would ask whether to: --yes would after initramfs or bootloader, not after clean")
 	}
 
 	return append(lines, "would run in the chosen tree, as root: "+runner.CommandLine(s.config.Command)), nil

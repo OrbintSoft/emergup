@@ -37,6 +37,9 @@ const (
 	worldKept      = "--deselect=n"
 )
 
+// cleanName is the name of the clean step.
+const cleanName = "clean"
+
 // placeholderSlots stands for the slots of the sources in what Pretend
 // says.
 const placeholderSlots = "<package>:<slot>..."
@@ -100,7 +103,7 @@ type sourcesSlots struct {
 }
 
 // Name implements pipeline.Step.
-func (cleanStep) Name() string { return "clean" }
+func (cleanStep) Name() string { return cleanName }
 
 // Title implements pipeline.Step.
 func (cleanStep) Title() string { return "clean up the older kernels" }
@@ -176,20 +179,42 @@ func (s cleanStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome {
 		return outcome
 	}
 
+	return s.removeKernels(ctx, env, release, choice)
+}
+
+// removeKernels removes the kernels of choice not kept, with the cleaner
+// when one is set, release being the new kernel's, then updates the
+// bootloader's configuration once the removal ran: the kernels removed are
+// those emergup removed, or, after the cleaner or a removal that failed,
+// those whose modules left /lib/modules. A removal that failed may have
+// removed what the configuration names, which is updated even when no
+// kernel's modules left.
+func (s cleanStep) removeKernels(ctx context.Context, env pipeline.Env, release string, choice kernelChoice,
+) pipeline.Outcome {
+	installed := installedReleases(env.Root)
+	kept := s.keptReleases(release, choice.kept)
+
+	var (
+		removed []string
+		outcome pipeline.Outcome
+		ran     bool
+	)
+
 	if len(s.config.Cleaner) > 0 {
-		installed := installedReleases(env.Root)
-
-		outcome := s.runCleaner(ctx, env)
-		if outcome.Status == pipeline.Succeeded {
-			s.updateBootloader(ctx, env, s.keptReleases(release, nil), goneReleases(installed, env))
-		}
-
-		return outcome
+		kept = s.keptReleases(release, nil)
+		outcome, ran = s.runCleaner(ctx, env)
+	} else {
+		removed, outcome = s.removeLeftovers(ctx, env, choice)
+		ran = len(removed) > 0
 	}
 
-	removed, outcome := s.removeLeftovers(ctx, env, choice)
-	if outcome.Status == pipeline.Succeeded {
-		s.updateBootloader(ctx, env, s.keptReleases(release, choice.kept), removed)
+	failed := outcome.Status != pipeline.Succeeded
+	if failed || len(s.config.Cleaner) > 0 {
+		removed = goneReleases(installed, env)
+	}
+
+	if ran {
+		s.updateBootloader(ctx, env, kept, removed, failed)
 	}
 
 	return outcome
@@ -198,7 +223,7 @@ func (s cleanStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome {
 // updating says how clean would update the bootloader's configuration
 // once kernels are removed.
 func (s cleanStep) updating() string {
-	update := "then, once kernels are removed, would "
+	update := "then, once kernels are removed or a removal failed, would "
 	if len(s.bootloader.Command) > 0 {
 		update += "run again, as root: " + runner.CommandLine(s.bootloader.Command) + ", say how GRUB's menu " +
 			"changed, and "
@@ -551,8 +576,9 @@ func (s cleanStep) cleaner() []string {
 	return command
 }
 
-// runCleaner asks whether to run the cleaner, then runs it as root.
-func (s cleanStep) runCleaner(ctx context.Context, env pipeline.Env) pipeline.Outcome {
+// runCleaner asks whether to run the cleaner, then runs it as root. It
+// returns whether the cleaner ran.
+func (s cleanStep) runCleaner(ctx context.Context, env pipeline.Env) (pipeline.Outcome, bool) {
 	command := s.cleaner()
 
 	env.Printer.Info("the cleaner removes, as root, what Portage does not own of the kernels not kept: " +
@@ -561,16 +587,16 @@ func (s cleanStep) runCleaner(ctx context.Context, env pipeline.Env) pipeline.Ou
 	outcome, goOn := confirm(ctx, env, "Run the cleaner?", ui.Action{Key: 'y', Name: "run it"},
 		ui.Action{Key: 's', Name: "skip it"}, "the cleaner did not run: you chose to skip it", nil)
 	if goOn {
-		return runElevated(ctx, env, command, path.Base(command[0]))
+		return runElevated(ctx, env, command, path.Base(command[0])), true
 	}
 
 	if outcome.Status == pipeline.Skipped {
 		env.Printer.Info(outcome.Reason)
 
-		return pipeline.Success()
+		return pipeline.Success(), false
 	}
 
-	return outcome
+	return outcome, false
 }
 
 // leftover is what is left of a kernel not kept: its release, and its
@@ -581,8 +607,8 @@ type leftover struct {
 }
 
 // removeLeftovers lists what is left of the kernels of choice not kept,
-// and asks, then removes it as root. It returns the releases it removed,
-// none when it removed nothing.
+// and asks, then removes it as root. It returns the releases whose files
+// rm removed, or tried to, once it ran, none when it did not.
 func (s cleanStep) removeLeftovers(ctx context.Context, env pipeline.Env, choice kernelChoice,
 ) ([]string, pipeline.Outcome) {
 	leftovers, err := s.leftovers(ctx, env, choice)
@@ -626,7 +652,7 @@ func (s cleanStep) removeLeftovers(ctx context.Context, env pipeline.Env, choice
 	removed := runElevated(ctx, env, slices.Concat([]string{"rm", recursiveOption, "--one-file-system", "--"}, files),
 		"rm")
 	if removed.Status != pipeline.Succeeded {
-		return nil, removed
+		return releases, removed
 	}
 
 	env.Printer.Info("the kernels not kept are removed: " + strings.Join(releases, ", "))

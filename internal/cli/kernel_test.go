@@ -213,7 +213,9 @@ const kernelPretended = "    hook backup (before the run): /usr/local/bin/backup
 	"==> [7/10] install: install the new kernel\n" +
 	"    would list, as root, the files under /boot into the upgrade's backup\n" +
 	"    would save, as root, the bootloader's files of /boot/grub/grub.cfg that are there into " +
-	"the upgrade's backup; if it or a later step fails, would put them back at the end of the run\n" +
+	"the upgrade's backup; if it fails, would put them back at the end of the run, and, if initramfs, " +
+	"bootloader or clean fails, would ask whether to: --yes would after initramfs or bootloader, not after " +
+	"clean\n" +
 	"    would run in the chosen tree, as root: make install\n" +
 	"==> [8/10] initramfs: check the new kernel's initramfs, or make it with dracut\n" +
 	"    the running kernel has no initramfs, /boot/initramfs-6.12.5-gentoo.img: " +
@@ -235,9 +237,9 @@ const kernelPretended = "    hook backup (before the run): /usr/local/bin/backup
 	"<package>:<slot>...\n" +
 	"    then would list what is left of the kernels not kept, in /lib/modules, /boot and their trees, " +
 	"but what a package owns, and ask; once confirmed, as root: rm --recursive --one-file-system -- <file>...\n" +
-	"    then, once kernels are removed, would run again, as root: grub-mkconfig -o /boot/grub/grub.cfg, say " +
-	"how GRUB's menu changed, and check, as root, that one of /boot/grub/grub.cfg names the kernels kept and " +
-	"none of those removed\n" +
+	"    then, once kernels are removed or a removal failed, would run again, as root: grub-mkconfig -o " +
+	"/boot/grub/grub.cfg, say how GRUB's menu changed, and check, as root, that one of /boot/grub/grub.cfg " +
+	"names the kernels kept and none of those removed\n" +
 	"    would not run once install or a later step failed\n" +
 	"    hook notify (after the run): /usr/local/bin/notify kernel\n"
 
@@ -581,7 +583,10 @@ func TestKernelPutsTheBootloadersFilesBackAfterAFailure(t *testing.T) {
 	assert.Contains(t, stdout, "==> the install has not made the new kernel's initramfs, "+
 		"/boot/initramfs-6.12.8-gentoo.img: dracut makes it\n", "dracut makes none")
 	assert.Contains(t, stdout, "==> initramfs failed after <1s: the new kernel has no initramfs, "+
-		"/boot/initramfs-6.12.8-gentoo.img\n"+putBack+"==> hook notify (after the run): /usr/local/bin/notify kernel\n")
+		"/boot/initramfs-6.12.8-gentoo.img\n==> initramfs failed once the new kernel was installed: the bootloader's "+
+		"files saved before the install, "+grubConfig+", can be put back, so that the old kernel, 6.12.5-gentoo, "+
+		"boots\n==> Put them back? [Y/s/?] put them back (--yes)\n"+putBack+
+		"==> hook notify (after the run): /usr/local/bin/notify kernel\n")
 	assert.NotContains(t, stdout, "reboot", "the old kernel boots")
 
 	elevated := elevatedArgs(sess.runner.Commands())
