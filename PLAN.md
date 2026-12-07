@@ -1953,16 +1953,22 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
       - a failure to read the titles is said, and the step goes on to the
         check; the end of the run (KRN-11) names the changes again, next
         to the reboot.
-- [ ] **11.10** The kernels' `.old` files (KRN-8, KRN-10), found in the
+- [x] **11.10** The kernels' `.old` files (KRN-8, KRN-14), found in the
       same upgrade: `make install` (`installkernel`) renames the files of
       a release installed again to `<file>.old` (`vmlinuz-<release>.old`,
       `System.map-`, `config-`), which GRUB lists as kernels of their own,
-      each with its recovery entry. To settle: `install` says, from its
-      listing before it, that it left the earlier build of the release as
-      `.old`; `clean` lists the `.old` files of the kept kernels too, for
-      the cleaner; emergup removes none of them itself, as now.
-      The maintainer, 2026-12-06: the `.old` builds stay, and their
-      entries with them.
+      each with its recovery entry. The maintainer, 2026-12-06: the `.old`
+      builds stay, and their entries with them. Settled on 2026-12-07:
+      - `install` looks in the listed directories, as the invoking user,
+        after the install, and names the `.old` files of the release that
+        were not in the listing, saying that a boot menu lists that build
+        too; it removes none (those of a kernel `clean` does not keep go with it,
+        11.12);
+      - the revert's `uninstall` removes every file of the listed
+        directories with the release undone in its name, there before the
+        install or not: undoing a release installed again, by a second
+        attempt, left its image, map and configuration in `/boot` without
+        its modules, which the menu still listed.
 - [x] **11.12** The kernels the boot menu keeps (KRN-10, KRN-9, KRN-11).
       The maintainer, 2026-12-06: after an upgrade the old kernel can
       always be booted if the new one does not boot; `keep` says how many
@@ -1994,6 +2000,15 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         those removed; what goes wrong is said, at the end too, and does
         not fail the step, whose failure would put back the menu of before
         the install (KRN-12).
+- [ ] **11.13** A `clean` that fails does not put back the boot menu
+      (KRN-12, KRN-10). Every failure from `install` on puts back the
+      bootloader's files saved before the install, so that the old kernel
+      boots; a `clean` that fails after `bootloader` succeeded, such as a
+      depclean or a cleaner that fails, puts back the menu without the new
+      kernel, though the new kernel was installed and checked. The
+      maintainer, 2026-12-07: plan it; the new kernel stays the one the
+      menu boots, and the end says what went wrong in `clean`. To settle:
+      how the report tells such a failure from one that must undo.
 - [ ] **11.11** The modules of NVIDIA's `.run` rebuilt by emergup itself
       (KRN-18), after 11.8, a PR of its own; the maintainer reviews this
       item again at the end of the plan, before it starts. Settled on

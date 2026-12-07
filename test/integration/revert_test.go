@@ -90,7 +90,7 @@ func TestKRN14_TheRevertUndoesTheLastUpgrade(t *testing.T) {
 		"==> [2/4] modules: rebuild the external modules for the running kernel\n",
 		"==> the external modules of 1 package are built for "+kernelRelease+": emergup-test/kernel-module\n",
 		"==> [3/4] uninstall: remove the kernel undone\n", hookLine("removing", "before uninstall"),
-		"==> what the upgrade installed of the kernel undone, "+newRelease+", to remove as root:\n"+
+		"==> what is installed of the kernel undone, "+newRelease+", to remove as root:\n"+
 			"    /lib/modules/"+newRelease+"\n    /boot/System.map-"+newRelease+"\n    /boot/vmlinuz-"+newRelease+"\n",
 		"==> added under /boot since the install, without "+newRelease+" in their names, left as they are:\n"+
 			"    /boot/intel-uc.img\n",
@@ -149,6 +149,31 @@ func (c *container) assertUndone() {
 	assert.Contains(t, grub, "linux /vmlinuz-"+kernelRelease+"\n")
 	assert.True(t, c.installedSources("6.12.8"), "the sources undone stay installed")
 	assert.Contains(t, sortedLines(c.world()), sourcesSlot+"6.12.8", "and in the world set")
+}
+
+// KRN-14: undoing a release installed again, as by a second attempt, the
+// revert removes the files of the release that were there before the
+// install too: the earlier build, and the .old copy make install kept of
+// it, so that GRUB's menu names neither.
+func TestKRN14_TheRevertRemovesTheEarlierBuildOfTheReleaseUndone(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.withEarlierBuild()
+	ctr.upgradedKernel()
+	ctr.installText("a microcode update\n", "/boot/intel-uc.img")
+
+	got := ctr.emergup(commandKernel, commandRevert, "--yes")
+	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assert.Contains(t, got.stdout, "==> what is installed of the kernel undone, "+newRelease+", to remove as root:\n"+
+		"    /lib/modules/"+newRelease+"\n    /boot/System.map-"+newRelease+"\n    /boot/System.map-"+newRelease+
+		".old\n    /boot/vmlinuz-"+newRelease+"\n    /boot/vmlinuz-"+newRelease+".old\n==> added under /boot")
+
+	ctr.assertUndone()
+
+	for _, file := range []string{"/boot/vmlinuz-" + newRelease + ".old", "/boot/System.map-" + newRelease + ".old"} {
+		assert.False(t, ctr.exists(file), "%s is removed", file)
+	}
 }
 
 // KRN-14: the upgrade to undo is the last one that built a kernel: one

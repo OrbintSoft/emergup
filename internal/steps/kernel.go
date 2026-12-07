@@ -65,7 +65,7 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 		running: running, tree: chosen, backup: "", record: nil,
 		modules: externalModules{packages: nil, unpackaged: nil, note: ""}, modulesFound: false,
 		modulesInstalled: false, packagesRebuilt: false, saved: false,
-		bootloaderSaved: nil, installed: "", initramfs: "", conversation: ai.NewConversation(),
+		bootloaderSaved: nil, listing: nil, installed: "", initramfs: "", conversation: ai.NewConversation(),
 		menu:              menuChanges{kernelsAdded: nil, kernelsRemoved: nil, othersAdded: nil, othersRemoved: nil},
 		bootloaderUpdated: false, removed: nil, bootloaderLeft: "",
 	}
@@ -130,6 +130,8 @@ type kernelUpgrade struct {
 	// are those bootloader's files, nil when there were none.
 	saved           bool
 	bootloaderSaved []string
+	// listing are the paths of that listing, nil when there is none.
+	listing []string
 	// installed is the release of the new kernel once install has
 	// installed it, "" until then.
 	installed string

@@ -665,7 +665,7 @@ func (s cleanStep) leftovers(ctx context.Context, env pipeline.Env, choice kerne
 
 		var files []string
 
-		for _, file := range slices.Concat([]string{dir}, s.installedFiles(env.Root, name), []string{trees[name]}) {
+		for _, file := range slices.Concat([]string{dir}, releaseFiles(env.Root, s.listed, name), []string{trees[name]}) {
 			if file != "" && len(owning[file]) == 0 && !slices.Contains(taken, file) {
 				files = append(files, file)
 				taken = append(taken, file)
@@ -743,15 +743,16 @@ func (cleanStep) leftTree(root fs.FS, release string) string {
 	return tree
 }
 
-// installedFiles returns the files of the kernel of release in the listed
-// directories, those named for it, such as vmlinuz-<release> and
-// initramfs-<release>.img in /boot.
-func (s cleanStep) installedFiles(root fs.FS, release string) []string {
+// releaseFiles returns the files of the kernel of release in dirs, as the
+// invoking user finds them on root: those named for it, such as
+// vmlinuz-<release>, initramfs-<release>.img and vmlinuz-<release>.old in
+// /boot.
+func releaseFiles(root fs.FS, dirs []string, release string) []string {
 	var files []string
 
-	for _, dir := range s.listed {
-		// A directory that cannot be read, which listLeftovers says, has
-		// those of its files that were read.
+	for _, dir := range dirs {
+		// A directory that cannot be read has none, or those of its files
+		// that were read.
 		entries, _ := fs.ReadDir(root, relative(dir))
 
 		for _, entry := range entries {

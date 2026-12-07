@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/OrbintSoft/emergup/internal/config"
@@ -99,10 +100,31 @@ func (s installStep) Run(ctx context.Context, env pipeline.Env) pipeline.Outcome
 	}
 
 	env.Printer.Info("the new kernel, " + release + ", is installed")
+	s.sayOldBuild(env, release)
 
 	s.upgrade.installed = release
 
 	return pipeline.Success()
+}
+
+// sayOldBuild names the files of release, the new kernel's, that end in
+// .old in the listed directories, as the invoking user finds them, and
+// that the listing before the install does not have: the earlier build of
+// a release installed again, which installkernel keeps, and which a boot
+// menu such as GRUB's lists as a kernel of its own.
+func (s installStep) sayOldBuild(env pipeline.Env, release string) {
+	var kept []string
+
+	for _, file := range releaseFiles(env.Root, s.config.ListedDirs, release) {
+		if strings.HasSuffix(file, ".old") && !slices.Contains(s.upgrade.listing, file) {
+			kept = append(kept, file)
+		}
+	}
+
+	if len(kept) > 0 {
+		env.Printer.Info("the install kept the earlier build of " + release + ", which a boot menu such as " +
+			"GRUB's lists as a kernel of its own: " + strings.Join(kept, ", "))
+	}
 }
 
 // save saves into the upgrade's backup, which it makes when backup did
@@ -173,6 +195,8 @@ func (s installStep) list(ctx context.Context, env pipeline.Env) pipeline.Outcom
 	if saved.Status != pipeline.Succeeded {
 		return saved
 	}
+
+	s.upgrade.listing = listedPaths(listing)
 
 	env.Printer.Info("the files under " + s.listedDirs() + " are listed in " + file)
 

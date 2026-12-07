@@ -17,12 +17,13 @@ import (
 	"github.com/OrbintSoft/emergup/internal/ui"
 )
 
-// revertUninstallStep removes, as root, what the upgrade installed of the
-// kernel undone: its modules, unless a package still owns files there,
-// and what was added under the listed directories since the listing that
-// install saved, with the release undone in its name. What was added since
-// without it is listed and left. It asks itself, once it knows what it
-// would remove.
+// revertUninstallStep removes, as root, what is installed of the kernel
+// undone: its modules, unless a package still owns files there, and the
+// files under the listed directories with the release undone in their
+// names, whether they were there before the install or not, such as the
+// build of an earlier attempt and its .old copy. What was added since the
+// listing that install saved without the release is listed and left. It
+// asks itself, once it knows what it would remove.
 type revertUninstallStep struct {
 	listed []string
 	revert *kernelRevert
@@ -52,9 +53,9 @@ func (s revertUninstallStep) Pretend(context.Context, pipeline.Env) ([]string, e
 	}
 
 	return []string{
-		modules + ", and what was added under " + s.listedDirs() + " since the listing that install saved, with " +
-			"the release undone in its name",
-		"would list what was added there since without it, and leave it",
+		modules + ", and the files under " + s.listedDirs() + " with the release undone in their names, " +
+			"there before the install or not",
+		"would list what was added there since the listing that install saved without it, and leave it",
 	}, nil
 }
 
@@ -67,15 +68,15 @@ func (s revertUninstallStep) Run(ctx context.Context, env pipeline.Env) pipeline
 		return outcome
 	}
 
-	added, left, outcome := s.addedOf(ctx, env, undone)
+	listed, left, outcome := s.listedOf(ctx, env, undone)
 	if outcome.Status != pipeline.Succeeded {
 		return outcome
 	}
 
-	remove = append(remove, added...)
+	remove = append(remove, listed...)
 
 	if len(remove) > 0 {
-		env.Printer.Info("what the upgrade installed of the kernel undone, " + undone + ", to remove as root:")
+		env.Printer.Info("what is installed of the kernel undone, " + undone + ", to remove as root:")
 		pathRows(env.Printer, remove)
 	}
 
@@ -132,12 +133,11 @@ func (s revertUninstallStep) undoneModules(ctx context.Context, env pipeline.Env
 	return []string{dir}, pipeline.Success()
 }
 
-// addedOf returns what was added under the listed directories since the
-// listing that install saved, in order: what has release in its name, to
-// remove, a directory without what is in it, and the rest, left, but for
-// what is in a directory removed or left. Without the listing it returns
-// nothing, and says so.
-func (s revertUninstallStep) addedOf(ctx context.Context, env pipeline.Env, release string,
+// listedOf returns, from the files under the listed directories and the
+// listing that install saved, in order, those with release in their names,
+// to remove, and what was added since without it, left; see sortListed.
+// Without the listing it returns nothing, and says so.
+func (s revertUninstallStep) listedOf(ctx context.Context, env pipeline.Env, release string,
 ) ([]string, []string, pipeline.Outcome) {
 	if len(s.listed) == 0 {
 		return nil, nil, pipeline.Success()
@@ -160,19 +160,20 @@ func (s revertUninstallStep) addedOf(ctx context.Context, env pipeline.Env, rele
 		return nil, nil, outcome
 	}
 
-	remove, left := sortAdded(listedPaths(before), listedPaths(now), release)
+	remove, left := sortListed(listedPaths(before), listedPaths(now), release)
 
 	return remove, left, pipeline.Success()
 }
 
-// sortAdded returns what is in now and not in before, in order: what has
-// release in its name, to remove, a directory without what is in it, and
-// the rest, left, but for what is in a directory removed or left.
-func sortAdded(before, now []string, release string) ([]string, []string) {
+// sortListed returns, in order, the files of now with release in their
+// names, to remove, whether before has them or not, a directory without
+// what is in it, and those of the others that before does not have, left,
+// but for what is in a directory removed or left.
+func sortListed(before, now []string, release string) ([]string, []string) {
 	var remove, left []string
 
 	for _, file := range slices.Sorted(slices.Values(now)) {
-		if slices.Contains(before, file) || isInOneOf(file, remove) {
+		if isInOneOf(file, remove) {
 			continue
 		}
 
@@ -181,7 +182,7 @@ func sortAdded(before, now []string, release string) ([]string, []string) {
 		switch {
 		case name == release || holdsRelease(name, release):
 			remove = append(remove, file)
-		case !isInOneOf(file, left):
+		case !slices.Contains(before, file) && !isInOneOf(file, left):
 			left = append(left, file)
 		}
 	}

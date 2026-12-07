@@ -416,3 +416,62 @@ func TestInstallPretend(t *testing.T) {
 		})
 	}
 }
+
+// keptOld is what install says of the earlier build of the new kernel's
+// release that the install kept as .old.
+const keptOld = "==> the install kept the earlier build of " + newRelease + ", which a boot menu such as GRUB's " +
+	"lists as a kernel of its own: "
+
+// withOldFiles puts into the root of run the files that installkernel
+// leaves once it installed the new release again: the earlier build's,
+// as .old, beside the files of the running kernel's.
+func withOldFiles(run *kernelRun) {
+	for _, name := range []string{
+		"vmlinuz-6.12.8-gentoo", "vmlinuz-6.12.8-gentoo.old", "config-6.12.8-gentoo.old",
+		"System.map-6.12.8-gentoo.old", "vmlinuz-6.12.5-gentoo.old",
+	} {
+		run.root["boot/"+name] = &fstest.MapFile{Data: []byte(name + "\n")}
+	}
+}
+
+func TestInstallSaysTheEarlierBuildOfTheReleaseItKeptAsOld(t *testing.T) {
+	t.Parallel()
+
+	run := installRun(t)
+	withOldFiles(run)
+
+	outcome, _, _ := installed(t, run, true, []runnertest.Answer{
+		printed(bootListing + "/boot/System.map-6.12.8-gentoo.old\n/boot/config-6.12.8-gentoo.old\n"),
+	})
+	assert.Equal(t, pipeline.Success(), outcome)
+	assert.Equal(t, listedInto+savedGrub+kernelInstall+keptOld+"/boot/vmlinuz-6.12.8-gentoo.old\n", run.out.String(),
+		"neither a .old there before, nor another release's, nor the new build")
+}
+
+func TestInstallComparesTheOldFilesWithTheListingOfItsFirstAttempt(t *testing.T) {
+	t.Parallel()
+
+	run := installRun(t)
+	withOldFiles(run)
+
+	outcome, commands, _ := installed(t, run, true,
+		[]runnertest.Answer{printed(bootListing), exited(0), exited(0), exited(0), exited(2)}, nil)
+	assert.Equal(t, pipeline.Success(), outcome)
+	assert.Equal(t, []runner.Command{
+		listBoot, saveListing, makeBootloaderDir, saveGrub, installKernel, installKernel,
+	}, commands, "listed once")
+	assert.Equal(t, kernelInstall+keptOld+"/boot/System.map-6.12.8-gentoo.old, /boot/config-6.12.8-gentoo.old, "+
+		"/boot/vmlinuz-6.12.8-gentoo.old\n", run.out.String()[len(listedInto+savedGrub):])
+}
+
+func TestInstallSaysNoOldFileWithoutAListing(t *testing.T) {
+	t.Parallel()
+
+	run := installRun(t)
+	run.cfg.Kernel.Steps.Install.ListedDirs = nil
+	withOldFiles(run)
+
+	outcome, _, _ := installed(t, run, true, nil)
+	assert.Equal(t, pipeline.Success(), outcome)
+	assert.Equal(t, savedGrub+kernelInstall, run.out.String())
+}
