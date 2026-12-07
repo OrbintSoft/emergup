@@ -66,7 +66,8 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 		modules: externalModules{packages: nil, unpackaged: nil, note: ""}, modulesFound: false,
 		modulesInstalled: false, packagesRebuilt: false, saved: false,
 		bootloaderSaved: nil, installed: "", initramfs: "", conversation: ai.NewConversation(),
-		menu: menuChanges{kernelsAdded: nil, kernelsRemoved: nil, othersAdded: nil, othersRemoved: nil},
+		menu:              menuChanges{kernelsAdded: nil, kernelsRemoved: nil, othersAdded: nil, othersRemoved: nil},
+		bootloaderUpdated: false, removed: nil, bootloaderLeft: "",
 	}
 
 	modules := modulesStep{config: cfg.Kernel.Steps.Modules, upgrade: upgrade}
@@ -92,7 +93,10 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 		bootloaderStep{
 			config: cfg.Kernel.Steps.Bootloader, upgrade: upgrade, compares: cfg.Kernel.Steps.Install.Enabled,
 		},
-		cleanStep{config: cfg.Kernel.Steps.Clean, listed: cfg.Kernel.Steps.Install.ListedDirs, upgrade: upgrade},
+		cleanStep{
+			config: cfg.Kernel.Steps.Clean, listed: cfg.Kernel.Steps.Install.ListedDirs,
+			bootloader: cfg.Kernel.Steps.Bootloader, upgrade: upgrade,
+		},
 	}, nil
 }
 
@@ -136,8 +140,16 @@ type kernelUpgrade struct {
 	// share, so that each goes on from what was said before.
 	conversation *ai.Conversation
 	// menu is how GRUB's menu changed since install saved it, once the
-	// bootloader step compared it, for the end of the run.
-	menu menuChanges
+	// bootloader step compared it, for the end of the run; and
+	// bootloaderUpdated says that the bootloader step updated and checked
+	// the bootloader's configuration for the new kernel.
+	menu              menuChanges
+	bootloaderUpdated bool
+	// removed are the releases of the kernels that clean removed, and
+	// bootloaderLeft why the bootloader's configuration may still name
+	// them, and how to update it, "" when it need not be said.
+	removed        []string
+	bootloaderLeft string
 }
 
 // runningKernel is the kernel emergup runs on.

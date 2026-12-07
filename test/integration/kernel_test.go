@@ -995,10 +995,11 @@ const (
 
 // withOlderKernels installs, beside the running kernel's sources, those of
 // 6.12.3, older, in the world set by its slot, and of 6.12.7, newer, out
-// of it, then publishes 6.12.8, which sources installs; and it leaves of
-// 6.12.3 what a kernel built and installed leaves: its modules, its image
-// in /boot and a file built in its tree. The running kernel's ebuild is
-// gone from the repository, as an old kernel's is.
+// of it, never built, then publishes 6.12.8, which sources installs; and
+// it leaves of 6.12.3 what a kernel built and installed leaves: its
+// modules, its image in /boot, a file built in its tree, and its entry in
+// GRUB's menu. The running kernel's ebuild is gone from the repository, as
+// an old kernel's is.
 func (c *container) withOlderKernels() {
 	c.t.Helper()
 
@@ -1015,6 +1016,7 @@ func (c *container) withOlderKernels() {
 	c.root("ln", "-s", olderTree, "/lib/modules/"+olderRelease+"/build")
 	c.installText("built\n", olderTree+"/vmlinux")
 	c.installText("the kernel "+olderRelease+"\n", "/boot/vmlinuz-"+olderRelease)
+	c.root("grub-mkconfig", "-o", grubConfig)
 }
 
 // installedSources reports whether the kernel sources of version are
@@ -1025,12 +1027,12 @@ func (c *container) installedSources(version string) bool {
 	return c.exists("/var/db/pkg/emergup-test/kernel-sources-" + version)
 }
 
-// KRN-10: clean keeps 3 kernels by default: in the world set it keeps the
-// slots of the new kernel's tree, of the running one's, whose ebuild is
-// gone, and of the newest older one, and takes out the older one's,
-// leaving the bare atom; the depclean of that slot alone removes it. What
-// Portage does not own of the kernel not kept is listed, and stays.
-func TestKRN10_CleanKeepsTheNewestKernelsAndRemovesTheOlderSources(t *testing.T) {
+// KRN-10: clean keeps 3 of the kernels installed by default: in the world
+// set it keeps the slots of the new kernel's tree, of the running one's,
+// whose ebuild is gone, and of the newest older kernel, 6.12.3, and takes
+// out the slot of 6.12.7, never built, leaving the bare atom; the depclean
+// of that slot alone removes it. Nothing is left of a kernel not kept.
+func TestKRN10_CleanKeepsTheNewestKernelsInstalledAndTakesOutATreeNeverBuilt(t *testing.T) {
 	t.Parallel()
 
 	ctr := start(t)
@@ -1042,37 +1044,84 @@ func TestKRN10_CleanKeepsTheNewestKernelsAndRemovesTheOlderSources(t *testing.T)
 	got := ctr.emergup(commandKernel, "--yes")
 	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
 	assertInOrder(t, got.stdout, "==> [10/10] clean: clean up the older kernels\n",
-		"==> the trees kept in the world set: "+sourcesSlot+"6.12.8, "+sourcesSlot+"6.12.7, "+sourcesSlot+"6.12.5\n",
-		"==> the trees older than the new kernel taken out of it: "+sourcesSlot+"6.12.3\n",
+		"==> the trees kept in the world set: "+sourcesSlot+"6.12.8, "+sourcesSlot+"6.12.5, "+sourcesSlot+"6.12.3\n",
+		"==> the trees older than the new kernel taken out of it: "+sourcesSlot+"6.12.7\n",
 		"==> Remove these kernel sources? [Y/s/a/?] remove them (--yes)\n",
-		"==> what is left of the kernels not kept, for a cleaner set in [kernel.steps.clean] to remove: "+
-			"emergup removes none of it\n",
-		"    "+olderRelease+": /lib/modules/"+olderRelease+", /boot/vmlinuz-"+olderRelease+", "+olderTree+"\n",
-		"==> clean succeeded")
+		"==> nothing is left of the kernels not kept\n", "==> clean succeeded")
 	assertInOrder(t, ctr.runLog(tester, got.stdout),
-		"sudo emerge --noreplace "+sourcesSlot+"6.12.8 "+sourcesSlot+"6.12.7 "+sourcesSlot+"6.12.5\n",
-		"sudo emerge --deselect "+sourcesSlot+"6.12.3\n",
-		" emerge --depclean --deselect=n --pretend --color=n "+sourcesSlot+"6.12.3\n",
-		"sudo emerge --depclean --deselect=n --color=n "+sourcesSlot+"6.12.3\n")
+		"sudo emerge --noreplace "+sourcesSlot+"6.12.8 "+sourcesSlot+"6.12.5 "+sourcesSlot+"6.12.3\n",
+		"sudo emerge --deselect "+sourcesSlot+"6.12.7\n",
+		" emerge --depclean --deselect=n --pretend --color=n "+sourcesSlot+"6.12.7\n",
+		"sudo emerge --depclean --deselect=n --color=n "+sourcesSlot+"6.12.7\n")
+	assert.NotContains(t, got.stdout, "the kernels not kept were removed")
 
 	world := sortedLines(ctr.world())
 	assert.Contains(t, world, "emergup-test/kernel-sources", "the bare atom left as it is")
 
-	for _, version := range []string{"6.12.5", "6.12.7", "6.12.8"} {
+	for _, version := range []string{"6.12.3", "6.12.5", "6.12.8"} {
 		assert.Contains(t, world, sourcesSlot+version)
 		assert.True(t, ctr.installedSources(version), version)
 	}
 
-	assert.NotContains(t, world, sourcesSlot+"6.12.3")
-	assert.False(t, ctr.installedSources("6.12.3"), "removed by the depclean")
-	assert.False(t, ctr.exists(olderTree+"/Makefile"), "Portage's files of the tree removed")
-	assert.True(t, ctr.exists(olderTree+"/vmlinux"), "what was built in it stays")
+	assert.NotContains(t, world, sourcesSlot+"6.12.7")
+	assert.False(t, ctr.installedSources("6.12.7"), "removed by the depclean")
 	assert.True(t, ctr.exists("/boot/vmlinuz-"+olderRelease), "the older kernel stays")
+	assert.True(t, ctr.exists("/lib/modules/"+olderRelease), "with its modules")
+}
+
+// KRN-10, KRN-11: keeping 2 kernels, clean takes the trees of the others
+// out of the world set and the depclean removes them; then it lists what
+// is left of the kernel not kept, its modules, its image and what was
+// built in its tree, and removes it as root, runs grub-mkconfig again,
+// says that the kernel's entry left GRUB's menu, and checks that the menu
+// names the new and the running kernel, and not the one removed. The end
+// names it.
+func TestKRN10_CleanRemovesTheKernelsNotKeptAndUpdatesTheBootMenu(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("kernel-alone")
+	ctr.dropIns("kernel-keep-two")
+	ctr.withOlderKernels()
+	ctr.withRunningConfig()
+
+	got := ctr.emergup(commandKernel, "--yes")
+	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assertInOrder(t, got.stdout, "==> [10/10] clean: clean up the older kernels\n",
+		"==> the trees kept in the world set: "+sourcesSlot+"6.12.8, "+sourcesSlot+"6.12.5\n",
+		"==> the trees older than the new kernel taken out of it: "+sourcesSlot+"6.12.7, "+sourcesSlot+"6.12.3\n",
+		"==> Remove these kernel sources? [Y/s/a/?] remove them (--yes)\n",
+		"==> what is left of the kernels not kept, to remove as root:\n"+
+			"    "+olderRelease+": /lib/modules/"+olderRelease+", /boot/vmlinuz-"+olderRelease+", "+olderTree+"\n",
+		"==> Remove these kernels? [Y/s/a/?] remove them (--yes)\n",
+		"==> the kernels not kept are removed: "+olderRelease+"\n",
+		"==> the kernels' entries of GRUB's menu changed once the kernels not kept were removed:\n"+
+			"    removed  Gentoo GNU/Linux, with Linux "+olderRelease+"\n",
+		"==> the bootloader's configuration names the kernels kept, "+newRelease+", "+kernelRelease+
+			", and none of those removed: "+grubConfig+"\n",
+		"==> clean succeeded",
+		"    the kernels not kept were removed: "+olderRelease+"\n")
+	assert.NotContains(t, got.stdout, "may still name")
+	assertInOrder(t, ctr.runLog(tester, got.stdout),
+		"sudo rm --recursive --one-file-system -- /lib/modules/"+olderRelease+" /boot/vmlinuz-"+olderRelease+" "+
+			olderTree+"\n",
+		"sudo grub-mkconfig -o "+grubConfig+"\n")
+
+	for _, gone := range []string{"/lib/modules/" + olderRelease, "/boot/vmlinuz-" + olderRelease, olderTree} {
+		assert.False(t, ctr.exists(gone), gone)
+	}
+
+	menu := ctr.exec(root, "", "cat", grubConfig).stdout
+	assert.NotContains(t, menu, olderRelease, "the kernel removed left the menu")
+	assert.Contains(t, menu, "with Linux "+newRelease+"'")
+	assert.Contains(t, menu, "with Linux "+kernelRelease+"'")
 }
 
 // KRN-10: keeping 2 kernels, clean takes the other older trees out of the
 // world set; kept at the question of the depclean, they stay installed,
-// and the next depclean removes them, not the kept ones.
+// and the next depclean removes them, not the kept ones. The kernel not
+// kept, kept at its own question, stays too.
 func TestKRN10_SourcesKeptAtTheQuestionStayUntilTheNextDepclean(t *testing.T) {
 	t.Parallel()
 
@@ -1085,17 +1134,22 @@ func TestKRN10_SourcesKeptAtTheQuestionStayUntilTheNextDepclean(t *testing.T) {
 	ctr.withRunningConfig()
 
 	// Enter at select, backup, configure, build, modules, install,
-	// initramfs, bootloader and clean; s at the depclean's question.
-	got := ctr.emergupInput(strings.Repeat("\n", 9)+"s\n", commandKernel)
+	// initramfs, bootloader and clean; s at the depclean's question, and at
+	// the removal's.
+	got := ctr.emergupInput(strings.Repeat("\n", 9)+strings.Repeat("s\n", 2), commandKernel)
 	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
 	assertInOrder(t, got.stdout,
 		"==> the trees kept in the world set: "+sourcesSlot+"6.12.8, "+sourcesSlot+"6.12.5\n",
 		"==> the trees older than the new kernel taken out of it: "+sourcesSlot+"6.12.7, "+sourcesSlot+"6.12.3\n",
 		"==> Remove these kernel sources? [Y/s/a/?] keep them\n",
 		"==> the trees taken out of the world set stay installed: you chose to keep them, and the next "+
-			"depclean removes them\n", "==> clean succeeded")
+			"depclean removes them\n",
+		"    "+olderRelease+": /lib/modules/"+olderRelease+", /boot/vmlinuz-"+olderRelease+"\n",
+		"==> Remove these kernels? [Y/s/a/?] keep them\n"+
+			"==> the kernels not kept stay installed: you chose to keep them\n", "==> clean succeeded")
 	assert.True(t, ctr.installedSources("6.12.7"))
 	assert.True(t, ctr.installedSources("6.12.3"))
+	assert.True(t, ctr.exists("/boot/vmlinuz-"+olderRelease), "the kernel not kept stays")
 
 	next := ctr.exec(root, "", "emerge", "--pretend", "--depclean")
 	require.Equal(t, 0, next.code, "the depclean's pretend: %s%s", next.stdout, next.stderr)

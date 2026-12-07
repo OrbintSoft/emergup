@@ -16,8 +16,9 @@ import (
 // back and the old kernel boots, it tells to reboot, as emergup never
 // does, and how to go back, then what the modules step left without a
 // package, the modules that no package installed that it found built for
-// the new kernel, how GRUB's menu changed since the install, and that a
-// bootloader step skipped checked nothing.
+// the new kernel, how GRUB's menu changed since the install, the kernels
+// that clean removed, and why the bootloader's configuration may still
+// name them, and that a bootloader step skipped checked nothing.
 func (s installStep) endNotes(report pipeline.Report) []pipeline.Note {
 	installed, running := s.upgrade.installed, s.upgrade.running.release
 	goBack := "boot the old one, " + running + ", and run emergup kernel revert"
@@ -44,6 +45,7 @@ func (s installStep) endNotes(report pipeline.Report) []pipeline.Note {
 	}
 
 	rows = append(rows, s.upgrade.menu.endRows()...)
+	rows = append(rows, s.upgrade.removedRows()...)
 
 	if stepStatus(report, bootloaderName) == pipeline.Skipped {
 		rows = append(rows, "bootloader was skipped: the bootloader's configuration was not checked for the new kernel")

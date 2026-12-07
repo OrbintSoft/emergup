@@ -18,10 +18,14 @@ const abortedRun = "you aborted the run"
 // abortAction names the answer that stops the run at a step's question.
 const abortAction = "abort the run"
 
-// removeThem is the answer that removes what a step's question lists.
+// removeThem is the answer that removes what a step's question lists, and
+// keepThem the one that keeps it.
 //
-//nolint:gochecknoglobals // An answer that several steps' questions offer.
-var removeThem = ui.Action{Key: 'y', Name: "remove them"}
+//nolint:gochecknoglobals // Answers that several steps' questions offer.
+var (
+	removeThem = ui.Action{Key: 'y', Name: "remove them"}
+	keepThem   = ui.Action{Key: 's', Name: "keep them"}
+)
 
 // confirm asks a step's own question, with goOn as the usual action, skip
 // and abort the run, then the AI actions of helps, and reports whether to

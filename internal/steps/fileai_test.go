@@ -230,7 +230,7 @@ func TestFileUpdatesOffersNoAIActionForAFileOnlyRootCanRead(t *testing.T) {
 			"==> only root can read /etc/foo.conf or its update: the graphical tools and the AI actions are not " +
 				"offered for it\n",
 		},
-		{"under --yes", false, true, ""},
+		{underYes, false, true, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

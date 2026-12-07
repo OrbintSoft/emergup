@@ -190,6 +190,8 @@ func (s bootloaderStep) check(ctx context.Context, env pipeline.Env, release str
 	env.Printer.Info("the bootloader's configuration names the running kernel too, " + running + ": " +
 		strings.Join(namingRunning, ", "))
 
+	s.upgrade.bootloaderUpdated = true
+
 	return pipeline.Success()
 }
 

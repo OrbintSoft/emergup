@@ -503,18 +503,22 @@
 # enabled = false
 
 [kernel.steps.clean]
-# Cleans up after the upgrade, keeping `keep` kernels: the new one, the
-# running one, then the newest older ones. In the world set it keeps the
-# slots of their sources (emerge --noreplace) and takes out those of the
-# other trees older than the new kernel (emerge --deselect), then shows
-# what the depclean of those slots would remove, and asks; a slot not
-# older than the new kernel is left as it is. The command runs these as root,
-# with emergup's options after it. What Portage does not own, the old
-# kernels in /boot and /lib/modules and what was built in their trees, is
-# for the cleaner, run as root after the depclean once asked; emergup
-# puts keep in place of {keep}. Without one, emergup lists what is left
-# of the kernels not kept, and removes nothing itself. The step does not
-# run when install or a later step failed.
+# Cleans up after the upgrade, keeping `keep` of the kernels installed,
+# with their modules in /lib/modules: the new one, the running one, then
+# the newest older ones; a kernel newer than the new one is left as it
+# is. In the world set it keeps the slots of their sources (emerge
+# --noreplace) and takes out those of the other trees older than the new
+# kernel, built or not (emerge --deselect), then shows what the depclean
+# of those slots would remove, and asks; a slot not older than the new
+# kernel is left as it is. The command runs these as root, with emergup's
+# options after it. What Portage does not own of the kernels not kept,
+# their modules, their files in /boot and what was built in their trees,
+# the cleaner removes, run as root after the depclean once asked; emergup
+# puts keep in place of {keep}. Without one, emergup lists it, asks, and
+# removes it as root, but a kernel whose modules a package still owns.
+# Once kernels are removed, the bootloader step's command runs again, so
+# that the boot menu lists the kernels kept alone. The step does not run
+# when install or a later step failed.
 #enabled = true
 #command = ["emerge"]
 #keep = 3

@@ -1963,18 +1963,37 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
       the cleaner; emergup removes none of them itself, as now.
       The maintainer, 2026-12-06: the `.old` builds stay, and their
       entries with them.
-- [ ] **11.12** The kernels the boot menu keeps (KRN-10, KRN-9). The
-      maintainer, 2026-12-06: after an upgrade the old kernel can always
-      be booted if the new one does not boot; `keep` says how many
+- [x] **11.12** The kernels the boot menu keeps (KRN-10, KRN-9, KRN-11).
+      The maintainer, 2026-12-06: after an upgrade the old kernel can
+      always be booted if the new one does not boot; `keep` says how many
       kernels the menu keeps, so that with 5 one can upgrade 5 times
       before the oldest entry goes. Found in the upgrade of 2026-12-05:
       `clean` counted among the kernels kept a tree that was never built,
-      with no kernel of it in `/boot`; without
-      a cleaner nothing leaves `/boot`, so the menu keeps every kernel;
-      with one, the menu still lists the kernels it removed until
-      `grub-mkconfig` runs again. To settle: the kernels kept counted
-      among those built and installed; the bootloader's command run again
-      after the cleaner, and the menu checked to name the kept ones.
+      with no kernel of it in `/boot`; without a cleaner nothing leaves
+      `/boot`, so the menu keeps every kernel; with one, the menu still
+      lists the kernels it removed until `grub-mkconfig` runs again.
+      Settled with the maintainer on 2026-12-07:
+      - the kernels kept are counted among those installed, with their
+        modules in `/lib/modules/<release>`: the new one, the running one,
+        then the newest others older than the new one, by the version that
+        starts the release, then by when the modules were installed; a
+        newer one is left and not counted. The world set keeps their
+        trees; the other trees older than the new kernel, built or not,
+        are taken out, and the depclean asks, as now;
+      - without a cleaner, emergup lists what is left of the kernels not
+        kept and removes it as root once asked (`--yes` answers): their
+        modules, their files with the release in the listed directories,
+        `.old` builds too, and their tree once no package owns it; a kernel
+        whose modules a package owns stays, as does a tree a package
+        owns; a file is removed once, as two kernels can be built from one
+        tree. The `.old` builds of the kernels kept stay;
+      - once kernels are removed, by emergup or by the cleaner, the
+        bootloader's command runs again, how the menu changed is said
+        without a question, and the check wants the new, the running and,
+        after emergup's removal, the other kept kernels named, and none of
+        those removed; what goes wrong is said, at the end too, and does
+        not fail the step, whose failure would put back the menu of before
+        the install (KRN-12).
 - [ ] **11.11** The modules of NVIDIA's `.run` rebuilt by emergup itself
       (KRN-18), after 11.8, a PR of its own; the maintainer reviews this
       item again at the end of the plan, before it starts. Settled on
