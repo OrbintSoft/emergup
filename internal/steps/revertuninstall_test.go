@@ -42,7 +42,7 @@ var (
 	removeUndone = elevated("rm", "--recursive", "--one-file-system", "--", newModules,
 		"/boot/System.map-6.12.8-gentoo", "/boot/config-6.12.8-gentoo", "/boot/initramfs-6.12.8-gentoo.img",
 		"/boot/vmlinuz-6.12.8-gentoo")
-	undoneToRemove = "==> what the upgrade installed of the kernel undone, " + newRelease +
+	undoneToRemove = "==> what is installed of the kernel undone, " + newRelease +
 		", to remove as root:\n" +
 		"    " + newModules + "\n    /boot/System.map-6.12.8-gentoo\n    /boot/config-6.12.8-gentoo\n" +
 		"    /boot/initramfs-6.12.8-gentoo.img\n    /boot/vmlinuz-6.12.8-gentoo\n"
@@ -73,7 +73,7 @@ func uninstalled(t *testing.T, run *kernelRun, answers ...runnertest.Answer) (pi
 	return outcome, plain(run.runner.Commands())
 }
 
-func TestRevertUninstallRemovesWhatTheUpgradeInstalledOfTheKernelUndone(t *testing.T) {
+func TestRevertUninstallRemovesWhatIsInstalledOfTheKernelUndone(t *testing.T) {
 	t.Parallel()
 
 	run := uninstallRun(t, 'y')
@@ -84,6 +84,26 @@ func TestRevertUninstallRemovesWhatTheUpgradeInstalledOfTheKernelUndone(t *testi
 		"the listings read and made as root, and neither shown nor logged")
 	assert.Equal(t, undoneToRemove+bootLeft+removeAskedFor+"remove them\n"+
 		"==> the kernel undone, "+newRelease+", is removed\n", run.out.String())
+}
+
+func TestRevertUninstallRemovesTheFilesOfTheReleaseThatWereThereBeforeTheInstall(t *testing.T) {
+	t.Parallel()
+
+	const (
+		earlier = "/boot/vmlinuz-6.12.8-gentoo\n/boot/config-6.12.8-gentoo\n/boot/System.map-6.12.8-gentoo\n"
+		kept    = "/boot/vmlinuz-6.12.8-gentoo.old\n/boot/config-6.12.8-gentoo.old\n/boot/System.map-6.12.8-gentoo.old\n"
+	)
+
+	run := uninstallRun(t, 'y')
+
+	outcome, commands := uninstalled(t, run, noOwners(), printed(bootBefore+earlier), printed(bootAfter+kept))
+	assert.Equal(t, pipeline.Success(), outcome)
+	require.Len(t, commands, 4)
+	assert.Equal(t, elevated("rm", "--recursive", "--one-file-system", "--", newModules,
+		"/boot/System.map-6.12.8-gentoo", "/boot/System.map-6.12.8-gentoo.old", "/boot/config-6.12.8-gentoo",
+		"/boot/config-6.12.8-gentoo.old", "/boot/initramfs-6.12.8-gentoo.img", "/boot/vmlinuz-6.12.8-gentoo",
+		"/boot/vmlinuz-6.12.8-gentoo.old"), commands[3], "the build of an earlier attempt, and its .old copy")
+	assert.Contains(t, run.out.String(), bootLeft, "what was added without the release left as before")
 }
 
 func TestRevertUninstallAsksItself(t *testing.T) {
@@ -213,7 +233,7 @@ func TestRevertUninstallRemovesOnlyTheModulesWithoutListedDirectories(t *testing
 	assert.Equal(t, pipeline.Success(), outcome)
 	assert.Equal(t, []runner.Command{newOwners, elevated("rm", "--recursive", "--one-file-system", "--", newModules)},
 		commands)
-	assert.Equal(t, "==> what the upgrade installed of the kernel undone, "+newRelease+", to remove as root:\n"+
+	assert.Equal(t, "==> what is installed of the kernel undone, "+newRelease+", to remove as root:\n"+
 		"    "+newModules+"\n"+removeAskedFor+"remove them\n==> the kernel undone, "+newRelease+", is removed\n",
 		run.out.String())
 }
@@ -282,9 +302,8 @@ func TestRevertUninstallPretendsToRemoveTheKernelUndone(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{
 		"would remove, as root, once asked: the modules of the kernel undone, unless a package still owns files " +
-			"there, and what was added under /boot since the listing that install saved, with the release undone " +
-			"in its name",
-		"would list what was added there since without it, and leave it",
+			"there, and the files under /boot with the release undone in their names, there before the install or not",
+		"would list what was added there since the listing that install saved without it, and leave it",
 	}, lines)
 	assert.Empty(t, run.runner.Commands())
 

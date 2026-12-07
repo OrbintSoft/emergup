@@ -575,6 +575,43 @@ func TestKRN8_InstallListsTheFilesUnderBootThenInstallsTheKernel(t *testing.T) {
 			": the new kernel needs none\n", "==> initramfs succeeded")
 }
 
+// withEarlierBuild puts in /boot the image and the System.map of an
+// earlier build of the new kernel's release, as an earlier attempt of the
+// upgrade leaves them.
+func (c *container) withEarlierBuild() {
+	c.t.Helper()
+
+	c.installText(earlierBuild, "/boot/vmlinuz-"+newRelease)
+	c.installText(earlierBuild, "/boot/System.map-"+newRelease)
+}
+
+// earlierBuild is what the files of withEarlierBuild hold.
+const earlierBuild = "an earlier build\n"
+
+// KRN-8: when the new kernel's release was installed before, as by an
+// earlier attempt, make install keeps the earlier build as .old, which
+// install names, and which GRUB's menu lists as a kernel of its own.
+func TestKRN8_InstallSaysTheEarlierBuildOfTheReleaseItKeptAsOld(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("kernel-alone")
+	ctr.withNewerSources()
+	ctr.withRunningConfig()
+	ctr.withEarlierBuild()
+
+	got := ctr.emergup(commandKernel, "--yes")
+	require.Equal(t, 0, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assertInOrder(t, got.stdout, "==> the new kernel, "+newRelease+", is installed\n",
+		"==> the install kept the earlier build of "+newRelease+", which a boot menu such as GRUB's lists as a "+
+			"kernel of its own: /boot/System.map-"+newRelease+".old, /boot/vmlinuz-"+newRelease+".old\n",
+		"==> install succeeded")
+	assert.Equal(t, earlierBuild, ctr.exec(root, "", "cat", "/boot/vmlinuz-"+newRelease+".old").stdout)
+	assert.Contains(t, ctr.exec(root, "", "cat", grubConfig).stdout, "linux /vmlinuz-"+newRelease+".old\n",
+		"GRUB's menu lists the earlier build too")
+}
+
 // initramfsOf returns the initramfs, in dir, of the kernel of release.
 func initramfsOf(dir, release string) string {
 	return dir + "/initramfs-" + release + ".img"

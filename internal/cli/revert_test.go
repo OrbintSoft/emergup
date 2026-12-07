@@ -125,9 +125,9 @@ const revertPretended = "==> would read, as root, the records of the backups in 
 	"then check that each has modules for it\n" +
 	"==> [3/4] uninstall: remove the kernel undone\n" +
 	"    would remove, as root, once asked: the modules of the kernel undone, unless a package still owns " +
-	"files there, and what was added under /boot since the listing that install saved, with the release " +
-	"undone in its name\n" +
-	"    would list what was added there since without it, and leave it\n" +
+	"files there, and the files under /boot with the release undone in their names, there before the install " +
+	"or not\n" +
+	"    would list what was added there since the listing that install saved without it, and leave it\n" +
 	"==> [4/4] bootloader: update the bootloader's configuration without the kernel undone\n" +
 	"    would run, as root: grub-mkconfig -o " + grubConfig + "\n" +
 	"    then would check, as root, that none of " + grubConfig + " names the kernel undone, and that one of " +
