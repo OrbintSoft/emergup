@@ -275,6 +275,7 @@ func underSharedDir(t *testing.T) (rundir.Store, string) {
 
 	shared := filepath.Join(t.TempDir(), "shared")
 	require.NoError(t, os.Mkdir(shared, 0o700))
+	//nolint:gosec // A sticky directory everyone can write, which emergup must refuse.
 	require.NoError(t, os.Chmod(shared, fs.ModeSticky|0o777))
 
 	return rundir.Store{Getenv: environment(map[string]string{
