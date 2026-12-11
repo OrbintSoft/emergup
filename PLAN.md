@@ -1882,7 +1882,10 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
         new one during the run; one not installed, as the tree of the
         kernel undone once removed, is left out. What the AI is sent stays
         the failure report's (AI-4).
-- [ ] **11.7e** The hint of `emergup run` (KRN-15).
+- [x] **11.7e** The hint of `emergup run` (KRN-15).
+      - A hint, so what keeps emergup from finding the running kernel's
+        package is not said. Its queries run only once an excluded package
+        has an update, as `portageq owners` takes several seconds.
 - [x] **11.8** The modules that no package installed (KRN-17, KRN-7),
       found in the maintainer's upgrade of 2026-12-05, to do before 11.7d:
       a GPU driver installed with its vendor's installer (NVIDIA's `.run`)
