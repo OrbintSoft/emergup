@@ -32,8 +32,8 @@ var (
 )
 
 // KernelRevert finds the running kernel and the upgrade to undo, and
-// returns the steps of `emergup kernel revert` that cfg sets up, in the
-// order it performs them. The upgrade to undo is that of the newest
+// returns the plan of `emergup kernel revert`: the steps that cfg sets up,
+// in the order it performs them. The upgrade to undo is that of the newest
 // backup in the backup directory of the upgrade's backup step whose
 // record names a new release, an upgrade stopped before the build passed
 // over. The backups are root's alone, so their records are read as root;
@@ -42,14 +42,14 @@ var (
 // one the upgrade installed, on a bootloader step that cannot run
 // (ErrBootloaderNotSetUp), and when it cannot find the running kernel's
 // release or read the backups.
-func KernelRevert(ctx context.Context, env pipeline.Env, cfg config.Config, options Options) ([]pipeline.Step, error) {
+func KernelRevert(ctx context.Context, env pipeline.Env, cfg config.Config, options Options) (Plan, error) {
 	release, err := runningRelease(ctx, env.Runner)
 	if err != nil {
-		return nil, err
+		return Plan{}, err
 	}
 
 	if err := checkBootloader(env, cfg.Kernel.Steps.Bootloader); err != nil {
-		return nil, err
+		return Plan{}, err
 	}
 
 	var unread upgradeRecordFile
@@ -64,23 +64,23 @@ func KernelRevert(ctx context.Context, env pipeline.Env, cfg config.Config, opti
 
 	_, err = fs.Stat(env.Root, strings.TrimPrefix(backups, "/"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("%w: there is no %s", errNothingToUndo, backups)
+		return Plan{}, fmt.Errorf("%w: there is no %s", errNothingToUndo, backups)
 	}
 
 	if options.RunDir == "" {
 		env.Printer.Info("would read, as root, the records of the backups in " + backups +
 			", to undo the last upgrade that built a kernel")
 
-		return revertSteps(cfg, revert), nil
+		return revertPlan(env, cfg, revert), nil
 	}
 
 	dir, record, listed, err := lastUpgrade(ctx, env.Runner, backups)
 	if err != nil {
-		return nil, err
+		return Plan{}, err
 	}
 
 	if release == record.New.Release {
-		return nil, fmt.Errorf("the running kernel, %s, %w: boot another, such as %s, the one it started from, "+
+		return Plan{}, fmt.Errorf("the running kernel, %s, %w: boot another, such as %s, the one it started from, "+
 			"and run emergup kernel revert again", release, errUndoingTheRunning, record.Running.Release)
 	}
 
@@ -94,7 +94,7 @@ func KernelRevert(ctx context.Context, env pipeline.Env, cfg config.Config, opti
 
 	revert.backup, revert.record, revert.listed = dir, record, listed
 
-	return revertSteps(cfg, revert), nil
+	return revertPlan(env, cfg, revert), nil
 }
 
 // kernelRevert is the revert that the steps of `emergup kernel revert`
@@ -109,15 +109,20 @@ type kernelRevert struct {
 	listed  bool
 }
 
-// revertSteps returns the steps of the revert, which take the
-// configuration of the upgrade's steps in cfg.
-func revertSteps(cfg config.Config, revert *kernelRevert) []pipeline.Step {
-	return []pipeline.Step{
+// revertPlan returns the plan of the revert, on the system of env, whose
+// steps take the configuration of the upgrade's steps in cfg.
+func revertPlan(env pipeline.Env, cfg config.Config, revert *kernelRevert) Plan {
+	all := []pipeline.Step{
 		revertSelectStep{config: cfg.Kernel.Steps.Select, revert: revert},
 		revertModulesStep{config: cfg.Kernel.Steps.Modules, revert: revert},
 		revertUninstallStep{listed: cfg.Kernel.Steps.Install.ListedDirs, revert: revert},
 		revertBootloaderStep{config: cfg.Kernel.Steps.Bootloader, revert: revert},
 	}
+
+	return Plan{Steps: all, Failures: FailureScope{
+		Conversation: nil,
+		Directories:  func() []string { return treesOn(env.Root, revert.record.New.Tree, revert.running.tree) },
+	}}
 }
 
 // runningTree returns the running kernel's tree, which must be in srcDir,

@@ -198,31 +198,32 @@ type runOptions struct {
 	forceSync bool
 }
 
-// stepRun is a command that runs steps, `run` or `kernel`: its steps and
+// stepRun is a command that runs steps, `run` or `kernel`: its plan and
 // its hooks.
 type stepRun struct {
 	// hooks are the hooks of the command, as the configuration sets them.
 	hooks config.Hooks
-	// steps returns the steps, which may look at the system through env,
-	// with assistant, nil for none, for the AI actions of their questions,
-	// and runDir, the run's directory, "" for a pretend, which has none.
+	// plan returns the plan, whose steps may look at the system through
+	// env, with assistant, nil for none, for the AI actions of their
+	// questions, and runDir, the run's directory, "" for a pretend, which
+	// has none.
 	// An error says why the command cannot run its steps.
-	steps func(ctx context.Context, env pipeline.Env, assistant *ai.Assistant, runDir string) ([]pipeline.Step, error)
+	plan func(ctx context.Context, env pipeline.Env, assistant *ai.Assistant, runDir string) (steps.Plan, error)
 }
 
-// find returns the steps of what, as its steps function does, and whether
-// it found them: when not, it has said why on the env's printer.
+// find returns the plan of what, as its plan function does, and whether
+// it found it: when not, it has said why on the env's printer.
 func (what stepRun) find(ctx context.Context, env pipeline.Env, assistant *ai.Assistant,
 	runDir string,
-) ([]pipeline.Step, bool) {
-	all, err := what.steps(ctx, env, assistant, runDir)
+) (steps.Plan, bool) {
+	plan, err := what.plan(ctx, env, assistant, runDir)
 	if err != nil {
 		env.Printer.Failure(err.Error())
 
-		return nil, false
+		return plan, false
 	}
 
-	return all, true
+	return plan, true
 }
 
 // runCommand runs `run`: the built-in steps, one after the other, or with
@@ -240,8 +241,11 @@ func runCommand(ctx context.Context, env Env, prog string, args []string) int {
 
 	return runOrPretend(ctx, env, cfg, options.yes, options.pretend, stepRun{
 		hooks: cfg.Hooks,
-		steps: func(_ context.Context, _ pipeline.Env, assistant *ai.Assistant, runDir string) ([]pipeline.Step, error) {
-			return stepsOf(cfg, options, assistant, runDir), nil
+		plan: func(_ context.Context, _ pipeline.Env, assistant *ai.Assistant, runDir string) (steps.Plan, error) {
+			return steps.Plan{
+				Steps:    stepsOf(cfg, options, assistant, runDir),
+				Failures: steps.FailureScope{Conversation: nil, Directories: nil},
+			}, nil
 		},
 	})
 }
@@ -266,7 +270,7 @@ func kernelCommand(ctx context.Context, env Env, prog string, args []string) int
 
 	return runOrPretend(ctx, env, cfg, options.yes, options.pretend, stepRun{
 		hooks: cfg.Kernel.Hooks,
-		steps: func(ctx context.Context, env pipeline.Env, assistant *ai.Assistant, runDir string) ([]pipeline.Step, error) {
+		plan: func(ctx context.Context, env pipeline.Env, assistant *ai.Assistant, runDir string) (steps.Plan, error) {
 			return steps.Kernel(ctx, env, cfg, steps.Options{
 				ForceSync: false, Assistant: assistant, RunDir: runDir, Limits: limitsOf(cfg.AI.Investigation),
 			})
@@ -290,7 +294,7 @@ func kernelRevertCommand(ctx context.Context, env Env, prog string, args []strin
 
 	return runOrPretend(ctx, env, cfg, options.yes, options.pretend, stepRun{
 		hooks: cfg.Kernel.Revert.Hooks,
-		steps: func(ctx context.Context, env pipeline.Env, assistant *ai.Assistant, runDir string) ([]pipeline.Step, error) {
+		plan: func(ctx context.Context, env pipeline.Env, assistant *ai.Assistant, runDir string) (steps.Plan, error) {
 			return steps.KernelRevert(ctx, env, cfg, steps.Options{
 				ForceSync: false, Assistant: assistant, RunDir: runDir, Limits: limitsOf(cfg.AI.Investigation),
 			})
@@ -327,14 +331,14 @@ func pretend(ctx context.Context, env Env, cfg config.Config, printer ui.Printer
 	stepsEnv := newStepsEnv(env, printer, throughAlone(program), nil, false)
 	stepsEnv.Hooks = steps.Hooks(what.hooks)
 
-	all, found := what.find(ctx, stepsEnv, nil, "")
+	plan, found := what.find(ctx, stepsEnv, nil, "")
 	if !found {
 		return exitProblem
 	}
 
 	sayWhatDoasMustKeep(printer, program, cfg.Elevation.KeepEnv, stepsEnv.Hooks)
 
-	return exitStatus(pipeline.Pretend(ctx, stepsEnv, all))
+	return exitStatus(pipeline.Pretend(ctx, stepsEnv, plan.Steps))
 }
 
 // runSteps runs the steps of what while it holds the lock, with a log in a
@@ -393,14 +397,16 @@ func runSteps(ctx context.Context, env Env, cfg config.Config, printer ui.Printe
 
 	// The steps may need to look at the system first, and a command that
 	// cannot run them ends before any hook.
-	all, found := what.find(ctx, stepsEnv, assistant, run.Dir)
+	plan, found := what.find(ctx, stepsEnv, assistant, run.Dir)
 	if !found {
 		return exitProblem
 	}
 
+	stepsEnv.FailureHelps = failures.helps(assistant, cfg.AI.Investigation, stepsEnv.Runner, plan.Failures)
+
 	sayWhatDoasMustKeep(printer, program, cfg.Elevation.KeepEnv, stepsEnv.Hooks)
 
-	result := pipeline.Run(ctx, stepsEnv, all).Result
+	result := pipeline.Run(ctx, stepsEnv, plan.Steps).Result
 
 	for _, dir := range failures.written {
 		printer.Info("The failure report is in " + dir)
@@ -425,7 +431,6 @@ func newRunEnv(env Env, cfg config.Config, printer ui.Printer, root rootCommands
 	stepsEnv.Observer = failures
 	// A run directory is runs/<name> in the state directory.
 	assistant := newAssistant(cfg.AI, env, failures.recorder.Next, stepsEnv.Menu, filepath.Dir(filepath.Dir(run.Dir)))
-	stepsEnv.FailureHelps = failures.helps(assistant, cfg.AI.Investigation, stepsEnv.Runner)
 
 	return stepsEnv, failures, assistant
 }

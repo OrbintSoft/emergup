@@ -37,26 +37,27 @@ const distributionEclass = "kernel-install"
 // name of a package: "-6.12.5-r1" in "gentoo-sources-6.12.5-r1".
 var versionEnd = regexp.MustCompile(`-[0-9]+(\.[0-9]+)*[a-z]?(_(alpha|beta|pre|rc|p)[0-9]*)*(-r[0-9]+)?$`)
 
-// Kernel finds the running kernel and returns the steps of `emergup
-// kernel` that cfg sets up for it, in the order of its [kernel.steps]
-// section. It fails on a distribution kernel (ErrDistributionKernel), on
+// Kernel finds the running kernel and returns the plan of `emergup
+// kernel`: the steps that cfg sets up for it, in the order of its
+// [kernel.steps] section, whose AI actions after a failure go on in the
+// conversation of the upgrade. It fails on a distribution kernel (ErrDistributionKernel), on
 // a bootloader step that cannot run (ErrBootloaderNotSetUp), on an
 // initramfs that nothing would make (ErrInitramfsNotSetUp), and when it
 // cannot find the running kernel's release, ask Portage about its tree, or
 // find the packages of its modules when nothing would rebuild those that
 // no package installed. It says those, when there are any.
-func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Options) ([]pipeline.Step, error) {
+func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Options) (Plan, error) {
 	running, err := findRunningKernel(ctx, env)
 	if err != nil {
-		return nil, err
+		return Plan{}, err
 	}
 
 	if err := checkBootloader(env, cfg.Kernel.Steps.Bootloader); err != nil {
-		return nil, err
+		return Plan{}, err
 	}
 
 	if err := checkInitramfs(ctx, env, cfg.Kernel.Steps.Initramfs, running.release); err != nil {
-		return nil, err
+		return Plan{}, err
 	}
 
 	var chosen kernelTree
@@ -72,10 +73,10 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 
 	modules := modulesStep{config: cfg.Kernel.Steps.Modules, upgrade: upgrade}
 	if err := modules.sayNothingRebuilds(ctx, env); err != nil {
-		return nil, err
+		return Plan{}, err
 	}
 
-	return []pipeline.Step{
+	all := []pipeline.Step{
 		sourcesStep{config: cfg.Kernel.Steps.Sources, running: running},
 		selectStep{config: cfg.Kernel.Steps.Select, upgrade: upgrade, assistant: options.Assistant},
 		backupStep{config: cfg.Kernel.Steps.Backup, upgrade: upgrade},
@@ -97,7 +98,12 @@ func Kernel(ctx context.Context, env pipeline.Env, cfg config.Config, options Op
 			config: cfg.Kernel.Steps.Clean, listed: cfg.Kernel.Steps.Install.ListedDirs,
 			bootloader: cfg.Kernel.Steps.Bootloader, upgrade: upgrade,
 		},
-	}, nil
+	}
+
+	return Plan{Steps: all, Failures: FailureScope{
+		Conversation: upgrade.conversation,
+		Directories:  func() []string { return upgrade.installedTrees(env.Root) },
+	}}, nil
 }
 
 // kernelUpgrade is the upgrade that the steps of `emergup kernel` share:
@@ -152,6 +158,30 @@ type kernelUpgrade struct {
 	// them, and how to update it, "" when it need not be said.
 	removed        []string
 	bootloaderLeft string
+}
+
+// installedTrees returns the trees of the upgrade that are on root: the one
+// to build, once it is chosen, and the running kernel's.
+func (u *kernelUpgrade) installedTrees(root fs.FS) []string {
+	if u.tree.name == "" {
+		return treesOn(root, u.running.tree)
+	}
+
+	return treesOn(root, u.tree.path(), u.running.tree)
+}
+
+// treesOn returns those of trees that are on root, each once; one that is
+// not known, "", is not there.
+func treesOn(root fs.FS, trees ...string) []string {
+	var there []string
+
+	for _, tree := range trees {
+		if _, err := fs.Stat(root, relative(tree)); err == nil && !slices.Contains(there, tree) {
+			there = append(there, tree)
+		}
+	}
+
+	return there
 }
 
 // runningKernel is the kernel emergup runs on.
