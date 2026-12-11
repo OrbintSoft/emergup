@@ -104,6 +104,7 @@ func run() error {
 		return fmt.Errorf("listening on %s: %w", address, err)
 	}
 
+	//nolint:gosec // The /tmp of the test's own container.
 	if err := os.WriteFile(ready, nil, fileMode); err != nil {
 		return fmt.Errorf("saying it is ready: %w", err)
 	}
