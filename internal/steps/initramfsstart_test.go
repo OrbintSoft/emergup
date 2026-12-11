@@ -54,9 +54,9 @@ func started(t *testing.T, run *kernelRun, root fs.FS) ([]runner.Command, error)
 		env.Root = root
 	}
 
-	all, err := steps.Kernel(t.Context(), env, run.cfg, steps.Options{})
+	plan, err := steps.Kernel(t.Context(), env, run.cfg, steps.Options{})
 	if err != nil {
-		assert.Nil(t, all)
+		assert.Empty(t, plan)
 	}
 
 	return run.runner.Commands(), err

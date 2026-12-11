@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // select's question when the AI can explain what is new in the newest
@@ -191,4 +192,76 @@ func TestAI16_ConfigureAppliesTheValuesTheAIProposes(t *testing.T) {
 	assert.Contains(t, log, "sudo make olddefconfig KCONFIG_CONFIG="+proposed+" KCONFIG_OVERWRITECONFIG=1\n")
 
 	assert.Contains(t, ctr.requestSent(), "propose the values you suggested or found there")
+}
+
+// readsBothTrees ends the line that says what an investigation of a
+// failed step of emergup kernel, or of its revert, may read: after the
+// directories of the configuration, the new kernel's tree and the running
+// one's.
+const readsBothTrees = ", /usr/src/linux, /usr/src/linux-6.12.8-emergup, " + kernelTree + "\n"
+
+// AI-16, AI-15: with Claude Code, the investigation of a failed step of
+// emergup kernel, here configure, whose olddefconfig cannot run, goes on in
+// the conversation that select's explanation started, and may read the
+// trees of the new kernel and of the running one too.
+func TestAI16_AFailedStepOfTheUpgradeIsInvestigatedInItsConversation(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("kernel-alone")
+	ctr.withNewerSources()
+	ctr.withRunningConfig()
+	ctr.root("emerge", "--quiet", "--oneshot", "=emergup-test/kernel-sources-6.12.8")
+	ctr.root("chmod", "0644", "/usr/local/bin/emergup-test-olddefconfig")
+	withClaudeCode(ctr)
+	withPreparedAnswer(ctr, "testdata/claude-script/investigation.jsonl", "claude-investigation.jsonl")
+
+	// e and y at select, then Enter; s at backup; configure fails: i and y,
+	// s at the command proposed, then a.
+	got := ctr.emergupInput("e\ny\n\ns\ni\ny\ns\na\n", commandKernel)
+	assert.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assertInOrder(t, got.stdout, "explain what is new in linux-6.12.8-emergup\n==> To send to claude:\n",
+		"==> configure failed after ", claudePrompt+"investigate the failure\n"+
+			"==> What claude may do while it investigates:\n", readsBothTrees,
+		"==> The diagnosis of claude:\n", claudePrompt+"end the run\n")
+
+	calls := ctr.claudeCallsOf()
+	require.Len(t, calls, 2, "select's explanation, then the investigation")
+	assert.Equal(t, "--session-id", calls[0].option)
+	assert.Equal(t, "--resume", calls[1].option)
+	assert.Equal(t, calls[0].session, calls[1].session, "the conversation of the upgrade")
+	assert.Contains(t, calls[1].args, " /usr/src/linux /usr/src/linux-6.12.8-emergup "+kernelTree+" --allowedTools ")
+	assert.Contains(t, ctr.readAsTester(claudeRequests+calls[1].session), "\n## The failure report's summary\n\n",
+		"the failure is sent")
+}
+
+// AI-16, AI-9: with Claude Code, the question after each failure of a step
+// of emergup kernel revert, here modules, once select is skipped, has a
+// conversation of its own, and its investigation may read the trees of the
+// kernel undone and of the running one too.
+func TestAI16_EachFailureOfTheRevertHasAConversationOfItsOwn(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.upgradedKernel()
+	withClaudeCode(ctr)
+	withPreparedAnswer(ctr, "testdata/claude-script/investigation.jsonl", "claude-investigation.jsonl")
+
+	// s at select; y at modules, which fails: e and y, i and y, s at the
+	// command proposed; r, and it fails again: e and y, then a.
+	got := ctr.emergupInput("s\ny\ne\ny\ni\ny\ns\nr\ne\ny\na\n", commandKernel, commandRevert)
+	assert.Equal(t, 1, got.code, "the exit status, with the output:\n%s%s", got.stdout, got.stderr)
+	assertInOrder(t, got.stdout, "==> modules failed after ", claudePrompt+"explain the failure\n",
+		claudePrompt+"investigate the failure\n==> What claude may do while it investigates:\n", readsBothTrees,
+		claudePrompt+"run it again\n", "==> modules failed after ", claudePrompt+"explain the failure\n",
+		claudePrompt+"end the run\n")
+
+	calls := ctr.claudeCallsOf()
+	require.Len(t, calls, 3)
+	assert.Equal(t, "--session-id", calls[0].option)
+	assert.Equal(t, "--resume", calls[1].option)
+	assert.Equal(t, calls[0].session, calls[1].session, "one conversation at one question")
+	assert.Equal(t, "--session-id", calls[2].option)
+	assert.NotEqual(t, calls[0].session, calls[2].session, "another at the next")
 }

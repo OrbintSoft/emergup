@@ -202,12 +202,19 @@ func (r *kernelRun) env() pipeline.Env {
 func (r *kernelRun) steps(t *testing.T) []pipeline.Step {
 	t.Helper()
 
-	all, err := steps.Kernel(t.Context(), r.env(), r.cfg, steps.Options{
+	return r.plan(t).Steps
+}
+
+// plan returns the plan of the run, once it has found the running kernel.
+func (r *kernelRun) plan(t *testing.T) steps.Plan {
+	t.Helper()
+
+	plan, err := steps.Kernel(t.Context(), r.env(), r.cfg, steps.Options{
 		RunDir: kernelRunDir, Assistant: r.assistant(), Limits: r.limits,
 	})
 	require.NoError(t, err)
 
-	return all
+	return plan
 }
 
 // assistant returns the assistant of the run, which asks on its menu with
@@ -539,12 +546,12 @@ func TestKernelRefusesADistributionKernel(t *testing.T) {
 				"var/db/pkg/" + tt.pkg + "/INHERITED": {Data: []byte(tt.inherits)},
 			}
 
-			all, err := steps.Kernel(t.Context(), run.env(), run.cfg, steps.Options{})
+			plan, err := steps.Kernel(t.Context(), run.env(), run.cfg, steps.Options{})
 			require.ErrorIs(t, err, steps.ErrDistributionKernel)
 			require.EqualError(t, err, "the running kernel, 6.12.5-gentoo-dist, comes from "+tt.pkg+
 				", a distribution kernel, which emergup run updates with the other packages: "+
 				"emergup kernel upgrades a kernel built from sources")
-			assert.Nil(t, all)
+			assert.Empty(t, plan)
 		})
 	}
 }
@@ -608,9 +615,9 @@ func TestKernelFailsWhenItCannotFindTheRunningKernel(t *testing.T) {
 			run.runner = runnertest.Fake{}
 			run.runner.Script(tt.answers...)
 
-			all, err := steps.Kernel(t.Context(), run.env(), run.cfg, steps.Options{})
+			plan, err := steps.Kernel(t.Context(), run.env(), run.cfg, steps.Options{})
 			require.EqualError(t, err, tt.want)
-			assert.Nil(t, all)
+			assert.Empty(t, plan)
 		})
 	}
 }
@@ -621,7 +628,7 @@ func TestKernelFailsWhenItCannotReadThePackagesEclasses(t *testing.T) {
 	run := newKernelRun(t)
 	run.root[runningInherits] = &fstest.MapFile{Data: nil, Mode: fs.ModeDir}
 
-	all, err := steps.Kernel(t.Context(), run.env(), run.cfg, steps.Options{})
+	plan, err := steps.Kernel(t.Context(), run.env(), run.cfg, steps.Options{})
 	require.ErrorContains(t, err, "could not read the eclasses of "+runningPackage+": ")
-	assert.Nil(t, all)
+	assert.Empty(t, plan)
 }

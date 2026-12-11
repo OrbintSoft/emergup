@@ -1875,9 +1875,13 @@ points settled with the maintainer on 2026-12-01, as below (11.0).
       - The kernel trees of the integration tests have stand-ins of
         `scripts/config` and of `olddefconfig`, which honours
         `KCONFIG_CONFIG` and `KCONFIG_OVERWRITECONFIG` as kconfig does.
-- [ ] **11.7d** The failed steps of the upgrade, in its conversation, and
+- [x] **11.7d** The failed steps of the upgrade, in its conversation, and
       of the revert, one at each question (AI-16): an investigation reads
       both trees besides `[ai.investigation]`'s directories.
+      - The trees are looked at when a step fails, as `select` chooses the
+        new one during the run; one not installed, as the tree of the
+        kernel undone once removed, is left out. What the AI is sent stays
+        the failure report's (AI-4).
 - [ ] **11.7e** The hint of `emergup run` (KRN-15).
 - [x] **11.8** The modules that no package installed (KRN-17, KRN-7),
       found in the maintainer's upgrade of 2026-12-05, to do before 11.7d:

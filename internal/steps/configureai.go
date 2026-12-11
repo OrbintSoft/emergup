@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -92,19 +91,10 @@ func (c *configuring) optionsPart(ctx context.Context, changes optionChanges) (a
 }
 
 // investigationLimits returns what an investigation of the options may do:
-// what the configuration says, and read the new tree and the running
-// kernel's, when it is there.
+// what the configuration says, and read the trees of the upgrade.
 func (c *configuring) investigationLimits() ai.Limits {
 	limits := c.step.limits
-	trees := []string{c.tree.path()}
-
-	if running := c.step.upgrade.running.tree; running != "" {
-		if _, err := fs.Stat(c.env.Root, relative(running)); err == nil {
-			trees = append(trees, running)
-		}
-	}
-
-	limits.Directories = slices.Concat(limits.Directories, trees)
+	limits.Directories = slices.Concat(limits.Directories, c.step.upgrade.installedTrees(c.env.Root))
 
 	return limits
 }

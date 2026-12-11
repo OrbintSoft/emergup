@@ -81,6 +81,16 @@ func newRevertRun(t *testing.T) *kernelRun {
 func (r *kernelRun) revertSteps(t *testing.T, pretend bool) ([]pipeline.Step, error) {
 	t.Helper()
 
+	plan, err := r.revertPlan(t, pretend)
+
+	return plan.Steps, err
+}
+
+// revertPlan returns the plan of the revert, and why it cannot run, in a
+// run or, with pretend, in a pretend.
+func (r *kernelRun) revertPlan(t *testing.T, pretend bool) (steps.Plan, error) {
+	t.Helper()
+
 	runDir := kernelRunDir
 	if pretend {
 		runDir = ""

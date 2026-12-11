@@ -24,6 +24,25 @@ type Options struct {
 	Limits ai.Limits
 }
 
+// Plan is what a command that runs steps has to run, and what the AI
+// actions at the question after one of them failed take from the command.
+type Plan struct {
+	Steps    []pipeline.Step
+	Failures FailureScope
+}
+
+// FailureScope is what the AI actions at the question after a step failed
+// take from the command that runs it.
+type FailureScope struct {
+	// Conversation is the one they go on in; nil when each question starts
+	// its own.
+	Conversation *ai.Conversation
+	// Directories returns the directories that an investigation may read,
+	// besides those of the configuration, once a step has failed; nil when
+	// there are none.
+	Directories func() []string
+}
+
 // BuiltIn returns the built-in steps that cfg sets up, in the order of the
 // [steps] section of the configuration.
 func BuiltIn(cfg config.Config, options Options) []pipeline.Step {

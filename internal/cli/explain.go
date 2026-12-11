@@ -86,12 +86,24 @@ func (f *failureReport) material(step pipeline.Step, stepReport pipeline.StepRep
 
 // helps returns the AI actions of assistant at the question after a step
 // of the run failed: about the failure, with the material of its report.
-// An investigation may do what investigation says, and the fix it proposes
-// runs with fix.
+// They go on in the conversation of scope, when it has one. An
+// investigation may do what investigation says, and read the directories
+// of scope too, and the fix it proposes runs with fix.
 func (f *failureReport) helps(assistant *ai.Assistant, investigation config.Investigation, fix runner.Runner,
+	scope steps.FailureScope,
 ) func(step pipeline.Step, report pipeline.StepReport) []ai.Help {
 	return func(step pipeline.Step, stepReport pipeline.StepReport) []ai.Help {
-		return assistant.Helps("the failure", func(context.Context) ai.Request {
+		conversation := scope.Conversation
+		if conversation == nil {
+			conversation = ai.NewConversation()
+		}
+
+		limits := limitsOf(investigation)
+		if scope.Directories != nil {
+			limits.Directories = slices.Concat(limits.Directories, scope.Directories())
+		}
+
+		return assistant.HelpsIn(conversation, "the failure", func(context.Context) ai.Request {
 			return ai.ExplainFailure(f.material(step, stepReport)...)
 		}, ai.Offers{
 			Proposing: nil,
@@ -99,7 +111,7 @@ func (f *failureReport) helps(assistant *ai.Assistant, investigation config.Inve
 				Request: func(context.Context) ai.Request {
 					return ai.InvestigateFailure(f.investigationMaterial(step, stepReport)...)
 				},
-				Limits: limitsOf(investigation),
+				Limits: limits,
 				Runner: fix,
 			},
 			Merging: nil,

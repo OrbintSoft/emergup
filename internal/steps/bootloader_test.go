@@ -488,10 +488,10 @@ func TestKernelRefusesABootloaderThatIsNotSetUp(t *testing.T) {
 			run := newKernelRun(t)
 			tt.change(run)
 
-			all, err := steps.Kernel(t.Context(), run.env(), run.cfg, steps.Options{})
+			plan, err := steps.Kernel(t.Context(), run.env(), run.cfg, steps.Options{})
 			require.ErrorIs(t, err, steps.ErrBootloaderNotSetUp)
 			require.EqualError(t, err, tt.want)
-			assert.Nil(t, all)
+			assert.Empty(t, plan)
 			assert.Equal(t, queries(), run.runner.Commands(), "nothing run but the queries, unprivileged")
 		})
 	}
