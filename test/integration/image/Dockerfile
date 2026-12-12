@@ -10,9 +10,9 @@
 # What changes least comes first, so that a change to the test repository
 # rebuilds only the last layers.
 
-FROM docker.io/gentoo/portage:20261201@sha256:7a907b01fac6a4aa08096c59ec6196266c6e0a59d1905965ac476b112e1dbea3 AS tree
+FROM docker.io/gentoo/portage:20261208@sha256:2883e196566d0636b4d5550f4ed2c299d58760635c43ac974b896d1b871f0179 AS tree
 
-FROM docker.io/gentoo/stage3:amd64-openrc-20261130@sha256:e3b05ba50d622d05db17d8b87bcabcadb65878ed69af08a70004b1b82f0c2ddb
+FROM docker.io/gentoo/stage3:amd64-openrc-20261207@sha256:9870cc1050c99bfd39b9fc83f8526b6956e1f72a8cb30cabea10cfdb4975ce25
 
 COPY --from=tree /var/db/repos/gentoo /var/db/repos/gentoo
 COPY etc/portage/make.conf /etc/portage/make.conf
