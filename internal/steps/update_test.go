@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -84,6 +85,8 @@ type updateRun struct {
 	keys   keys
 	runner runnertest.Fake
 	out    bytes.Buffer
+	// root is the system's root file system.
+	root fstest.MapFS
 	// withAI gives the run an assistant, whose backend runs on ai.
 	withAI bool
 	ai     runnertest.Fake
@@ -136,7 +139,7 @@ func (r *updateRun) env() pipeline.Env {
 		Printer: printer,
 		Menu:    ui.Menu{Printer: printer, Keyboard: &r.keys, Yes: r.yes},
 		Now:     func() time.Time { return now },
-		Root:    nil,
+		Root:    r.root, LookPath: onlyQfile,
 	}
 }
 
@@ -363,13 +366,10 @@ func TestUpdateNamesTheExcludedPackagesWithAnUpdate(t *testing.T) {
 			outcome := run.step(t).Run(t.Context(), run.env())
 			assert.Equal(t, []pipeline.Note{
 				{Text: "excluded entries with a wildcard, not checked for an update:", Rows: []string{"*/*-firmware"}},
-				{Text: "2 excluded packages have an update:", Rows: []string{
-					kernelUpdate, "x11-drivers/nvidia-drivers-565.77",
-				}},
+				{Text: twoHeldBack, Rows: []string{kernelUpdate, nvidiaUpdate}},
 			}, outcome.Notes, "a new slot and an update; not a new install, a downgrade or a rebuild")
 
-			commands := run.runner.Commands()
-			assert.Equal(t, checkHeldBack(kernelSources, nvidiaDrivers), commands[len(commands)-1])
+			assert.Contains(t, run.runner.Commands(), checkHeldBack(kernelSources, nvidiaDrivers))
 		})
 	}
 }
@@ -452,6 +452,8 @@ func TestUpdateChecksEachExcludedPackageWhenTheCheckFails(t *testing.T) {
 		name    string
 		answers []runnertest.Answer
 		notes   []pipeline.Note
+		// after are the commands after the checks.
+		after []runner.Command
 	}{
 		{
 			"one of them fails",
@@ -460,6 +462,7 @@ func TestUpdateChecksEachExcludedPackageWhenTheCheckFails(t *testing.T) {
 				notChecked(goneAtom, nvidiaDrivers),
 				{Text: oneHeldBack, Rows: []string{kernelUpdate}},
 			},
+			[]runner.Command{unameQuery},
 		},
 		{
 			"one of them cannot start",
@@ -468,13 +471,15 @@ func TestUpdateChecksEachExcludedPackageWhenTheCheckFails(t *testing.T) {
 				notChecked(goneAtom),
 				{Text: oneHeldBack, Rows: []string{kernelUpdate}},
 			},
+			[]runner.Command{unameQuery},
 		},
 		{
 			"every one fails",
 			[]runnertest.Answer{failedCheck(), failedCheck(), failedCheck()},
 			[]pipeline.Note{notChecked(kernelSources, goneAtom, nvidiaDrivers)},
+			nil,
 		},
-		{"none fails alone", []runnertest.Answer{{}, {}, {}}, nil},
+		{"none fails alone", []runnertest.Answer{{}, {}, {}}, nil, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -488,11 +493,11 @@ func TestUpdateChecksEachExcludedPackageWhenTheCheckFails(t *testing.T) {
 			assert.Equal(t, tt.notes, outcome.Notes)
 
 			commands := run.runner.Commands()
-			require.Len(t, commands, 6, "the pretend, the update, the check, then each package alone")
-			assert.Equal(t, []runner.Command{
+			require.Greater(t, len(commands), 2, "the pretend, the update, the check, then each package alone")
+			assert.Equal(t, append([]runner.Command{
 				checkHeldBack(kernelSources, goneAtom, nvidiaDrivers),
 				checkHeldBack(kernelSources), checkHeldBack(goneAtom), checkHeldBack(nvidiaDrivers),
-			}, commands[2:])
+			}, tt.after...), commands[2:])
 		})
 	}
 }

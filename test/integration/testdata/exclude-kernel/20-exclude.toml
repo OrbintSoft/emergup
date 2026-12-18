@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The sources of the running kernel kept out of the update.
+
+[steps.update]
+exclude = ["emergup-test/kernel-sources"]

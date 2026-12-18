@@ -79,6 +79,7 @@ func TestEXC2_TheExcludedPackagesWithAnUpdateAreListed(t *testing.T) {
 	unchanged := ctr.emergupRun("", "--yes")
 	assert.Contains(t, unchanged, "==> update skipped: nothing to update\n")
 	assert.Contains(t, unchanged, held, "with nothing to update")
+	assert.NotContains(t, unchanged, "emergup kernel builds", "no package of the running kernel's sources")
 }
 
 // EXC-2: an excluded package that emerge cannot check, as it is no longer
@@ -98,4 +99,23 @@ func TestEXC2_AnExcludedPackageEmergeCannotCheckDoesNotHideTheOthers(t *testing.
 			"==> 1 excluded package has an update:\n    emergup-test/held-1.1\n")
 	assert.NotContains(t, got.stdout, "could not check the excluded packages")
 	assert.Contains(t, got.stderr, `there are no ebuilds to satisfy "emergup-test/gone"`, "emerge says why")
+}
+
+// KRN-15, EXC-2: when the excluded packages with an update have a newer
+// version of the running kernel's sources, the end of the run says that
+// emergup kernel builds it, after the list, and nothing is installed.
+func TestKRN15_ANewerVersionOfTheRunningKernelsSourcesIsForEmergupKernel(t *testing.T) {
+	t.Parallel()
+
+	ctr := start(t)
+	ctr.runKernel(kernelRelease, kernelTree)
+	ctr.dropIns("update-only")
+	ctr.dropIns("exclude-kernel")
+	ctr.withNewerSources()
+
+	stdout := ctr.emergupRun("", "--yes")
+	assert.Contains(t, stdout, "\n==> 1 excluded package has an update:\n    emergup-test/kernel-sources-6.12.8\n"+
+		"==> emergup-test/kernel-sources-6.12.8 is a newer version of the running kernel's sources: "+
+		"emergup kernel builds it\n")
+	assert.False(t, ctr.installedSources("6.12.8"), "the sources are not installed")
 }

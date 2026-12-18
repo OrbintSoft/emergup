@@ -98,8 +98,9 @@ func (u updateStep) heldBackCommand(atoms []string) []string {
 }
 
 // heldBack returns the notes that name the excluded packages with an
-// update. The check changes nothing, so it runs unprivileged; its output
-// is not shown, only read.
+// update, and say when emergup kernel builds one of them. The check
+// changes nothing, so it runs unprivileged; its output is not shown, only
+// read.
 func (u updateStep) heldBack(ctx context.Context, env pipeline.Env) []pipeline.Note {
 	atoms, wildcards := u.excluded()
 
@@ -125,14 +126,44 @@ func (u updateStep) heldBack(ctx context.Context, env pipeline.Env) []pipeline.N
 		})
 	}
 
-	switch len(held) {
-	case 0:
+	if len(held) == 0 {
 		return notes
-	case 1:
-		return append(notes, pipeline.Note{Text: "1 excluded package has an update:", Rows: held})
 	}
 
-	return append(notes, pipeline.Note{Text: fmt.Sprintf("%d excluded packages have an update:", len(held)), Rows: held})
+	text := "1 excluded package has an update:"
+	if len(held) > 1 {
+		text = fmt.Sprintf("%d excluded packages have an update:", len(held))
+	}
+
+	return append(append(notes, pipeline.Note{Text: text, Rows: held}), newerSources(ctx, env, held)...)
+}
+
+// newerSources returns the note that says that emergup kernel builds the
+// one of held, packages with an update, that is a newer version of the
+// running kernel's sources, or none without one. It is a hint, so nothing
+// is said when the package of those sources is not found, nor for a
+// distribution kernel, which emergup kernel refuses.
+func newerSources(ctx context.Context, env pipeline.Env, held []string) []pipeline.Note {
+	running, err := findRunningKernel(ctx, env)
+	if err != nil {
+		return nil
+	}
+
+	name, version := splitPackage(running.pkg)
+	current, _ := parseVersion(version)
+
+	for _, pkg := range held {
+		heldName, heldVersion := splitPackage(pkg)
+		newer, _ := parseVersion(heldVersion)
+
+		if heldName == name && compareVersions(newer, current) > 0 {
+			return []pipeline.Note{{
+				Text: pkg + " is a newer version of the running kernel's sources: emergup kernel builds it", Rows: nil,
+			}}
+		}
+	}
+
+	return nil
 }
 
 // checkExcluded asks emerge which of atoms have an update, all of them at
