@@ -39,10 +39,10 @@ LDFLAGS := $(if $(VERSION),$(STAMP)$(VERSION))
 GOLANGCI_LINT ?= $(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 CHECKMAKE     ?= $(GO) run github.com/checkmake/checkmake/cmd/checkmake@v0.3.2
 ACTIONLINT    ?= $(GO) run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-MARKDOWNLINT  ?= npx --yes markdownlint-cli2@0.24.2
-RENOVATE_VALIDATE ?= npx --yes --package renovate@45.28.5 -- renovate-config-validator --strict
+MARKDOWNLINT  ?= npx --yes markdownlint-cli2@0.25.0
+RENOVATE_VALIDATE ?= npx --yes --package renovate@45.55.0 -- renovate-config-validator --strict
 YAMLLINT      ?= yamllint
-HADOLINT      ?= $(DOCKER) run --rm --interactive docker.io/hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d hadolint
+HADOLINT      ?= $(DOCKER) run --rm --interactive docker.io/hadolint/hadolint:v2.17.0@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569 hadolint
 SHELLCHECK    ?= $(DOCKER) run --rm --volume '$(CURDIR):/mnt:ro' --workdir /mnt docker.io/koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
 
 # The shell scripts shellcheck lints.
